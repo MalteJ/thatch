@@ -19,7 +19,8 @@ import { ActionsBar } from '../../views/actions/ActionsBar.jsx';
 import { all as allOf, get } from '../jsonpath.js';
 import { renderText } from '../template.js';
 import { holds } from '../predicate.js';
-import { statusOf } from '../declared.js';
+import { noticesOf, statusOf } from '../declared.js';
+import { useBusyWith } from '../../views/actions/FlowLayer.jsx';
 import { Gloss, PluginView, usePluginHost } from './host.jsx';
 
 const TAB = {
@@ -157,6 +158,33 @@ function StatusWidget({ st, obj }) {
 // useDeclaredPage is what an object's plugin says of its page: null for a
 // kind no plugin declares. parts are ObjectPage's own (children, yaml,
 // logs) for widgets of those names.
+// ------------------------------------------------------------- notices --
+
+// Notices are what a kind's plugin says of an object above its page when
+// their `when` holds: something left as it should not be, with the
+// action that sets it right. None shows while an action runs on the
+// object: it may be what that action does for a while.
+function Notices({ decl, obj, kind, d }) {
+  const busy = useBusyWith(obj && obj.metadata.uid);
+  const list = noticesOf(decl, obj);
+  if (busy || !list.length) return null;
+  const ctx = { object: obj, ns: obj.metadata.namespace || '' };
+  return list.map((n, i) => {
+    const a = n.action ? d.action(decl.plugin.id, n.action) : null;
+    return (
+      <div key={i} className={'plugin-notice tone-' + (n.tone || 'warn')} role="status">
+        <Icon name="alert" size={16} />
+        <div className="plugin-notice-body">
+          <b><Gloss text={renderText(n.title, ctx)} /></b>
+          {n.text && <div className="small"><Gloss text={renderText(n.text, ctx)} /></div>}
+        </div>
+        {a && <ActionsBar actions={[a]} kind={kind} obj={obj} />}
+        <span className="small muted" title={`Said by the plugin ${decl.plugin.name}`}><Icon name="plug" size={12} /> {decl.plugin.name}</span>
+      </div>
+    );
+  });
+}
+
 export function useDeclaredPage(kind, obj) {
   const { d, navigate } = usePluginHost();
   const decl = kind ? d.kind(kind.group, kind.kind) : null;
@@ -186,6 +214,7 @@ export function useDeclaredPage(kind, obj) {
         return <PluginView plugin={decl.plugin} view={t.view} props={{ object: obj, kind: { group: kind.group, kind: kind.kind }, ns: obj.metadata.namespace || '' }} />;
       },
       actions: pageActions.length ? <ActionsBar actions={pageActions} kind={kind} obj={obj} /> : null,
+      notices: decl && obj && decl.notices ? <Notices decl={decl} obj={obj} kind={kind} d={d} /> : null,
       relatedChildren: decl ? <RelatedChildren found={relations} navigate={navigate} plugin={decl.plugin} /> : null,
       // overview draws the layout's widgets, or null for ObjectPage's own.
       overview: layout && layout.overview ? ({ events, profile, now, onEvents, parts }) => (

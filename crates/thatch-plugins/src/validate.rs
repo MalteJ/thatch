@@ -14,7 +14,7 @@ pub const VERBS: &[&str] = &["get", "list", "watch", "create", "update", "patch"
 pub const WIDGETS: &[&str] = &["status", "conditions", "timeline", "keyValues", "events", "yaml", "logs", "children", "relations", "labels", "view"];
 pub const HOST_TABS: &[&str] = &["overview", "events", "timeline", "children", "yaml", "logs"];
 pub const STEPS: &[&str] = &["explain", "ask", "check", "change", "follow"];
-pub const PLACES: &[&str] = &["page", "row", "perspective"];
+pub const PLACES: &[&str] = &["page", "row", "perspective", "notice"];
 
 type Obj = Map<String, Value>;
 
@@ -421,6 +421,23 @@ fn kind_problems(k: &Obj, at: &str, has_main: bool) -> Vec<String> {
             p.extend(predicate_problems(r.get("where"), &format!("{ra}.where")));
         }
     }
+    for (j, n) in list_of(k.get("notices"), &format!("{at}.notices"), &mut p).iter().enumerate() {
+        let na = format!("{at}.notices[{j}]");
+        let Some(n) = n.as_object().filter(|n| nonempty(n.get("title"))) else {
+            p.push(format!("{na} has no title"));
+            continue;
+        };
+        p.extend(predicate_problems(n.get("when"), &format!("{na}.when")));
+        if n.get("text").is_some() && !is_str(n.get("text")) {
+            p.push(format!("{na}.text is not a string"));
+        }
+        if n.get("tone").is_some() && !str_of(n.get("tone")).is_some_and(|t| TONES.contains(&t)) {
+            p.push(format!("{na}.tone is not one of {}", TONES.join(", ")));
+        }
+        if n.get("action").is_some() && !is_str(n.get("action")) {
+            p.push(format!("{na}.action is not an action's id"));
+        }
+    }
     if let Some(l) = k.get("layout") {
         match l.as_object() {
             None => p.push(format!("{at}.layout is not an object")),
@@ -641,6 +658,23 @@ pub fn contribution_problems(c: &Obj, has_main: bool) -> Vec<String> {
         };
         for (j, s) in steps.iter().enumerate() {
             p.extend(step_problems(s, &format!("{at}.steps[{j}]"), has_main));
+        }
+        for (j, s) in list_of(a.get("finally"), &format!("{at}.finally"), &mut p).iter().enumerate() {
+            if str_of(s.get("type")) != Some("change") {
+                p.push(format!("{at}.finally[{j}] is not a change"));
+            } else {
+                p.extend(step_problems(s, &format!("{at}.finally[{j}]"), has_main));
+            }
+        }
+    }
+    // A notice's action is one of the plugin's own.
+    for (i, k) in c.get("kinds").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default().iter().enumerate() {
+        for (j, n) in k.get("notices").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default().iter().enumerate() {
+            if let Some(a) = str_of(n.get("action"))
+                && !ids.iter().any(|x| x == a)
+            {
+                p.push(format!("contributions.kinds[{i}].notices[{j}].action is not one of its actions"));
+            }
         }
     }
     if c.get("glossary").is_some() && !str_map(c.get("glossary")) {

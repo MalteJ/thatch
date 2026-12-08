@@ -60,6 +60,8 @@ function build(plugins, kinds) {
     actionsFor: (k, place) => actions
       .filter((a) => (a.on || ['page', 'row']).includes(place) && (a.kinds || []).some((x) => (x.group || '') === k.group && x.kind === k.kind))
       .sort((a, b) => (b.first ? 1 : 0) - (a.first ? 1 : 0)),
+    // action is a plugin's action by its id, or null.
+    action: (pluginId, id) => actions.find((a) => a.plugin.id === pluginId && a.id === id) || null,
     // actionsOfEntry are the actions of a perspective's entry.
     actionsOfEntry: (pluginId, entryId) => actions.filter((a) => a.plugin.id === pluginId
       && (a.on || []).includes('perspective') && (a.entries || []).includes(entryId))
@@ -105,6 +107,9 @@ export function statusOf(decl, obj, phaseField = '.status.phase') {
   }
   return null;
 }
+
+// noticesOf are a kind's notices whose `when` holds of an object.
+export const noticesOf = (decl, obj) => (decl && obj ? (decl.notices || []).filter((n) => holds(n.when, obj)) : []);
 
 // displayName is a kind's name in a plugin's words, singular or plural.
 export function displayName(decl, k, plural = false) {

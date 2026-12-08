@@ -6,7 +6,8 @@
 // and preconditions and stops the flow with its reason when one fails;
 // change goes through ADR 0007 (a dry run, the diff, the person's
 // confirmation, the change with the resourceVersion read); follow watches
-// the object until it is where the action takes it.
+// the object until it is where the action takes it. Its finally steps put
+// back what it changed for a while, however the flow ends (finally.js).
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { kube, pathOf } from '../../kube.js';
@@ -20,6 +21,8 @@ import { renderText, renderValue } from '../../plugin-host/template.js';
 import { holds } from '../../plugin-host/predicate.js';
 import { get } from '../../plugin-host/jsonpath.js';
 import { apply, dryRun, plan, reviewsOf } from '../../plugin-host/changes.js';
+import { runFinally } from '../../plugin-host/finally.js';
+import { trackFinally } from './FlowLayer.jsx';
 import { Gloss, logicConn, Markdownish } from '../../plugin-host/ui/host.jsx';
 import { DiffView } from './DiffView.jsx';
 import { initial, SchemaForm, validate } from './SchemaForm.jsx';
@@ -57,11 +60,32 @@ export function ActionFlow({ action, kind, obj, ns, onClose }) {
     object: obj || null, started, answers, ns: where, kind: kindCtx(kind), result, now: new Date().toISOString(),
   }), [obj, started, answers, where, kind, result]);
 
+  // finally: once a change was made, the flow's end runs the action's
+  // finally steps, once, whether it is done, stopped or closed.
+  const undoes = Array.isArray(action.finally) && action.finally.length > 0;
+  const changed = useRef(false);
+  const reached = useRef(true); // the last follow got where it went
+  const fin = useRef(null);
+  const ctxNow = useRef(ctx);
+  ctxNow.current = ctx;
+  const finish = useCallback(() => {
+    if (!fin.current) {
+      fin.current = undoes && changed.current
+        ? trackFinally(started && started.metadata.uid, runFinally(plugin, action.finally, ctxNow.current, kinds))
+        : Promise.resolve([]);
+    }
+    return fin.current;
+  }, [undoes, plugin, action, kinds, started]);
+  const close = useCallback(() => { finish(); onClose(); }, [finish, onClose]);
+  // A flow that goes away otherwise (its window reloads) cannot: the
+  // object's page says so then (a kind's notices).
+  useEffect(() => () => { if (changed.current && !fin.current) finish(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
-    const esc = (e) => { if (e.key === 'Escape') onClose(); };
+    const esc = (e) => { if (e.key === 'Escape') close(); };
     document.addEventListener('keydown', esc);
     return () => document.removeEventListener('keydown', esc);
-  }, [onClose]);
+  }, [close]);
 
   const step = steps[idx];
   const next = useCallback(() => {
@@ -71,26 +95,22 @@ export function ActionFlow({ action, kind, obj, ns, onClose }) {
   const changeSteps = steps.filter((s) => s.type === 'change');
 
   let body = null;
-  if (finished) {
-    body = <>
-      <p className="ok-text"><Icon name="check" size={14} /> Done: {renderTitle(action, obj)}.</p>
-      <div className="row flow-foot"><span className="spacer" /><button className="primary" onClick={onClose} autoFocus>Close</button></div>
-    </>;
-  } else if (step.type === 'explain') body = <Explain step={step} ctx={ctx} next={next} />;
+  if (finished) body = <Finished action={action} obj={obj} finish={finish} close={close} reached={reached.current} />;
+  else if (step.type === 'explain') body = <Explain step={step} ctx={ctx} next={next} />;
   else if (step.type === 'ask') body = <Ask key={idx} step={step} ctx={ctx} plugin={plugin} kinds={kinds} answers={answers} ns={where} next={(a) => { setAnswers(a); next(); }} back={idx > 0 ? () => setIdx(idx - 1) : null} />;
   else if (step.type === 'check') body = <Check key={idx} step={step} ctx={ctx} kinds={kinds} plugin={plugin} changeSteps={changeSteps} next={next} stop={setStopped} />;
-  else if (step.type === 'change') body = <Change key={idx} step={step} ctx={ctx} kinds={kinds} plugin={plugin} danger={action.danger} onResult={setResult} next={next} stop={setStopped} />;
-  else if (step.type === 'follow') body = <Follow key={idx} step={step} ctx={ctx} kinds={kinds} kind={kind} close={onClose} navigate={navigate} next={idx + 1 < steps.length ? next : null} />;
+  else if (step.type === 'change') body = <Change key={idx} step={step} ctx={ctx} kinds={kinds} plugin={plugin} danger={action.danger} onResult={setResult} onChanged={() => { changed.current = true; }} next={next} stop={setStopped} />;
+  else if (step.type === 'follow') body = <Follow key={idx} step={step} ctx={ctx} kinds={kinds} kind={kind} close={close} navigate={navigate} undoes={undoes && changed.current} next={idx + 1 < steps.length || (undoes && changed.current) ? (s) => { reached.current = s !== 'timeout'; next(); } : null} />;
 
   return (
-    <div className="dialog-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="dialog-back" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div className="dialog action-dialog" role="dialog" aria-label={action.title}>
         <div className="dialog-head">
           <h2>{action.icon && <Icon name={action.icon} size={16} />} {action.title}</h2>
           {obj && <span className="mono small muted">{where && `${where} / `}{obj.metadata.name}</span>}
           <span className="spacer" />
           <span className="small muted" title={`Declared by the plugin ${plugin.name}`}><Icon name="plug" size={12} /> {plugin.name}</span>
-          <button className="ghost icon-btn" onClick={onClose} title="Close"><Icon name="x" size={15} /></button>
+          <button className="ghost icon-btn" onClick={close} title={undoes && changed.current ? 'Close: what it changed for a while is put back' : 'Close'}><Icon name="x" size={15} /></button>
         </div>
         <div className="flow">
           <ol className="flow-steps">
@@ -105,13 +125,43 @@ export function ActionFlow({ action, kind, obj, ns, onClose }) {
             {stopped
               ? <>
                 <div className="errbox" role="alert"><Icon name="alert" size={15} /><span><b>This cannot be done now.</b><br /><Gloss text={stopped} /></span></div>
-                <div className="row flow-foot"><span className="spacer" /><button onClick={onClose}>Close</button></div>
+                <div className="row flow-foot"><span className="spacer" /><button onClick={close}>Close</button></div>
               </>
               : body}
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+// Finished: the last step is done; the finally steps run, and say what
+// they did.
+function Finished({ action, obj, finish, close, reached }) {
+  const [res, setRes] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    finish().then((r) => alive && setRes(r));
+    return () => { alive = false; };
+  }, [finish]);
+  const failed = res && res.some((r) => !r.ok);
+  return (
+    <>
+      {action.finally && action.finally.length > 0 && (
+        <ul className="checks-list">
+          {!res && <li className="muted"><span className="spinner small" /> {action.finally.map((s) => s.title || 'Put back').join(', ')}…</li>}
+          {res && res.filter((r) => !r.skipped).map((r, i) => (
+            <li key={i} className={r.ok ? 'ok' : 'bad'}><Icon name={r.ok ? 'check' : 'x'} size={13} /> {r.title}{r.ok ? '' : `: ${r.error.message}`}</li>
+          ))}
+        </ul>
+      )}
+      {res && (failed
+        ? <div className="errbox" role="alert"><Icon name="alert" size={15} /><span>{renderTitle(action, obj)} is done, but what it changed for a while is not all put back. The object's page says what is left.</span></div>
+        : reached
+          ? <p className="ok-text"><Icon name="check" size={14} /> Done: {renderTitle(action, obj)}.</p>
+          : <p className="muted">It did not get there in time; what it changed for a while is put back.</p>)}
+      <div className="row flow-foot"><span className="spacer" /><button className="primary" onClick={close} autoFocus disabled={!res}>Close</button></div>
+    </>
   );
 }
 
@@ -248,7 +298,7 @@ function Check({ step, ctx, kinds, plugin, changeSteps, next, stop }) {
 
 // Change: a dry run of each object, its diff, and the change itself once
 // the person confirms it.
-function Change({ step, ctx, kinds, plugin, danger, onResult, next, stop }) {
+function Change({ step, ctx, kinds, plugin, danger, onResult, onChanged, next, stop }) {
   const [prepared, setPrepared] = useState(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -269,6 +319,7 @@ function Change({ step, ctx, kinds, plugin, danger, onResult, next, stop }) {
     const r = await apply(plugin, prepared);
     setBusy(false);
     setApplied(r);
+    if (r.some((x) => !x.error)) onChanged();
     const first = r.find((x) => x.result && x.op !== 'delete');
     if (first) onResult(first.result);
     else if (r[0] && r[0].op === 'delete') onResult(r[0].before);
@@ -308,7 +359,7 @@ function Change({ step, ctx, kinds, plugin, danger, onResult, next, stop }) {
 // gone, or the time is up; the values of its progress path are shown as
 // they come, with when. One that is not the last step goes on with Next
 // once it is done.
-function Follow({ step, ctx, kinds, kind, close, navigate, next }) {
+function Follow({ step, ctx, kinds, kind, close, navigate, next, undoes }) {
   const target = ctx.result || ctx.object;
   const k = target && target.apiVersion ? findKind(kinds, target.apiVersion, target.kind) : kind;
   const [marks, setMarks] = useState([]);
@@ -366,8 +417,9 @@ function Follow({ step, ctx, kinds, kind, close, navigate, next }) {
       <div className="row flow-foot">
         <span className="spacer" />
         {to && !next && <Link to={to} navigate={(p) => { close(); navigate(p); }} className="button ghost">Open it</Link>}
+        {undoes && state === 'watching' && <button className="ghost" onClick={close} title="Ends the action now: what it changed for a while is put back">Stop and put back</button>}
         {next
-          ? <button className="primary" disabled={state === 'watching'} onClick={next}>Next <Icon name="arrowRight" size={13} /></button>
+          ? <button className="primary" disabled={state === 'watching'} onClick={() => next(state)}>Next <Icon name="arrowRight" size={13} /></button>
           : <button className={state === 'watching' ? 'ghost' : 'primary'} onClick={close}>{state === 'watching' ? 'Close; it goes on' : 'Close'}</button>}
       </div>
     </>

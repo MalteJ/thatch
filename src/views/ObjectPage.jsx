@@ -121,6 +121,7 @@ export function ObjectPage({ kind, ns, name, tab: routeTab }) {
         actions={<>{dp.actions}{back}</>}
         sub={<span className="muted"><span className="mono">{apiVersionOf(kind)}</span> · {(dp.decl && dp.decl.displayName) || kind.kind} · created <Ago t={obj.metadata.creationTimestamp} now={now} />{dp.status && dp.status.text && <> · {dp.status.text}</>}</span>} />
       <FactsStrip cols={cols} row={row} skip={sc} now={now} />
+      {dp.notices}
       <Tabs tabs={tabs} active={tab} onSelect={go} />
       {tab === 'overview' && (dp.overview ? dp.overview({ events, profile, now, onEvents: () => go('events'),
         parts: { children: <Children kind={kind} obj={obj} profile={profile} />, yaml: <Yaml obj={obj} />, logs: isPod && <Logs pod={obj} /> } })

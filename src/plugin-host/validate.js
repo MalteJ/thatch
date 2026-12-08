@@ -20,7 +20,7 @@ export const VERBS = ['get', 'list', 'watch', 'create', 'update', 'patch', 'dele
 export const WIDGETS = ['status', 'conditions', 'timeline', 'keyValues', 'events', 'yaml', 'logs', 'children', 'relations', 'labels', 'view'];
 export const HOST_TABS = ['overview', 'events', 'timeline', 'children', 'yaml', 'logs'];
 export const STEPS = ['explain', 'ask', 'check', 'change', 'follow'];
-export const PLACES = ['page', 'row', 'perspective'];
+export const PLACES = ['page', 'row', 'perspective', 'notice'];
 export const MAIN = /^(?!\/)(?!.*(^|\/)\.\.?(\/|$))[A-Za-z0-9._/-]+\.m?js$/;
 
 const gk = (v) => isObj(v) && isStr(v.group) && isStr(v.kind) && !!v.kind;
@@ -88,6 +88,14 @@ function kindProblems(k, at, hasMain) {
     if (![r.namePath, r.nameTemplate, r.selector, r.fieldSelector, r.refersBack].some(isStr)) p.push(`${ra} names no way to find its objects`);
     for (const f of ['namePath', 'refersBack', 'detail']) if (r[f] !== undefined && !shape(r[f])) p.push(`${ra}.${f} is not a JSONPath`);
     if (r.where !== undefined) p.push(...predicateProblems(r.where, `${ra}.where`));
+  });
+  listOf(k.notices, `${at}.notices`, p).forEach((n, j) => {
+    const na = `${at}.notices[${j}]`;
+    if (!isObj(n) || !isStr(n.title) || !n.title) { p.push(`${na} has no title`); return; }
+    p.push(...predicateProblems(n.when, `${na}.when`));
+    if (n.text !== undefined && !isStr(n.text)) p.push(`${na}.text is not a string`);
+    if (n.tone !== undefined && !TONES.includes(n.tone)) p.push(`${na}.tone is not one of ${TONES.join(', ')}`);
+    if (n.action !== undefined && !isStr(n.action)) p.push(`${na}.action is not an action's id`);
   });
   if (k.layout !== undefined) {
     const l = k.layout;
@@ -190,6 +198,17 @@ export function contributionProblems(c, hasMain) {
     if (a.when !== undefined) p.push(...predicateProblems(a.when, `${at}.when`));
     if (!Array.isArray(a.steps) || !a.steps.length) { p.push(`${at}.steps is not a list of steps`); return; }
     a.steps.forEach((s, j) => p.push(...stepProblems(s, `${at}.steps[${j}]`, hasMain)));
+    listOf(a.finally, `${at}.finally`, p).forEach((s, j) => {
+      if (!isObj(s) || s.type !== 'change') p.push(`${at}.finally[${j}] is not a change`);
+      else p.push(...stepProblems(s, `${at}.finally[${j}]`, hasMain));
+    });
+  });
+  // A notice's action is one of the plugin's own.
+  (Array.isArray(c.kinds) ? c.kinds : []).forEach((k, i) => {
+    if (!isObj(k) || !Array.isArray(k.notices)) return;
+    k.notices.forEach((n, j) => {
+      if (isObj(n) && isStr(n.action) && !ids.has(n.action)) p.push(`contributions.kinds[${i}].notices[${j}].action is not one of its actions`);
+    });
   });
   if (c.glossary !== undefined && !(isObj(c.glossary) && Object.values(c.glossary).every(isStr))) p.push('contributions.glossary is not a map of terms to words');
   return p;

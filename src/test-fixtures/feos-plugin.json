@@ -2,7 +2,7 @@
   "$schema": "https://maltej.github.io/thatch/plugin-manifest.schema.json",
   "id": "maltej.feos",
   "name": "FeOS",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "maltej",
   "description": "FeOS sandboxes as FeOS means them: tenants, sandboxes, templates, credentials and nodes; sandboxes' idle times and life on a timeline; guided actions to make, pause, hibernate and delete them, and to give agents access.",
   "homepage": "https://github.com/MalteJ/thatch-plugin-feos",
@@ -506,7 +506,19 @@
               "kind": "Pod"
             }
           ]
-        }
+        },
+        "notices": [
+          {
+            "when": {
+              "path": ".metadata.annotations['thatch-plugin-feos.maltej.github.io/idle-before']",
+              "exists": true
+            },
+            "tone": "warn",
+            "title": "Idle times were shortened by Thatch and not restored",
+            "text": "Pause now or Hibernate now set them short for a while and could not put them back. Now: pauseAfter {{ object.spec.idle.pauseAfter | default:'unset' }}, hibernateAfter {{ object.spec.idle.hibernateAfter | default:'unset' }}. Before: {{ object.metadata.annotations['thatch-plugin-feos.maltej.github.io/idle-before'] }}.",
+            "action": "restore-idle"
+          }
+        ]
       },
       {
         "group": "sandbox.feos.neonephos.org",
@@ -1030,13 +1042,21 @@
           "row"
         ],
         "when": {
-          "path": ".status.phase",
-          "equals": "Running"
+          "all": [
+            {
+              "path": ".status.phase",
+              "equals": "Running"
+            },
+            {
+              "path": ".metadata.annotations['thatch-plugin-feos.maltej.github.io/idle-before']",
+              "exists": false
+            }
+          ]
         },
         "steps": [
           {
             "type": "explain",
-            "text": "The sandbox is suspended on its node and gives its memory back; its processes resume on the next call, in well under a second.\n\nFeOS has no request to pause a sandbox: its leader pauses one when it has been idle for its `pauseAfter`, which changes in place. So this:\n\n- sets its `pauseAfter` to `1s`: the leader pauses it as soon as no call runs;\n- follows it until it is **Paused**;\n- puts its own `pauseAfter` back as it was: `{{ started.spec.idle.pauseAfter | default:'none (from its template or the default)' }}`.\n\nA call that runs meanwhile keeps it running."
+            "text": "The sandbox is suspended on its node and gives its memory back; its processes resume on the next call, in well under a second.\n\nFeOS has no request to pause a sandbox: its leader pauses one when it has been idle for its `pauseAfter`, which changes in place. So this:\n\n- notes its idle times as they are in an annotation of the sandbox (`thatch-plugin-feos.maltej.github.io/idle-before`), and sets its `pauseAfter` to `1s`: the leader pauses it as soon as no call runs;\n- follows it until it is **Paused**;\n- puts its own `pauseAfter` back from that note, `{{ object.spec.idle.pauseAfter | default:'none (from its template or the default)' }}`, and removes the note. That happens however this ends: done, stopped, timed out, failed or closed. Should Thatch go away before, the sandbox's page says so, with *Restore*.\n\nA call that runs meanwhile keeps it running."
           },
           {
             "type": "check",
@@ -1046,6 +1066,11 @@
                 "path": ".status.phase",
                 "equals": "Running",
                 "message": "It is {{ object.status.phase }}, not running: only a running sandbox pauses."
+              },
+              {
+                "path": ".metadata.annotations['thatch-plugin-feos.maltej.github.io/idle-before']",
+                "exists": false,
+                "message": "Its idle times were shortened before and not put back: restore them first."
               }
             ]
           },
@@ -1056,6 +1081,11 @@
               {
                 "op": "patch",
                 "patch": {
+                  "metadata": {
+                    "annotations": {
+                      "thatch-plugin-feos.maltej.github.io/idle-before": "{{ object.spec.idle | json }}"
+                    }
+                  },
                   "spec": {
                     "idle": {
                       "pauseAfter": "1s"
@@ -1077,17 +1107,25 @@
             },
             "timeout": "1m",
             "progress": ".status.phase"
-          },
+          }
+        ],
+        "finally": [
           {
             "type": "change",
             "title": "Its pauseAfter back",
             "objects": [
               {
                 "op": "patch",
+                "if": "{{ object.metadata.annotations['thatch-plugin-feos.maltej.github.io/idle-before'] }}",
                 "patch": {
+                  "metadata": {
+                    "annotations": {
+                      "thatch-plugin-feos.maltej.github.io/idle-before": null
+                    }
+                  },
                   "spec": {
                     "idle": {
-                      "pauseAfter": "{{ started.spec.idle.pauseAfter | orNull }}"
+                      "pauseAfter": "{{ object.metadata.annotations['thatch-plugin-feos.maltej.github.io/idle-before'] | fromJson | get:'.pauseAfter' | orNull }}"
                     }
                   }
                 }
@@ -1112,16 +1150,24 @@
           "row"
         ],
         "when": {
-          "path": ".status.phase",
-          "in": [
-            "Running",
-            "Paused"
+          "all": [
+            {
+              "path": ".status.phase",
+              "in": [
+                "Running",
+                "Paused"
+              ]
+            },
+            {
+              "path": ".metadata.annotations['thatch-plugin-feos.maltej.github.io/idle-before']",
+              "exists": false
+            }
           ]
         },
         "steps": [
           {
             "type": "explain",
-            "text": "The sandbox is written into the object store, disk and memory, as a **checkpoint**, and leaves its node: it holds nothing in the cluster but its object, and its node's room is free. The next call restores it on any node with room.\n\nFeOS has no request to hibernate a sandbox: its leader hibernates one when it has been idle for its `hibernateAfter`, which changes in place. So this:\n\n- sets its `hibernateAfter` to `1s`;\n- follows it until it is **Hibernated**;\n- puts its own `hibernateAfter` back as it was: `{{ started.spec.idle.hibernateAfter | default:'none (from its template or the default)' }}`."
+            "text": "The sandbox is written into the object store, disk and memory, as a **checkpoint**, and leaves its node: it holds nothing in the cluster but its object, and its node's room is free. The next call restores it on any node with room.\n\nFeOS has no request to hibernate a sandbox: its leader hibernates one when it has been idle for its `hibernateAfter`, which changes in place. So this:\n\n- notes its idle times as they are in an annotation of the sandbox (`thatch-plugin-feos.maltej.github.io/idle-before`), and sets its `hibernateAfter` to `1s`;\n- follows it until it is **Hibernated**;\n- puts its own `hibernateAfter` back from that note, `{{ object.spec.idle.hibernateAfter | default:'none (from its template or the default)' }}`, and removes the note. That happens however this ends: done, stopped, timed out, failed or closed. Should Thatch go away before, the sandbox's page says so, with *Restore*."
           },
           {
             "type": "check",
@@ -1134,6 +1180,11 @@
                   "Paused"
                 ],
                 "message": "It is {{ object.status.phase }}: only a running or paused sandbox hibernates."
+              },
+              {
+                "path": ".metadata.annotations['thatch-plugin-feos.maltej.github.io/idle-before']",
+                "exists": false,
+                "message": "Its idle times were shortened before and not put back: restore them first."
               }
             ]
           },
@@ -1144,6 +1195,11 @@
               {
                 "op": "patch",
                 "patch": {
+                  "metadata": {
+                    "annotations": {
+                      "thatch-plugin-feos.maltej.github.io/idle-before": "{{ object.spec.idle | json }}"
+                    }
+                  },
                   "spec": {
                     "idle": {
                       "hibernateAfter": "1s"
@@ -1162,17 +1218,25 @@
             },
             "timeout": "3m",
             "progress": ".status.phase"
-          },
+          }
+        ],
+        "finally": [
           {
             "type": "change",
             "title": "Its hibernateAfter back",
             "objects": [
               {
                 "op": "patch",
+                "if": "{{ object.metadata.annotations['thatch-plugin-feos.maltej.github.io/idle-before'] }}",
                 "patch": {
+                  "metadata": {
+                    "annotations": {
+                      "thatch-plugin-feos.maltej.github.io/idle-before": null
+                    }
+                  },
                   "spec": {
                     "idle": {
-                      "hibernateAfter": "{{ started.spec.idle.hibernateAfter | orNull }}"
+                      "hibernateAfter": "{{ object.metadata.annotations['thatch-plugin-feos.maltej.github.io/idle-before'] | fromJson | get:'.hibernateAfter' | orNull }}"
                     }
                   }
                 }
@@ -1225,6 +1289,65 @@
                       "pauseAfter": "{{ answers.pauseAfter }}",
                       "hibernateAfter": "{{ answers.hibernateAfter }}",
                       "expireAfter": "{{ answers.expireAfter }}"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "restore-idle",
+        "title": "Restore",
+        "icon": "refresh",
+        "description": "Put back the idle times that Pause now or Hibernate now shortened and could not put back.",
+        "kinds": [
+          {
+            "group": "sandbox.feos.neonephos.org",
+            "kind": "Sandbox"
+          }
+        ],
+        "on": [
+          "notice"
+        ],
+        "when": {
+          "path": ".metadata.annotations['thatch-plugin-feos.maltej.github.io/idle-before']",
+          "exists": true
+        },
+        "steps": [
+          {
+            "type": "explain",
+            "text": "*Pause now* or *Hibernate now* shortened this sandbox's idle times and could not put them back: Thatch was closed, or its change failed. It noted them before, in the annotation `thatch-plugin-feos.maltej.github.io/idle-before`:\n\n`{{ object.metadata.annotations['thatch-plugin-feos.maltej.github.io/idle-before'] }}`\n\nThis puts them back as noted, `pauseAfter`, `hibernateAfter` and `expireAfter` (one that was not set is removed again, so its template's or the default holds), and removes the note."
+          },
+          {
+            "type": "check",
+            "access": "change",
+            "predicates": [
+              {
+                "path": ".metadata.annotations['thatch-plugin-feos.maltej.github.io/idle-before']",
+                "exists": true,
+                "message": "There is no note any more: its idle times were put back already."
+              }
+            ]
+          },
+          {
+            "type": "change",
+            "title": "Its idle times back",
+            "objects": [
+              {
+                "op": "patch",
+                "patch": {
+                  "metadata": {
+                    "annotations": {
+                      "thatch-plugin-feos.maltej.github.io/idle-before": null
+                    }
+                  },
+                  "spec": {
+                    "idle": {
+                      "pauseAfter": "{{ object.metadata.annotations['thatch-plugin-feos.maltej.github.io/idle-before'] | fromJson | get:'.pauseAfter' | orNull }}",
+                      "hibernateAfter": "{{ object.metadata.annotations['thatch-plugin-feos.maltej.github.io/idle-before'] | fromJson | get:'.hibernateAfter' | orNull }}",
+                      "expireAfter": "{{ object.metadata.annotations['thatch-plugin-feos.maltej.github.io/idle-before'] | fromJson | get:'.expireAfter' | orNull }}"
                     }
                   }
                 }
@@ -1290,7 +1413,7 @@
         "steps": [
           {
             "type": "explain",
-            "text": "A **tenant** is a namespace: it holds its sandboxes, templates and HTTP credentials, and who may use them.\n\nThis makes:\n\n- the namespace, labelled as a tenant;\n- if you name one, an **agent**: a service account, with RoleBindings of the roles you choose (`sandbox-editor`, `sandbox-user`);\n- if you want, a RoleBinding that lets FeOS's control plane read the namespace's Secrets: its images' pull secrets and its HTTP credentials' secrets."
+            "text": "A **tenant** is a namespace: it holds its sandboxes, templates and HTTP credentials, and who may use them.\n\nThis makes:\n\n- the namespace, labelled as a tenant;\n- if you name one, an **agent**: a service account, with RoleBindings of the roles you choose (`sandbox-editor`, `sandbox-user`);\n- unless you leave it out, the RoleBinding `feos-sandboxes-secrets`: FeOS's control plane may read this namespace's Secrets, so that sandboxes get their credentials (their images' pull secrets, their HTTP credentials' Secrets). Without it, a sandbox that names one waits with *PullSecretUnavailable* or cannot get its credential. feos-admin makes it too, by default."
           },
           {
             "type": "ask",
@@ -1332,9 +1455,9 @@
                 },
                 "secrets": {
                   "type": "boolean",
-                  "title": "Secrets",
+                  "title": "Let FeOS read its Secrets",
                   "default": true,
-                  "description": "FeOS's control plane may read the namespace's Secrets (feos-sandboxes-secret-reader)"
+                  "description": "FeOS's control plane may read this namespace's Secrets, so that sandboxes get their credentials (feos-sandboxes-secret-reader)"
                 }
               }
             }
