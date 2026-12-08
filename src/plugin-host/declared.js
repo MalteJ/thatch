@@ -10,6 +10,7 @@ import { holds } from './predicate.js';
 import { renderText } from './template.js';
 import { get } from './jsonpath.js';
 import { isGranted } from '../plugins.js';
+import { servedKind } from '../kinds.js';
 
 const memo = new WeakMap();
 
@@ -28,7 +29,7 @@ export function declared(plugins, kinds) {
 }
 
 function build(plugins, kinds) {
-  const served = (gk) => gk && kinds.find((k) => k.group === (gk.group || '') && k.kind === gk.kind && !k.resource.includes('/')) || null;
+  const served = (gk) => servedKind(kinds, gk);
   const kindDecls = new Map();
   const actions = [];
   const sections = [];

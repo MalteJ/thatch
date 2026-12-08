@@ -15,6 +15,7 @@ import { useCluster } from '../../views/cluster.jsx';
 import { declared, glossTerms } from '../declared.js';
 import { baseFor, Conn, frameUrl, makeFrame, themeOf } from '../frames.js';
 import { until } from '../../format.js';
+import { servedKind } from '../../kinds.js';
 
 export const pluginBase = () => baseFor({ dev: !!thatch.dev, platform: thatch.platform, origin: location.origin });
 
@@ -34,7 +35,7 @@ export function routeOf(to, kinds) {
     return to;
   }
   if (to && typeof to === 'object') {
-    const k = kinds.find((x) => x.group === (to.group || '') && x.kind === to.kind && !x.resource.includes('/'));
+    const k = servedKind(kinds, to);
     if (!k) throw new Error(`the cluster serves no ${to.kind}`);
     return objectPath(k, k.namespaced ? to.namespace : '', to.name, to.tab || '');
   }

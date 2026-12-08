@@ -58,7 +58,7 @@ function state() {
   const p = prefs()[CONTEXT] || {};
   return {
     contexts: [{
-      name: CONTEXT, cluster: CONTEXT, server: location.origin + '/kube', user: 'feos-sandboxes-admin', namespace: 'default',
+      name: CONTEXT, cluster: CONTEXT, server: location.origin + '/kube', user: 'feos-sandboxes-admin', namespace: import.meta.env.VITE_THATCH_DEV_NAMESPACE || 'default',
       exec: false, execCommand: null, source: 'env:/home/dev/.kube/feos-sandboxes.yaml',
       readOnly: !!p.readOnly, color: p.color || null,
     }, ...DEMO.contexts.map((c) => ({ ...c, ...(prefs()[c.name] || {}) }))],
@@ -315,7 +315,7 @@ export const thatch = {
       const r = await fetch('/kube/version');
       if (!r.ok) return { ok: false, kind: r.status === 401 ? 'unauthorized' : 'unreachable', error: `${r.status} ${r.statusText}` };
       const v = await r.json();
-      return { ok: true, server: location.origin + '/kube', version: v.gitVersion, user: { username: null, groups: [] }, namespace: 'default' };
+      return { ok: true, server: location.origin + '/kube', version: v.gitVersion, user: { username: null, groups: [] }, namespace: import.meta.env.VITE_THATCH_DEV_NAMESPACE || 'default' };
     } catch (e) {
       return { ok: false, kind: 'unreachable', error: 'kubectl proxy on :8001 cannot be reached: ' + e.message };
     }

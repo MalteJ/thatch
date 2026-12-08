@@ -1,0 +1,61 @@
+{
+  "kind": "APIGroupDiscoveryList",
+  "apiVersion": "apidiscovery.k8s.io/v2",
+  "metadata": {},
+  "items": [
+    {
+      "metadata": { "name": "core.gardener.cloud" },
+      "versions": [
+        {
+          "version": "v1",
+          "resources": [
+            { "resource": "controllerregistrations", "responseKind": { "group": "", "version": "", "kind": "ControllerRegistration" }, "scope": "Cluster", "singularResource": "controllerregistration", "verbs": ["create", "delete", "get", "list", "patch", "update", "watch"] },
+            { "resource": "controllerdeployments", "responseKind": { "group": "", "version": "", "kind": "ControllerDeployment" }, "scope": "Cluster", "singularResource": "controllerdeployment", "verbs": ["create", "delete", "get", "list", "patch", "update", "watch"] }
+          ],
+          "freshness": "Current"
+        },
+        {
+          "version": "v1beta1",
+          "resources": [
+            { "resource": "backupbuckets", "responseKind": { "group": "", "version": "", "kind": "BackupBucket" }, "scope": "Cluster", "singularResource": "backupbucket", "verbs": ["create", "delete", "get", "list", "patch", "update", "watch"], "subresources": [{ "subresource": "status", "verbs": ["get", "patch", "update"] }] },
+            { "resource": "cloudprofiles", "responseKind": { "group": "", "version": "", "kind": "CloudProfile" }, "scope": "Cluster", "singularResource": "cloudprofile", "shortNames": ["cprofile", "cpfl"], "verbs": ["create", "delete", "get", "list", "patch", "update", "watch"] },
+            { "resource": "controllerregistrations", "responseKind": { "group": "", "version": "", "kind": "ControllerRegistration" }, "scope": "Cluster", "singularResource": "controllerregistration", "verbs": ["create", "delete", "get", "list", "patch", "update", "watch"] },
+            { "resource": "projects", "responseKind": { "group": "", "version": "", "kind": "Project" }, "scope": "Cluster", "singularResource": "project", "verbs": ["create", "delete", "get", "list", "patch", "update", "watch"], "subresources": [{ "subresource": "status", "verbs": ["get", "patch", "update"] }] },
+            { "resource": "seeds", "responseKind": { "group": "", "version": "", "kind": "Seed" }, "scope": "Cluster", "singularResource": "seed", "verbs": ["create", "delete", "get", "list", "patch", "update", "watch"] },
+            { "resource": "shoots", "responseKind": { "group": "", "version": "", "kind": "Shoot" }, "scope": "Namespaced", "singularResource": "shoot", "shortNames": ["shoot"], "categories": ["all"], "verbs": ["create", "delete", "deletecollection", "get", "list", "patch", "update", "watch"],
+              "subresources": [
+                { "subresource": "adminkubeconfig", "responseKind": { "group": "authentication.gardener.cloud", "version": "v1alpha1", "kind": "AdminKubeconfigRequest" }, "verbs": ["create"] },
+                { "subresource": "binding", "verbs": ["get", "patch", "update"] },
+                { "subresource": "status", "verbs": ["get", "patch", "update"] },
+                { "subresource": "viewerkubeconfig", "responseKind": { "group": "authentication.gardener.cloud", "version": "v1alpha1", "kind": "ViewerKubeconfigRequest" }, "verbs": ["create"] }
+              ] },
+            { "resource": "secretbindings", "responseKind": { "group": "", "version": "", "kind": "SecretBinding" }, "scope": "Namespaced", "singularResource": "secretbinding", "verbs": ["create", "delete", "get", "list", "patch", "update", "watch"] }
+          ],
+          "freshness": "Current"
+        }
+      ]
+    },
+    {
+      "metadata": { "name": "security.gardener.cloud" },
+      "versions": [
+        {
+          "version": "v1alpha1",
+          "resources": [
+            { "resource": "credentialsbindings", "responseKind": { "group": "", "version": "", "kind": "CredentialsBinding" }, "scope": "Namespaced", "singularResource": "credentialsbinding", "verbs": ["create", "delete", "get", "list", "patch", "update", "watch"] }
+          ],
+          "freshness": "Current"
+        }
+      ]
+    },
+    {
+      "metadata": { "name": "example.thatch.dev" },
+      "versions": [
+        { "version": "v2", "resources": [ { "resource": "widgets", "responseKind": { "kind": "Widget" }, "scope": "Namespaced", "verbs": ["get", "list"] } ] },
+        { "version": "v1alpha1", "resources": [ { "resource": "gadgets", "responseKind": { "kind": "Gadget" }, "scope": "Namespaced", "verbs": ["get", "list"] } ] },
+        { "version": "v1beta2", "resources": [ { "resource": "gadgets", "responseKind": { "kind": "Gadget" }, "scope": "Namespaced", "verbs": ["get", "list", "watch"] } ] },
+        { "version": "v1", "resources": [ { "resource": "gadgets", "responseKind": { "kind": "Gadget" }, "scope": "Namespaced", "verbs": ["get", "list", "watch", "patch"] } ] },
+        { "version": "v1beta1", "resources": [ { "resource": "gadgets", "responseKind": { "kind": "Gadget" }, "scope": "Namespaced", "verbs": ["get"] } ] }
+      ]
+    }
+  ]
+}

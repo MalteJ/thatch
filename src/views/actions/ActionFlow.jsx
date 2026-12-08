@@ -11,7 +11,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { kube, pathOf } from '../../kube.js';
-import { apiVersionOf, findKind } from '../../kinds.js';
+import { apiVersionOf, findKind, servedKind } from '../../kinds.js';
 import { objectPath } from '../../routes.js';
 import { dur } from '../../format.js';
 import { Icon } from '../../Icon.jsx';
@@ -281,7 +281,7 @@ function Check({ step, ctx, kinds, plugin, changeSteps, next, stop }) {
         try {
           if (p.get) {
             const g = p.get;
-            const k = kinds.find((x) => x.group === (g.group || '') && x.kind === g.kind && !x.resource.includes('/'));
+            const k = servedKind(kinds, g);
             if (!k) throw new Error(`the cluster serves no ${g.kind}`);
             target = await kube.get(pathOf(k, k.namespaced ? renderText(g.namespace || '{{ ns }}', ctx) : '', renderText(g.name, ctx)));
           }

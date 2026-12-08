@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { allows, fromAggregated, fromResourceList, pathOf, query } from './kube.js';
-import { findKind, isBuiltIn, matches, sidebar } from './kinds.js';
+import { allows, fromAggregated, fromResourceList, kubeVersionOrder, mergeVersions, pathOf, query } from './kube.js';
+import { findKind, isBuiltIn, matches, servedKind, sidebar } from './kinds.js';
+import gardenDiscovery from './test-fixtures/garden-discovery.json';
 import { ageOf, applyEvent, columns, humanDuration, rowTone, toneOfWord } from './tables.js';
 import { ansiSegments, containersOf, logRequest, splitLine, stripAnsi } from './logs.js';
 import { listPath, objectPath, parseHash } from './routes.js';
@@ -21,6 +22,42 @@ describe('discovery', () => {
     }] });
     expect(kinds).toEqual([expect.objectContaining({ group: 'apps', version: 'v1', resource: 'deployments', kind: 'Deployment',
       namespaced: true, shortNames: ['deploy'], subresources: ['scale'] })]);
+  });
+
+  it('merges every version of a group: a kind only in v1beta1 of a group that prefers v1 is found', () => {
+    const kinds = fromAggregated(gardenDiscovery);
+    const of = (kind) => kinds.filter((x) => x.kind === kind);
+    expect(of('Shoot')).toHaveLength(1);
+    expect(of('Shoot')[0]).toMatchObject({ group: 'core.gardener.cloud', version: 'v1beta1', resource: 'shoots', namespaced: true, versions: ['v1beta1'] });
+    expect(of('Shoot')[0].subresources).toEqual(['adminkubeconfig', 'binding', 'status', 'viewerkubeconfig']);
+    // the preferred version when it serves the kind; the other versions kept
+    expect(of('ControllerRegistration')).toEqual([expect.objectContaining({ version: 'v1', versions: ['v1', 'v1beta1'] })]);
+    expect(of('CloudProfile')[0]).toMatchObject({ version: 'v1beta1', shortNames: ['cprofile', 'cpfl'] });
+    expect(of('CredentialsBinding')[0]).toMatchObject({ group: 'security.gardener.cloud', version: 'v1alpha1' });
+    // not preferred: the newest other version, as Kubernetes ranks them
+    expect(of('Gadget')[0]).toMatchObject({ version: 'v1', verbs: ['get', 'list', 'watch', 'patch'], versions: ['v1', 'v1beta2', 'v1beta1', 'v1alpha1'] });
+    expect(of('Widget')[0].version).toBe('v2');
+    expect(kinds.filter((x) => x.group === 'core.gardener.cloud').map((x) => x.kind).sort())
+      .toEqual(['BackupBucket', 'CloudProfile', 'ControllerDeployment', 'ControllerRegistration', 'Project', 'SecretBinding', 'Seed', 'Shoot']);
+  });
+
+  it('finds a kind in the version a plugin or an object names, when it is served in it', () => {
+    const kinds = fromAggregated(gardenDiscovery);
+    expect(servedKind(kinds, { group: 'core.gardener.cloud', kind: 'Shoot' }).version).toBe('v1beta1');
+    expect(servedKind(kinds, { group: 'core.gardener.cloud', kind: 'ControllerRegistration', version: 'v1beta1' }).version).toBe('v1beta1');
+    expect(servedKind(kinds, { group: 'core.gardener.cloud', kind: 'ControllerRegistration', version: 'v9' }).version).toBe('v1');
+    expect(servedKind(kinds, { group: 'core.gardener.cloud', kind: 'Nope' })).toBeNull();
+    expect(findKind(kinds, 'core.gardener.cloud/v1beta1', 'Shoot')).toMatchObject({ version: 'v1beta1', resource: 'shoots' });
+    expect(findKind(kinds, 'core.gardener.cloud/v1beta1', 'ControllerRegistration').version).toBe('v1beta1');
+    expect(findKind(kinds, 'example.thatch.dev/v1alpha1', 'Gadget').version).toBe('v1alpha1');
+    expect(pathOf(findKind(kinds, 'example.thatch.dev/v1beta2', 'Gadget'), 'a')).toBe('/apis/example.thatch.dev/v1beta2/namespaces/a/gadgets');
+    expect(sidebar(kinds, {}).custom.find((g) => g.group === 'core.gardener.cloud').items.map((x) => x.kind)).toContain('Shoot');
+  });
+
+  it('ranks versions as Kubernetes does', () => {
+    const vs = ['v1alpha1', 'v1beta1', 'foo', 'v2', 'v1', 'v1beta2', 'v2alpha1', 'v10'];
+    expect(vs.sort(kubeVersionOrder)).toEqual(['v10', 'v2', 'v1', 'v1beta2', 'v1beta1', 'v2alpha1', 'v1alpha1', 'foo']);
+    expect(mergeVersions([])).toEqual([]);
   });
 
   it('reads legacy discovery, subresources to their resource', () => {
