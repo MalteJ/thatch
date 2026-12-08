@@ -14,6 +14,7 @@ import { pluralLabel, useCluster } from './cluster.jsx';
 import { Cell } from './ListView.jsx';
 import { Events, EventsTab, useObjectEvents } from './Events.jsx';
 import { Logs } from './Logs.jsx';
+import { useDeclaredPage } from '../plugin-host/ui/page.jsx';
 
 // useObject is an object, kept current by a watch on its name, and its
 // row of the server's Table (the list's columns).
@@ -71,9 +72,13 @@ const at = (o, path) => path.split('.').reduce((v, k) => (v == null ? v : v[k]),
 
 // ObjectPage is one object: what it is, its conditions, its events on a
 // timeline, its children, its YAML, and a pod's logs.
-export function ObjectPage({ kind, ns, name, tab }) {
+export function ObjectPage({ kind, ns, name, tab: routeTab }) {
   const { navigate, kinds, plugins } = useCluster();
   const { obj, row, table, err, gone } = useObject(kind, ns, name);
+  // What a plugin says of this kind's page (ADR 0008): its layout, its
+  // status words, its actions and relations.
+  const dp = useDeclaredPage(kind, obj);
+  const tab = routeTab || dp.first;
   const now = useNow(1000);
   const profile = profileFor(kind.group, kind.kind, plugins);
   const [events, eventsErr] = useObjectEvents(kind, obj);
@@ -99,29 +104,32 @@ export function ObjectPage({ kind, ns, name, tab }) {
   const phase = (row && sc && cellText(row.cells[sc.i])) || (profile && profile.phaseField && at(obj, profile.phaseField)) || at(obj, 'status.phase');
   const tone = row && sc ? rowTone(cols, row, profile) : phase ? toneOfWord(phase, profile) : null;
   const warnings = (events || []).filter((e) => e.type === 'Warning').length;
-  const tabs = [
+  const tabs = dp.tabs([
     { key: 'overview', label: 'Overview', icon: 'dashboard' },
     { key: 'events', label: 'Events', icon: 'history', badge: events && events.length ? (warnings ? `${warnings} ⚠` : events.length) : undefined },
     { key: 'children', label: 'Children', icon: 'layers' },
     isPod && { key: 'logs', label: 'Logs', icon: 'terminal' },
     { key: 'yaml', label: 'YAML', icon: 'file' },
-  ].filter(Boolean);
-  const go = (t) => navigate(objectPath(kind, ns, name, t === 'overview' ? '' : t), { replace: true });
+  ].filter(Boolean));
+  const go = (t) => navigate(objectPath(kind, ns, name, t === dp.first ? '' : t), { replace: true });
 
   return (
     <div className="page obj-page">
       {crumbs}
       <PageHead title={title}
-        state={phase && <Phase phase={phase} tone={tone} />}
-        actions={back}
-        sub={<span className="muted"><span className="mono">{apiVersionOf(kind)}</span> · {kind.kind} · created <Ago t={obj.metadata.creationTimestamp} now={now} /></span>} />
+        state={dp.status ? <span title={dp.status.text}><Phase phase={dp.status.label || phase} tone={dp.status.tone} /></span> : phase && <Phase phase={phase} tone={tone} />}
+        actions={<>{dp.actions}{back}</>}
+        sub={<span className="muted"><span className="mono">{apiVersionOf(kind)}</span> · {(dp.decl && dp.decl.displayName) || kind.kind} · created <Ago t={obj.metadata.creationTimestamp} now={now} />{dp.status && dp.status.text && <> · {dp.status.text}</>}</span>} />
       <FactsStrip cols={cols} row={row} skip={sc} now={now} />
       <Tabs tabs={tabs} active={tab} onSelect={go} />
-      {tab === 'overview' && <Overview kind={kind} obj={obj} row={row} cols={cols} kinds={kinds} navigate={navigate} now={now}
-        events={events} profile={profile} onEvents={() => go('events')} />}
+      {tab === 'overview' && (dp.overview ? dp.overview({ events, profile, now, onEvents: () => go('events'),
+        parts: { children: <Children kind={kind} obj={obj} profile={profile} />, yaml: <Yaml obj={obj} />, logs: isPod && <Logs pod={obj} /> } })
+        : <Overview kind={kind} obj={obj} row={row} cols={cols} kinds={kinds} navigate={navigate} now={now}
+          events={events} profile={profile} onEvents={() => go('events')} />)}
       {tab === 'events' && <EventsTab events={events} err={eventsErr} now={now} profile={profile}
         conditions={(obj.status && obj.status.conditions) || []} created={obj.metadata.creationTimestamp} />}
-      {tab === 'children' && <Children kind={kind} obj={obj} profile={profile} />}
+      {tab === 'children' && <>{dp.relatedChildren}<Children kind={kind} obj={obj} profile={profile} /></>}
+      {dp.tab(tab)}
       {tab === 'logs' && isPod && <Logs pod={obj} />}
       {tab === 'yaml' && <Yaml obj={obj} />}
     </div>

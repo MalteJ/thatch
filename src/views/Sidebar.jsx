@@ -10,6 +10,7 @@ import { kube, pathOf } from '../kube.js';
 import { countKinds, countText, fold } from '../counts.js';
 import { listPath } from '../routes.js';
 import { pluralLabel, stored, useCluster } from './cluster.jsx';
+import { Perspectives } from '../plugin-host/ui/Perspectives.jsx';
 
 const FOLD_OVER = 6; // custom groups folded when there are more than this
 const RECOUNT = 60e3; // counts again this often, while the window is seen
@@ -144,6 +145,7 @@ export function Sidebar({ current }) {
             }
           }} />
       </label>
+      {!searching && <Perspectives current={current} />}
       {f.sections.map((sec) => (
         <React.Fragment key={sec.key}>
           <div className="nav-label"><Icon name={sec.icon} size={12} /> {sec.label}</div>

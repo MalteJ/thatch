@@ -17,6 +17,10 @@ import { active } from '../plugins.js';
 import { newWindowKey, openContext, openStart } from './open.js';
 import { initial } from './initial.js';
 import { PaletteButton } from './CommandPalette.jsx';
+import { declared } from '../plugin-host/declared.js';
+import { pluginPageOf } from '../plugin-host/ui/Perspectives.jsx';
+import { DeclaredList, hasDeclaredList } from '../plugin-host/ui/DeclaredList.jsx';
+import { FlowLayer } from './actions/FlowLayer.jsx';
 
 // ContextApp is a context's window: it connects to the cluster, and then
 // shows its kinds, their lists and their objects.
@@ -156,31 +160,38 @@ function Cluster({ context, info, conn }) {
     [context, info, conn, kinds, ns, setNs, review, navigate, nss, plugins]);
 
   const kind = kinds && route.resource ? byResource(kinds, route.group, route.resource) : null;
+  // A plugin's page (ADR 0008), its routes beside routes.js's.
+  const pluginPage = useMemo(() => pluginPageOf(hash), [hash]);
   // Each context remembers where the person was: coming back to it, they
   // land there again. Else the first page is the pods.
   const routeStore = useMemo(() => stored(context, 'route', null), [context]);
   useEffect(() => {
-    if (route.view === 'list' || route.view === 'object') routeStore.set(hash);
-  }, [route.view, hash, routeStore]);
+    if (route.view === 'list' || route.view === 'object' || pluginPage) routeStore.set(hash);
+  }, [route.view, hash, routeStore, pluginPage]);
   useEffect(() => {
-    if (kinds && route.view === 'home') {
+    if (kinds && route.view === 'home' && !pluginPage) {
       const last = routeStore.get();
       const back = typeof last === 'string' && last.startsWith('#/kinds/') ? parseHash(last) : null;
       if (back && byResource(kinds, back.group, back.resource)) { navigate(last, { replace: true }); return; }
+      if (typeof last === 'string' && pluginPageOf(last)) { navigate(last, { replace: true }); return; }
       const pods = byResource(kinds, '', 'pods');
       if (pods) navigate(listPath(pods), { replace: true });
     }
-  }, [kinds, route.view, navigate, routeStore]);
+  }, [kinds, route.view, navigate, routeStore, pluginPage]);
 
   let page = null;
   if (discErr) page = <ErrBox err={'Discovery failed: ' + discErr} />;
   else if (!kinds) page = <p className="muted">Reading what the cluster serves…</p>;
+  else if (pluginPage) page = pluginPage;
   else if (route.view !== 'home' && !kind) {
     page = <Empty icon="blocks" title="No such kind">The cluster serves no <span className="mono">{route.resource}</span>
       {route.group && <> in <span className="mono">{route.group}</span></>}.</Empty>;
-  } else if (route.view === 'list') page = <ListView key={kind.group + '/' + kind.resource + '@' + ns} kind={kind} ns={ns} search={route.search} />;
+  } else if (route.view === 'list') {
+    page = hasDeclaredList(declared(plugins, kinds), kind) ? <DeclaredList key={kind.group + '/' + kind.resource + '@' + ns} kind={kind} />
+      : <ListView key={kind.group + '/' + kind.resource + '@' + ns} kind={kind} ns={ns} search={route.search} />;
+  }
   else if (route.view === 'object') {
-    page = <ObjectPage key={`${kind.group}/${kind.resource}/${route.ns}/${route.name}`} kind={kind} ns={route.ns} name={route.name} tab={route.tab || 'overview'} />;
+    page = <ObjectPage key={`${kind.group}/${kind.resource}/${route.ns}/${route.name}`} kind={kind} ns={route.ns} name={route.name} tab={route.tab} />;
   }
 
   return (
@@ -190,6 +201,7 @@ function Cluster({ context, info, conn }) {
         <div className="main">
           <TopBar />
           <main className="content">{page}</main>
+          <FlowLayer />
         </div>
       </div>
     </ClusterCtx.Provider>

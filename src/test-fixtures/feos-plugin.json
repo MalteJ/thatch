@@ -1,11 +1,15 @@
 {
+  "$schema": "https://maltej.github.io/thatch/plugin-manifest.schema.json",
   "id": "maltej.feos",
   "name": "FeOS",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "maltej",
-  "description": "FeOS sandboxes: their life on a timeline. It grows into ADR 0008's FeOS plugin.",
+  "description": "FeOS sandboxes as FeOS means them: tenants, sandboxes, templates, credentials and nodes; sandboxes' idle times and life on a timeline; guided actions to make, pause, hibernate and delete them, and to give agents access.",
+  "homepage": "https://github.com/MalteJ/thatch-plugin-feos",
+  "repository": "https://github.com/MalteJ/thatch-plugin-feos",
+  "license": "Apache-2.0",
   "engines": {
-    "thatch": ">=0.1.0"
+    "thatch": ">=0.2.0"
   },
   "activation": {
     "apiGroups": [
@@ -13,12 +17,29 @@
       "sandbox.gardener.cloud"
     ]
   },
+  "main": "src/main.js",
   "permissions": {
     "kube": [
       {
         "group": "sandbox.feos.neonephos.org",
         "resources": [
-          "*"
+          "sandboxes"
+        ],
+        "verbs": [
+          "get",
+          "list",
+          "watch",
+          "create",
+          "patch",
+          "delete"
+        ]
+      },
+      {
+        "group": "sandbox.feos.neonephos.org",
+        "resources": [
+          "sandboxtemplates",
+          "sandboxnodes",
+          "httpcredentials"
         ],
         "verbs": [
           "get",
@@ -36,14 +57,384 @@
           "list",
           "watch"
         ]
+      },
+      {
+        "group": "",
+        "resources": [
+          "events"
+        ],
+        "verbs": [
+          "list",
+          "watch"
+        ]
+      },
+      {
+        "group": "",
+        "resources": [
+          "secrets"
+        ],
+        "verbs": [
+          "list",
+          "watch"
+        ],
+        "metadataOnly": true
+      },
+      {
+        "group": "",
+        "resources": [
+          "namespaces",
+          "serviceaccounts"
+        ],
+        "verbs": [
+          "get",
+          "list",
+          "watch",
+          "create"
+        ]
+      },
+      {
+        "group": "rbac.authorization.k8s.io",
+        "resources": [
+          "rolebindings"
+        ],
+        "verbs": [
+          "get",
+          "list",
+          "watch",
+          "create"
+        ]
       }
     ]
   },
   "contributions": {
+    "perspectives": [
+      {
+        "id": "feos",
+        "title": "FeOS",
+        "icon": "box",
+        "entries": [
+          {
+            "id": "tenants",
+            "label": "Tenants",
+            "icon": "building",
+            "description": "A tenant is a namespace: it holds its sandboxes, templates and credentials, and its agents' rights to them.",
+            "list": {
+              "group": "",
+              "kind": "Namespace",
+              "where": {
+                "not": {
+                  "path": ".metadata.name",
+                  "matches": "^(kube-.*|default|flux-system|feos-.*|cert-manager|istio-system|envoy-gateway-system|external-dns|gateway|gardener.*|garden|amazon-.*|aws-.*)$"
+                }
+              }
+            }
+          },
+          {
+            "id": "sandboxes",
+            "label": "Sandboxes",
+            "icon": "box",
+            "kind": {
+              "group": "sandbox.feos.neonephos.org",
+              "kind": "Sandbox"
+            }
+          },
+          {
+            "id": "templates",
+            "label": "Templates",
+            "icon": "layers",
+            "kind": {
+              "group": "sandbox.feos.neonephos.org",
+              "kind": "SandboxTemplate"
+            }
+          },
+          {
+            "id": "credentials",
+            "label": "Credentials",
+            "icon": "key",
+            "description": "The namespace's Secrets that sandboxes reach their registries and APIs with: their names and keys' count, never their values.",
+            "list": {
+              "group": "",
+              "kind": "Secret",
+              "fieldSelector": "type!=kubernetes.io/service-account-token,type!=helm.sh/release.v1"
+            }
+          },
+          {
+            "id": "http-credentials",
+            "label": "HTTP credentials",
+            "icon": "shield",
+            "kind": {
+              "group": "sandbox.feos.neonephos.org",
+              "kind": "HTTPCredential"
+            }
+          },
+          {
+            "id": "nodes",
+            "label": "Nodes",
+            "icon": "server",
+            "description": "The nodes of FeOS's worker pool: those that run sandboxes.",
+            "list": {
+              "group": "",
+              "kind": "Node",
+              "labelSelector": "sandbox.feos.neonephos.org/pool"
+            }
+          }
+        ]
+      }
+    ],
     "kinds": [
       {
         "group": "sandbox.feos.neonephos.org",
         "kind": "Sandbox",
+        "displayName": "sandbox",
+        "plural": "sandboxes",
+        "description": "FeOS microVMs, one container each: they run while called, pause and hibernate when idle, and come back on the next call.",
+        "columns": [
+          {
+            "name": "Phase",
+            "path": ".status.phase",
+            "type": "status"
+          },
+          {
+            "name": "Idle",
+            "value": "idle",
+            "description": "When it pauses, hibernates or expires, from its idle times and its last call."
+          },
+          {
+            "name": "Template",
+            "path": ".spec.template"
+          },
+          {
+            "name": "Node",
+            "path": ".status.node"
+          },
+          {
+            "name": "Image",
+            "path": ".status.resolved.image"
+          },
+          {
+            "name": "Age",
+            "path": ".metadata.creationTimestamp",
+            "type": "age"
+          }
+        ],
+        "status": [
+          {
+            "when": {
+              "path": ".status.phase",
+              "equals": "Running"
+            },
+            "tone": "good",
+            "text": "running: it answers calls through its door at once"
+          },
+          {
+            "when": {
+              "path": ".status.phase",
+              "equals": "Paused"
+            },
+            "tone": "warn",
+            "text": "idle; the next call resumes it"
+          },
+          {
+            "when": {
+              "path": ".status.phase",
+              "equals": "Hibernated"
+            },
+            "tone": "sleep",
+            "text": "in the object store; the next call restores it on a node with room"
+          },
+          {
+            "when": {
+              "path": ".status.phase",
+              "equals": "Pending"
+            },
+            "tone": "wait",
+            "text": "being made: placed on a node, its image pulled, its pod started"
+          },
+          {
+            "when": {
+              "path": ".status.phase",
+              "equals": "Expired"
+            },
+            "tone": "off",
+            "text": "idle for longer than its expiry: its checkpoint is gone and it cannot come back"
+          },
+          {
+            "when": {
+              "path": ".status.phase",
+              "equals": "Lost"
+            },
+            "tone": "bad",
+            "text": "its node lost its pod: it comes back from its checkpoint, if it has one"
+          },
+          {
+            "when": {
+              "path": ".status.phase",
+              "equals": "Failed"
+            },
+            "tone": "bad",
+            "text": "failed: {{ object.status.conditions[?(@.type==\"Ready\")].message | default:'see its events' }}"
+          },
+          {
+            "when": {
+              "path": ".status.phase",
+              "exists": false
+            },
+            "tone": "wait",
+            "label": "New",
+            "text": "its leader has not seen it yet"
+          }
+        ],
+        "relations": [
+          {
+            "name": "Template",
+            "target": {
+              "group": "sandbox.feos.neonephos.org",
+              "kind": "SandboxTemplate"
+            },
+            "namePath": ".spec.template",
+            "show": "links"
+          },
+          {
+            "name": "Node",
+            "target": {
+              "group": "sandbox.feos.neonephos.org",
+              "kind": "SandboxNode"
+            },
+            "namePath": ".status.node",
+            "namespace": "",
+            "show": "links"
+          },
+          {
+            "name": "Tenant",
+            "target": {
+              "group": "",
+              "kind": "Namespace"
+            },
+            "nameTemplate": "{{ object.metadata.namespace }}",
+            "namespace": "",
+            "show": "links"
+          },
+          {
+            "name": "HTTP credentials",
+            "target": {
+              "group": "sandbox.feos.neonephos.org",
+              "kind": "HTTPCredential"
+            },
+            "namePath": ".status.resolved.credentials",
+            "show": "links"
+          }
+        ],
+        "layout": {
+          "tabs": [
+            "overview",
+            "events",
+            "yaml"
+          ],
+          "first": "overview",
+          "overview": [
+            {
+              "widget": "status",
+              "title": "Phase",
+              "span": 1
+            },
+            {
+              "widget": "view",
+              "view": "idle",
+              "title": "Idle times",
+              "span": 1
+            },
+            {
+              "widget": "timeline",
+              "title": "Its life"
+            },
+            {
+              "widget": "keyValues",
+              "title": "Sandbox",
+              "span": 1,
+              "items": [
+                {
+                  "label": "Template",
+                  "path": ".spec.template"
+                },
+                {
+                  "label": "Image",
+                  "path": ".status.image",
+                  "type": "mono"
+                },
+                {
+                  "label": "vCPUs",
+                  "path": ".status.resolved.resources.cpu"
+                },
+                {
+                  "label": "Memory",
+                  "path": ".status.resolved.resources.memory"
+                },
+                {
+                  "label": "Disk",
+                  "path": ".status.resolved.resources.disk"
+                },
+                {
+                  "label": "Workdir",
+                  "path": ".status.resolved.workdir",
+                  "type": "mono"
+                },
+                {
+                  "label": "Pull secrets",
+                  "path": ".status.resolved.imagePullSecrets",
+                  "type": "list"
+                },
+                {
+                  "label": "Node",
+                  "path": ".status.node"
+                },
+                {
+                  "label": "FeOS pod",
+                  "path": ".status.podID",
+                  "type": "mono"
+                },
+                {
+                  "label": "Identity",
+                  "path": ".status.identity",
+                  "type": "mono"
+                },
+                {
+                  "label": "Door",
+                  "path": ".status.endpoints.cluster",
+                  "type": "mono"
+                },
+                {
+                  "label": "Last call",
+                  "path": ".status.lastActiveTime",
+                  "type": "age"
+                },
+                {
+                  "label": "Checkpoint",
+                  "path": ".status.checkpoint.time",
+                  "type": "age"
+                },
+                {
+                  "label": "Expires",
+                  "path": ".status.expiresAt",
+                  "type": "date"
+                }
+              ]
+            },
+            {
+              "widget": "relations",
+              "title": "Related",
+              "span": 1
+            },
+            {
+              "widget": "events",
+              "title": "Latest events",
+              "limit": 6
+            },
+            {
+              "widget": "conditions",
+              "title": "Conditions"
+            }
+          ]
+        },
         "timeline": {
           "phases": [
             "Pending",
@@ -113,6 +504,342 @@
             {
               "group": "",
               "kind": "Pod"
+            }
+          ]
+        }
+      },
+      {
+        "group": "sandbox.feos.neonephos.org",
+        "kind": "SandboxTemplate",
+        "displayName": "template",
+        "plural": "templates",
+        "description": "What the sandboxes of one purpose share: image, size, idle times, egress and credentials. A sandbox's own fields win over its template's.",
+        "columns": [
+          {
+            "name": "Image",
+            "path": ".spec.image"
+          },
+          {
+            "name": "vCPUs",
+            "path": ".spec.resources.cpu"
+          },
+          {
+            "name": "Memory",
+            "path": ".spec.resources.memory"
+          },
+          {
+            "name": "Pause after",
+            "path": ".spec.idle.pauseAfter"
+          },
+          {
+            "name": "Hibernate after",
+            "path": ".spec.idle.hibernateAfter"
+          },
+          {
+            "name": "Age",
+            "path": ".metadata.creationTimestamp",
+            "type": "age"
+          }
+        ],
+        "relations": [
+          {
+            "name": "Sandboxes",
+            "target": {
+              "group": "sandbox.feos.neonephos.org",
+              "kind": "Sandbox"
+            },
+            "refersBack": ".spec.template"
+          }
+        ],
+        "layout": {
+          "tabs": [
+            "overview",
+            "children",
+            "yaml"
+          ],
+          "first": "overview",
+          "overview": [
+            {
+              "widget": "keyValues",
+              "title": "Parameters",
+              "span": 1,
+              "items": [
+                {
+                  "label": "Image",
+                  "path": ".spec.image",
+                  "type": "mono"
+                },
+                {
+                  "label": "Pull secrets",
+                  "path": ".spec.imagePullSecrets",
+                  "type": "list"
+                },
+                {
+                  "label": "vCPUs",
+                  "path": ".spec.resources.cpu"
+                },
+                {
+                  "label": "Memory",
+                  "path": ".spec.resources.memory"
+                },
+                {
+                  "label": "Disk",
+                  "path": ".spec.resources.disk"
+                },
+                {
+                  "label": "Workdir",
+                  "path": ".spec.workdir",
+                  "type": "mono"
+                },
+                {
+                  "label": "Environment",
+                  "path": ".spec.env[*].name",
+                  "type": "list"
+                },
+                {
+                  "label": "Command",
+                  "path": ".spec.command",
+                  "type": "list"
+                },
+                {
+                  "label": "Credentials",
+                  "path": ".spec.credentials",
+                  "type": "list"
+                },
+                {
+                  "label": "Egress",
+                  "template": "{{ object.spec.egress | json }}"
+                },
+                {
+                  "label": "pauseAfter",
+                  "path": ".spec.idle.pauseAfter"
+                },
+                {
+                  "label": "hibernateAfter",
+                  "path": ".spec.idle.hibernateAfter"
+                },
+                {
+                  "label": "expireAfter",
+                  "path": ".spec.idle.expireAfter"
+                }
+              ]
+            },
+            {
+              "widget": "relations",
+              "title": "Made from it",
+              "span": 1
+            },
+            {
+              "widget": "events",
+              "title": "Latest events"
+            }
+          ]
+        }
+      },
+      {
+        "group": "sandbox.feos.neonephos.org",
+        "kind": "SandboxNode",
+        "displayName": "FeOS node",
+        "plural": "FeOS nodes",
+        "description": "A node of FeOS's pool as its feosd reports it.",
+        "columns": [
+          {
+            "name": "Ready",
+            "path": ".status.ready",
+            "type": "status"
+          },
+          {
+            "name": "CPUs",
+            "path": ".status.cpuCores"
+          },
+          {
+            "name": "FeOS",
+            "path": ".status.feosVersion"
+          },
+          {
+            "name": "Kernel",
+            "path": ".status.kernel"
+          },
+          {
+            "name": "Last report",
+            "path": ".status.lastReport",
+            "type": "age"
+          }
+        ],
+        "status": [
+          {
+            "when": {
+              "path": ".status.ready",
+              "equals": true
+            },
+            "tone": "good",
+            "label": "ready",
+            "text": "it takes sandboxes"
+          },
+          {
+            "when": {
+              "path": ".status.ready",
+              "exists": true
+            },
+            "tone": "bad",
+            "label": "not ready",
+            "text": "it takes no new sandboxes"
+          }
+        ],
+        "relations": [
+          {
+            "name": "Sandboxes",
+            "target": {
+              "group": "sandbox.feos.neonephos.org",
+              "kind": "Sandbox"
+            },
+            "refersBack": ".status.node",
+            "namespace": "",
+            "show": "both"
+          }
+        ]
+      },
+      {
+        "group": "sandbox.feos.neonephos.org",
+        "kind": "HTTPCredential",
+        "displayName": "HTTP credential",
+        "plural": "HTTP credentials",
+        "description": "An API and the Secret that admits to it: sandboxes call it and their node adds the secret, which they never hold.",
+        "columns": [
+          {
+            "name": "Host",
+            "path": ".spec.host"
+          },
+          {
+            "name": "Upstream",
+            "path": ".spec.upstream"
+          },
+          {
+            "name": "Service",
+            "path": ".spec.service.name"
+          },
+          {
+            "name": "Mode",
+            "path": ".spec.mode"
+          },
+          {
+            "name": "Age",
+            "path": ".metadata.creationTimestamp",
+            "type": "age"
+          }
+        ],
+        "relations": [
+          {
+            "name": "Sandboxes",
+            "target": {
+              "group": "sandbox.feos.neonephos.org",
+              "kind": "Sandbox"
+            },
+            "refersBack": ".status.resolved.credentials"
+          }
+        ]
+      },
+      {
+        "group": "",
+        "kind": "Namespace",
+        "relations": [
+          {
+            "name": "Sandboxes",
+            "target": {
+              "group": "sandbox.feos.neonephos.org",
+              "kind": "Sandbox"
+            },
+            "selector": "",
+            "namespace": "{{ object.metadata.name }}",
+            "show": "both"
+          },
+          {
+            "name": "Templates",
+            "target": {
+              "group": "sandbox.feos.neonephos.org",
+              "kind": "SandboxTemplate"
+            },
+            "selector": "",
+            "namespace": "{{ object.metadata.name }}",
+            "show": "both",
+            "detail": ".spec.image"
+          },
+          {
+            "name": "Agents",
+            "target": {
+              "group": "",
+              "kind": "ServiceAccount"
+            },
+            "selector": "",
+            "namespace": "{{ object.metadata.name }}",
+            "where": {
+              "not": {
+                "path": ".metadata.name",
+                "equals": "default"
+              }
+            },
+            "show": "both",
+            "detail": ".metadata.labels['app.kubernetes.io/managed-by']"
+          },
+          {
+            "name": "Role bindings",
+            "target": {
+              "group": "rbac.authorization.k8s.io",
+              "kind": "RoleBinding"
+            },
+            "selector": "",
+            "namespace": "{{ object.metadata.name }}",
+            "where": {
+              "path": ".roleRef.name",
+              "matches": "^(sandbox-|feos-sandboxes-)"
+            },
+            "show": "both",
+            "detail": ".roleRef.name"
+          }
+        ],
+        "displayName": "namespace",
+        "layout": {
+          "tabs": [
+            "overview",
+            "children",
+            "events",
+            "yaml"
+          ],
+          "first": "overview",
+          "overview": [
+            {
+              "widget": "relations",
+              "title": "Its tenant parts",
+              "span": 1
+            },
+            {
+              "widget": "keyValues",
+              "title": "Namespace",
+              "span": 1,
+              "items": [
+                {
+                  "label": "Name",
+                  "path": ".metadata.name",
+                  "type": "mono"
+                },
+                {
+                  "label": "Phase",
+                  "path": ".status.phase"
+                },
+                {
+                  "label": "Created",
+                  "path": ".metadata.creationTimestamp",
+                  "type": "age"
+                }
+              ]
+            },
+            {
+              "widget": "labels",
+              "title": "Labels"
+            },
+            {
+              "widget": "events",
+              "title": "Latest events"
             }
           ]
         }
@@ -193,6 +920,755 @@
           ]
         }
       }
-    ]
+    ],
+    "actions": [
+      {
+        "id": "create-sandbox",
+        "title": "Create a sandbox",
+        "icon": "plus",
+        "first": true,
+        "description": "Make a sandbox from a template, with the template's parameters as a form.",
+        "kinds": [
+          {
+            "group": "sandbox.feos.neonephos.org",
+            "kind": "SandboxTemplate"
+          }
+        ],
+        "on": [
+          "page",
+          "perspective"
+        ],
+        "entries": [
+          "sandboxes",
+          "templates"
+        ],
+        "steps": [
+          {
+            "type": "explain",
+            "text": "A **sandbox** is a FeOS microVM with one container. It is made from a **template**, whose fields fill those you leave empty; a field you set wins.\n\nOnce made, the leader places it on a node with room, pulls its image and starts its pod. It then runs while it is called, **pauses** after its `pauseAfter` without a call, **hibernates** into the object store after its `hibernateAfter`, and **expires** after its `expireAfter`."
+          },
+          {
+            "type": "ask",
+            "title": "Template",
+            "schemaFrom": "pickTemplate"
+          },
+          {
+            "type": "ask",
+            "title": "Parameters",
+            "schemaFrom": "sandboxParams"
+          },
+          {
+            "type": "check",
+            "access": "change"
+          },
+          {
+            "type": "change",
+            "objects": [
+              {
+                "op": "create",
+                "object": {
+                  "apiVersion": "sandbox.feos.neonephos.org/v1alpha1",
+                  "kind": "Sandbox",
+                  "metadata": {
+                    "name": "{{ answers.name }}",
+                    "namespace": "{{ answers.namespace }}"
+                  },
+                  "spec": {
+                    "template": "{{ answers.template }}",
+                    "image": "{{ answers.image }}",
+                    "imagePullSecrets": "{{ answers.pullSecrets | names }}",
+                    "resources": {
+                      "cpu": "{{ answers.cpu | int }}",
+                      "memory": "{{ answers.memory }}",
+                      "disk": "{{ answers.disk }}"
+                    },
+                    "workdir": "{{ answers.workdir }}",
+                    "env": "{{ answers.env | keyValues }}",
+                    "command": "{{ answers.command | lines }}",
+                    "credentials": "{{ answers.credentials | list }}",
+                    "idle": {
+                      "pauseAfter": "{{ answers.pauseAfter }}",
+                      "hibernateAfter": "{{ answers.hibernateAfter }}",
+                      "expireAfter": "{{ answers.expireAfter }}"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "follow",
+            "title": "until it runs",
+            "until": {
+              "path": ".status.phase",
+              "in": [
+                "Running",
+                "Paused",
+                "Hibernated",
+                "Failed",
+                "Lost"
+              ]
+            },
+            "timeout": "4m",
+            "progress": ".status.phase"
+          }
+        ]
+      },
+      {
+        "id": "pause",
+        "title": "Pause now",
+        "icon": "pause",
+        "description": "Pause it on its node now, through its idle times.",
+        "kinds": [
+          {
+            "group": "sandbox.feos.neonephos.org",
+            "kind": "Sandbox"
+          }
+        ],
+        "on": [
+          "page",
+          "row"
+        ],
+        "when": {
+          "path": ".status.phase",
+          "equals": "Running"
+        },
+        "steps": [
+          {
+            "type": "explain",
+            "text": "The sandbox is suspended on its node and gives its memory back; its processes resume on the next call, in well under a second.\n\nFeOS has no request to pause a sandbox: its leader pauses one when it has been idle for its `pauseAfter`, which changes in place. So this:\n\n- sets its `pauseAfter` to `1s`: the leader pauses it as soon as no call runs;\n- follows it until it is **Paused**;\n- puts its own `pauseAfter` back as it was: `{{ started.spec.idle.pauseAfter | default:'none (from its template or the default)' }}`.\n\nA call that runs meanwhile keeps it running."
+          },
+          {
+            "type": "check",
+            "access": "change",
+            "predicates": [
+              {
+                "path": ".status.phase",
+                "equals": "Running",
+                "message": "It is {{ object.status.phase }}, not running: only a running sandbox pauses."
+              }
+            ]
+          },
+          {
+            "type": "change",
+            "title": "Pause after 1s",
+            "objects": [
+              {
+                "op": "patch",
+                "patch": {
+                  "spec": {
+                    "idle": {
+                      "pauseAfter": "1s"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "follow",
+            "title": "until it is paused",
+            "until": {
+              "path": ".status.phase",
+              "in": [
+                "Paused",
+                "Hibernated"
+              ]
+            },
+            "timeout": "1m",
+            "progress": ".status.phase"
+          },
+          {
+            "type": "change",
+            "title": "Its pauseAfter back",
+            "objects": [
+              {
+                "op": "patch",
+                "patch": {
+                  "spec": {
+                    "idle": {
+                      "pauseAfter": "{{ started.spec.idle.pauseAfter | orNull }}"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "hibernate",
+        "title": "Hibernate now",
+        "icon": "moon",
+        "description": "Take it off its node into the object store now, through its idle times.",
+        "kinds": [
+          {
+            "group": "sandbox.feos.neonephos.org",
+            "kind": "Sandbox"
+          }
+        ],
+        "on": [
+          "page",
+          "row"
+        ],
+        "when": {
+          "path": ".status.phase",
+          "in": [
+            "Running",
+            "Paused"
+          ]
+        },
+        "steps": [
+          {
+            "type": "explain",
+            "text": "The sandbox is written into the object store, disk and memory, as a **checkpoint**, and leaves its node: it holds nothing in the cluster but its object, and its node's room is free. The next call restores it on any node with room.\n\nFeOS has no request to hibernate a sandbox: its leader hibernates one when it has been idle for its `hibernateAfter`, which changes in place. So this:\n\n- sets its `hibernateAfter` to `1s`;\n- follows it until it is **Hibernated**;\n- puts its own `hibernateAfter` back as it was: `{{ started.spec.idle.hibernateAfter | default:'none (from its template or the default)' }}`."
+          },
+          {
+            "type": "check",
+            "access": "change",
+            "predicates": [
+              {
+                "path": ".status.phase",
+                "in": [
+                  "Running",
+                  "Paused"
+                ],
+                "message": "It is {{ object.status.phase }}: only a running or paused sandbox hibernates."
+              }
+            ]
+          },
+          {
+            "type": "change",
+            "title": "Hibernate after 1s",
+            "objects": [
+              {
+                "op": "patch",
+                "patch": {
+                  "spec": {
+                    "idle": {
+                      "hibernateAfter": "1s"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "follow",
+            "title": "until it is hibernated",
+            "until": {
+              "path": ".status.phase",
+              "equals": "Hibernated"
+            },
+            "timeout": "3m",
+            "progress": ".status.phase"
+          },
+          {
+            "type": "change",
+            "title": "Its hibernateAfter back",
+            "objects": [
+              {
+                "op": "patch",
+                "patch": {
+                  "spec": {
+                    "idle": {
+                      "hibernateAfter": "{{ started.spec.idle.hibernateAfter | orNull }}"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "idle-times",
+        "title": "Idle times…",
+        "icon": "history",
+        "description": "Change after how long without a call it pauses, hibernates and expires.",
+        "kinds": [
+          {
+            "group": "sandbox.feos.neonephos.org",
+            "kind": "Sandbox"
+          }
+        ],
+        "on": [
+          "page"
+        ],
+        "when": {
+          "path": ".status.phase",
+          "notIn": [
+            "Expired"
+          ]
+        },
+        "steps": [
+          {
+            "type": "explain",
+            "text": "A sandbox's **idle times** count from the end of its last call: after `pauseAfter` it **pauses** on its node, after `hibernateAfter` it **hibernates** into the object store, after `expireAfter` it **expires**. They change in place: the leader uses the new ones at once. A field left empty keeps what it has."
+          },
+          {
+            "type": "ask",
+            "schemaFrom": "idleForm"
+          },
+          {
+            "type": "check",
+            "access": "change"
+          },
+          {
+            "type": "change",
+            "objects": [
+              {
+                "op": "patch",
+                "patch": {
+                  "spec": {
+                    "idle": {
+                      "pauseAfter": "{{ answers.pauseAfter }}",
+                      "hibernateAfter": "{{ answers.hibernateAfter }}",
+                      "expireAfter": "{{ answers.expireAfter }}"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "delete",
+        "title": "Delete",
+        "icon": "trash",
+        "danger": true,
+        "description": "Delete the sandbox, its pod and its storage.",
+        "kinds": [
+          {
+            "group": "sandbox.feos.neonephos.org",
+            "kind": "Sandbox"
+          }
+        ],
+        "on": [
+          "page",
+          "row"
+        ],
+        "steps": [
+          {
+            "type": "explain",
+            "text": "The sandbox is deleted: its pod on its node goes, and its checkpoint and layers leave the object store with the leader's next sweep. It cannot come back. Its object stays until the leader has let it go (its finalizer `sandbox.feos.neonephos.org/pod`)."
+          },
+          {
+            "type": "check",
+            "access": "change"
+          },
+          {
+            "type": "change",
+            "objects": [
+              {
+                "op": "delete"
+              }
+            ]
+          },
+          {
+            "type": "follow",
+            "title": "until it is gone",
+            "gone": true,
+            "timeout": "3m",
+            "progress": ".status.phase"
+          }
+        ]
+      },
+      {
+        "id": "create-tenant",
+        "title": "Create a tenant",
+        "icon": "plus",
+        "first": true,
+        "description": "A namespace for a tenant, with an agent and its rights.",
+        "on": [
+          "perspective"
+        ],
+        "entries": [
+          "tenants"
+        ],
+        "steps": [
+          {
+            "type": "explain",
+            "text": "A **tenant** is a namespace: it holds its sandboxes, templates and HTTP credentials, and who may use them.\n\nThis makes:\n\n- the namespace, labelled as a tenant;\n- if you name one, an **agent**: a service account, with RoleBindings of the roles you choose (`sandbox-editor`, `sandbox-user`);\n- if you want, a RoleBinding that lets FeOS's control plane read the namespace's Secrets: its images' pull secrets and its HTTP credentials' secrets."
+          },
+          {
+            "type": "ask",
+            "schema": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "title": "Namespace",
+                  "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                  "maxLength": 63,
+                  "x-patternWords": "lower case letters, digits and -",
+                  "x-placeholder": "team-a",
+                  "x-mono": true
+                },
+                "agent": {
+                  "type": "string",
+                  "title": "Agent (service account)",
+                  "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                  "x-patternWords": "lower case letters, digits and -",
+                  "x-placeholder": "agent",
+                  "x-mono": true,
+                  "description": "Left empty: no agent."
+                },
+                "editor": {
+                  "type": "boolean",
+                  "title": "sandbox-editor",
+                  "default": true,
+                  "description": "The agent makes and deletes sandboxes (sandbox-editor)"
+                },
+                "user": {
+                  "type": "boolean",
+                  "title": "sandbox-user",
+                  "default": true,
+                  "description": "The agent works in sandboxes: commands, files, ports (sandbox-user)"
+                },
+                "secrets": {
+                  "type": "boolean",
+                  "title": "Secrets",
+                  "default": true,
+                  "description": "FeOS's control plane may read the namespace's Secrets (feos-sandboxes-secret-reader)"
+                }
+              }
+            }
+          },
+          {
+            "type": "check",
+            "access": "change"
+          },
+          {
+            "type": "change",
+            "objects": [
+              {
+                "op": "create",
+                "object": {
+                  "apiVersion": "v1",
+                  "kind": "Namespace",
+                  "metadata": {
+                    "name": "{{ answers.name }}",
+                    "labels": {
+                      "sandbox.feos.neonephos.org/tenant": "true",
+                      "app.kubernetes.io/managed-by": "thatch"
+                    }
+                  }
+                }
+              },
+              {
+                "op": "create",
+                "if": "{{ answers.agent }}",
+                "object": {
+                  "apiVersion": "v1",
+                  "kind": "ServiceAccount",
+                  "metadata": {
+                    "name": "{{ answers.agent }}",
+                    "namespace": "{{ answers.name }}",
+                    "labels": {
+                      "app.kubernetes.io/managed-by": "thatch"
+                    }
+                  }
+                }
+              },
+              {
+                "op": "create",
+                "if": "{{ answers.editor | bool }}",
+                "object": {
+                  "apiVersion": "rbac.authorization.k8s.io/v1",
+                  "kind": "RoleBinding",
+                  "metadata": {
+                    "name": "sandbox-editor-sa-{{ answers.agent }}",
+                    "namespace": "{{ answers.name }}",
+                    "labels": {
+                      "app.kubernetes.io/managed-by": "thatch"
+                    }
+                  },
+                  "roleRef": {
+                    "apiGroup": "rbac.authorization.k8s.io",
+                    "kind": "ClusterRole",
+                    "name": "sandbox-editor"
+                  },
+                  "subjects": [
+                    {
+                      "kind": "ServiceAccount",
+                      "name": "{{ answers.agent }}",
+                      "namespace": "{{ answers.name }}"
+                    }
+                  ]
+                }
+              },
+              {
+                "op": "create",
+                "if": "{{ answers.user | bool }}",
+                "object": {
+                  "apiVersion": "rbac.authorization.k8s.io/v1",
+                  "kind": "RoleBinding",
+                  "metadata": {
+                    "name": "sandbox-user-sa-{{ answers.agent }}",
+                    "namespace": "{{ answers.name }}",
+                    "labels": {
+                      "app.kubernetes.io/managed-by": "thatch"
+                    }
+                  },
+                  "roleRef": {
+                    "apiGroup": "rbac.authorization.k8s.io",
+                    "kind": "ClusterRole",
+                    "name": "sandbox-user"
+                  },
+                  "subjects": [
+                    {
+                      "kind": "ServiceAccount",
+                      "name": "{{ answers.agent }}",
+                      "namespace": "{{ answers.name }}"
+                    }
+                  ]
+                }
+              },
+              {
+                "op": "create",
+                "if": "{{ answers.secrets | bool }}",
+                "object": {
+                  "apiVersion": "rbac.authorization.k8s.io/v1",
+                  "kind": "RoleBinding",
+                  "metadata": {
+                    "name": "feos-sandboxes-secrets",
+                    "namespace": "{{ answers.name }}",
+                    "labels": {
+                      "app.kubernetes.io/managed-by": "thatch"
+                    }
+                  },
+                  "roleRef": {
+                    "apiGroup": "rbac.authorization.k8s.io",
+                    "kind": "ClusterRole",
+                    "name": "feos-sandboxes-secret-reader"
+                  },
+                  "subjects": [
+                    {
+                      "kind": "ServiceAccount",
+                      "name": "feos-controller-manager",
+                      "namespace": "feos-system"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "type": "follow",
+            "title": "until it is active",
+            "until": {
+              "path": ".status.phase",
+              "equals": "Active"
+            },
+            "timeout": "1m",
+            "progress": ".status.phase"
+          }
+        ]
+      },
+      {
+        "id": "agent-access",
+        "title": "Give an agent access",
+        "icon": "key",
+        "description": "Bind the sandboxes' roles to a service account of the tenant.",
+        "kinds": [
+          {
+            "group": "",
+            "kind": "Namespace"
+          }
+        ],
+        "on": [
+          "page",
+          "row"
+        ],
+        "steps": [
+          {
+            "type": "explain",
+            "text": "An **agent** is a service account of the tenant's namespace. Its rights are RoleBindings of FeOS's ClusterRoles in the namespace:\n\n- `sandbox-editor` makes and deletes sandboxes and templates;\n- `sandbox-user` works in sandboxes through the **door**: commands, files, ports;\n- `sandbox-reader` reads sandboxes and their files;\n- `sandbox-credential-user` may name HTTP credentials in a sandbox.\n\nThis makes a RoleBinding in `{{ object.metadata.name }}` for each role you choose."
+          },
+          {
+            "type": "ask",
+            "schema": {
+              "type": "object",
+              "required": [
+                "agent"
+              ],
+              "properties": {
+                "agent": {
+                  "type": "string",
+                  "title": "Agent",
+                  "x-source": {
+                    "group": "",
+                    "kind": "ServiceAccount",
+                    "namespace": "{{ object.metadata.name }}"
+                  },
+                  "description": "A service account of the namespace."
+                },
+                "editor": {
+                  "type": "boolean",
+                  "default": true,
+                  "description": "sandbox-editor: makes and deletes sandboxes and templates"
+                },
+                "user": {
+                  "type": "boolean",
+                  "default": true,
+                  "description": "sandbox-user: works in sandboxes through the door"
+                },
+                "reader": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "sandbox-reader: reads sandboxes and their files"
+                },
+                "credentialUser": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "sandbox-credential-user: may name HTTP credentials"
+                }
+              }
+            }
+          },
+          {
+            "type": "check",
+            "access": "change"
+          },
+          {
+            "type": "change",
+            "objects": [
+              {
+                "op": "create",
+                "if": "{{ answers.editor | bool }}",
+                "object": {
+                  "apiVersion": "rbac.authorization.k8s.io/v1",
+                  "kind": "RoleBinding",
+                  "metadata": {
+                    "name": "sandbox-editor-sa-{{ answers.agent }}",
+                    "namespace": "{{ object.metadata.name }}",
+                    "labels": {
+                      "app.kubernetes.io/managed-by": "thatch"
+                    }
+                  },
+                  "roleRef": {
+                    "apiGroup": "rbac.authorization.k8s.io",
+                    "kind": "ClusterRole",
+                    "name": "sandbox-editor"
+                  },
+                  "subjects": [
+                    {
+                      "kind": "ServiceAccount",
+                      "name": "{{ answers.agent }}",
+                      "namespace": "{{ object.metadata.name }}"
+                    }
+                  ]
+                }
+              },
+              {
+                "op": "create",
+                "if": "{{ answers.user | bool }}",
+                "object": {
+                  "apiVersion": "rbac.authorization.k8s.io/v1",
+                  "kind": "RoleBinding",
+                  "metadata": {
+                    "name": "sandbox-user-sa-{{ answers.agent }}",
+                    "namespace": "{{ object.metadata.name }}",
+                    "labels": {
+                      "app.kubernetes.io/managed-by": "thatch"
+                    }
+                  },
+                  "roleRef": {
+                    "apiGroup": "rbac.authorization.k8s.io",
+                    "kind": "ClusterRole",
+                    "name": "sandbox-user"
+                  },
+                  "subjects": [
+                    {
+                      "kind": "ServiceAccount",
+                      "name": "{{ answers.agent }}",
+                      "namespace": "{{ object.metadata.name }}"
+                    }
+                  ]
+                }
+              },
+              {
+                "op": "create",
+                "if": "{{ answers.reader | bool }}",
+                "object": {
+                  "apiVersion": "rbac.authorization.k8s.io/v1",
+                  "kind": "RoleBinding",
+                  "metadata": {
+                    "name": "sandbox-reader-sa-{{ answers.agent }}",
+                    "namespace": "{{ object.metadata.name }}",
+                    "labels": {
+                      "app.kubernetes.io/managed-by": "thatch"
+                    }
+                  },
+                  "roleRef": {
+                    "apiGroup": "rbac.authorization.k8s.io",
+                    "kind": "ClusterRole",
+                    "name": "sandbox-reader"
+                  },
+                  "subjects": [
+                    {
+                      "kind": "ServiceAccount",
+                      "name": "{{ answers.agent }}",
+                      "namespace": "{{ object.metadata.name }}"
+                    }
+                  ]
+                }
+              },
+              {
+                "op": "create",
+                "if": "{{ answers.credentialUser | bool }}",
+                "object": {
+                  "apiVersion": "rbac.authorization.k8s.io/v1",
+                  "kind": "RoleBinding",
+                  "metadata": {
+                    "name": "sandbox-credential-user-sa-{{ answers.agent }}",
+                    "namespace": "{{ object.metadata.name }}",
+                    "labels": {
+                      "app.kubernetes.io/managed-by": "thatch"
+                    }
+                  },
+                  "roleRef": {
+                    "apiGroup": "rbac.authorization.k8s.io",
+                    "kind": "ClusterRole",
+                    "name": "sandbox-credential-user"
+                  },
+                  "subjects": [
+                    {
+                      "kind": "ServiceAccount",
+                      "name": "{{ answers.agent }}",
+                      "namespace": "{{ object.metadata.name }}"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "glossary": {
+      "sandbox": "a FeOS microVM with one container, called through its door",
+      "template": "what the sandboxes of one purpose share; a sandbox's own fields win",
+      "tenant": "a namespace with its sandboxes, templates, credentials and agents",
+      "agent": "a service account that works with sandboxes, with the sandbox-* roles",
+      "door": "FeOS's entrance for calls into a sandbox: commands, files, ports, MCP; a call wakes the sandbox",
+      "pauses": "is suspended on its node: its memory is the node's again, it keeps its room, and the next call resumes it in well under a second",
+      "paused": "suspended on its node: no memory held; the next call resumes it",
+      "hibernates": "is written into the object store, disk and memory, and leaves its node; the next call restores it on a node with room",
+      "hibernated": "in the object store as a checkpoint; nothing of it is on a node",
+      "expires": "loses its pod and its checkpoint after its expireAfter without a call, and cannot come back",
+      "checkpoint": "a sandbox's disk, memory and state in the object store",
+      "idle times": "pauseAfter, hibernateAfter and expireAfter: counted from the end of the last call",
+      "pauseAfter": "how long without a call until the sandbox pauses",
+      "hibernateAfter": "how long without a call until it hibernates",
+      "expireAfter": "how long without a call until it expires; never is a value",
+      "leader": "the replica of FeOS's control plane that runs the idle policy and places sandboxes",
+      "object store": "where hibernated sandboxes and image layers are kept, outside the cluster"
+    }
   }
 }

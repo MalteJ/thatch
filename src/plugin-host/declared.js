@@ -1,0 +1,135 @@
+// SPDX-FileCopyrightText: Malte Janduda
+// SPDX-License-Identifier: Apache-2.0
+
+// What the active plugins of a window declare (ADR 0008), found by kind,
+// by perspective and by place: plugins.js loads the manifests, this reads
+// their contributions against the kinds the cluster serves. The first
+// plugin that declares a kind wins it.
+
+import { holds } from './predicate.js';
+import { renderText } from './template.js';
+import { get } from './jsonpath.js';
+import { isGranted } from '../plugins.js';
+
+const memo = new WeakMap();
+
+const gkKey = (group, kind) => `${group || ''}/${kind}`;
+
+// declared is the index of a window's active plugins' contributions,
+// kept for as long as the same list of plugins is.
+export function declared(plugins, kinds) {
+  const list = plugins || [];
+  let byKinds = memo.get(list);
+  if (!byKinds) { byKinds = new WeakMap(); memo.set(list, byKinds); }
+  const ks = kinds || [];
+  let d = byKinds.get(ks);
+  if (!d) { d = build(list, ks); byKinds.set(ks, d); }
+  return d;
+}
+
+function build(plugins, kinds) {
+  const served = (gk) => gk && kinds.find((k) => k.group === (gk.group || '') && k.kind === gk.kind && !k.resource.includes('/')) || null;
+  const kindDecls = new Map();
+  const actions = [];
+  const perspectives = [];
+  const glossary = {};
+  for (const p of plugins) {
+    for (const k of p.kinds) {
+      const key = gkKey(k.group, k.kind);
+      if (!kindDecls.has(key)) kindDecls.set(key, { ...k, plugin: p });
+    }
+    for (const a of p.actions) actions.push({ ...a, plugin: p, key: `${p.id}/${a.id}` });
+    for (const s of p.perspectives) {
+      const entries = s.entries.map((e) => {
+        const gk = e.kind || e.list || null;
+        const kind = gk ? served(gk) : null;
+        return { ...e, type: e.view ? 'view' : e.list ? 'list' : 'kind', plugin: p, kind, gk, served: !gk || !!kind };
+      }).filter((e) => e.served);
+      if (entries.length) perspectives.push({ ...s, plugin: p, key: `${p.id}/${s.id}`, entries });
+    }
+    for (const [t, w] of Object.entries(p.glossary)) if (!(t in glossary)) glossary[t] = w;
+  }
+  return {
+    plugins,
+    perspectives,
+    glossary,
+    // kind is what a plugin declares of a group's kind, or null.
+    kind: (group, kind) => kindDecls.get(gkKey(group, kind)) || null,
+    // actionsFor are the actions on a kind's page or its rows, the first
+    // ones first.
+    actionsFor: (k, place) => actions
+      .filter((a) => (a.on || ['page', 'row']).includes(place) && (a.kinds || []).some((x) => (x.group || '') === k.group && x.kind === k.kind))
+      .sort((a, b) => (b.first ? 1 : 0) - (a.first ? 1 : 0)),
+    // actionsOfEntry are the actions of a perspective's entry.
+    actionsOfEntry: (pluginId, entryId) => actions.filter((a) => a.plugin.id === pluginId
+      && (a.on || []).includes('perspective') && (a.entries || []).includes(entryId))
+      .sort((a, b) => (b.first ? 1 : 0) - (a.first ? 1 : 0)),
+    entry: (pluginId, entryId) => {
+      for (const s of perspectives) {
+        if (s.plugin.id !== pluginId) continue;
+        const e = s.entries.find((x) => x.id === entryId);
+        if (e) return { ...e, perspective: s };
+      }
+      return null;
+    },
+    served,
+  };
+}
+
+// changes says whether an action changes anything: a read-only context
+// offers none that does (ADR 0007).
+export const changes = (a) => (a.steps || []).some((s) => s.type === 'change');
+
+// offered says whether an action is offered for an object: its `when`
+// holds, the context may change, and the plugin's grant covers what it
+// declares.
+export function offered(a, obj, { readOnly = false } = {}) {
+  if (readOnly && changes(a)) return false;
+  if (!isGranted(a.plugin)) return false;
+  return !a.when || (obj ? holds(a.when, obj) : false);
+}
+
+// statusOf is what a kind's status rules say of an object: { tone,
+// label, text }, or null when none holds. label is the phase by default.
+export function statusOf(decl, obj, phaseField = '.status.phase') {
+  if (!decl || !obj) return null;
+  for (const r of decl.status || []) {
+    if (!holds(r.when, obj)) continue;
+    const ctx = { object: obj };
+    const phase = get(obj, phaseField);
+    return {
+      tone: r.tone,
+      label: r.label ? renderText(r.label, ctx) : (phase == null ? '' : String(phase)),
+      text: r.text ? renderText(r.text, ctx) : '',
+    };
+  }
+  return null;
+}
+
+// displayName is a kind's name in a plugin's words, singular or plural.
+export function displayName(decl, k, plural = false) {
+  if (decl && plural && decl.plural) return decl.plural;
+  if (decl && !plural && decl.displayName) return decl.displayName;
+  return null;
+}
+
+// glossTerms finds the glossary's terms in a text: [[start, end, term]],
+// whole words, case left as written, the longest first where they
+// overlap.
+export function glossTerms(text, glossary) {
+  const terms = Object.keys(glossary || {}).sort((a, b) => b.length - a.length);
+  if (!terms.length || typeof text !== 'string') return [];
+  const out = [];
+  const taken = new Array(text.length).fill(false);
+  for (const t of terms) {
+    const re = new RegExp(`(?<![\\w-])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'gi');
+    for (const m of text.matchAll(re)) {
+      const s = m.index;
+      const e = s + m[0].length;
+      if (taken.slice(s, e).some(Boolean)) continue;
+      for (let i = s; i < e; i++) taken[i] = true;
+      out.push([s, e, t]);
+    }
+  }
+  return out.sort((a, b) => a[0] - b[0]);
+}

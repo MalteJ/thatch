@@ -14,6 +14,8 @@ import { describe, expect, it } from 'vitest';
 
 const SRC = path.dirname(fileURLToPath(import.meta.url));
 const WORDS = /sandbox|feos|ToolCall|hibernat/i;
+// The web's own: an iframe's sandbox attribute.
+const WEB = /setAttribute\('sandbox', /g;
 
 function files(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
@@ -53,7 +55,7 @@ describe('the core is generic', () => {
     const found = [];
     for (const f of files(SRC)) {
       code(fs.readFileSync(f, 'utf8')).split('\n').forEach((line, i) => {
-        if (WORDS.test(line)) found.push(`${path.relative(SRC, f)}:${i + 1}: ${line.trim()}`);
+        if (WORDS.test(line.replace(WEB, ''))) found.push(`${path.relative(SRC, f)}:${i + 1}: ${line.trim()}`);
       });
     }
     expect(found).toEqual([]);
