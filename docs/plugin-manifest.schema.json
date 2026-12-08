@@ -1,0 +1,366 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://maltej.github.io/thatch/plugin-manifest.schema.json",
+  "title": "A Thatch plugin's manifest, thatch-plugin.json (ADR 0008)",
+  "description": "What a plugin is, what it needs, and what it contributes. src/plugins.js and crates/thatch-plugins check the same rules; Thatch skips a manifest that breaks one. SPDX-FileCopyrightText: Malte Janduda. SPDX-License-Identifier: Apache-2.0.",
+  "type": "object",
+  "required": ["id", "name", "version", "publisher", "engines", "activation"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "id": {
+      "description": "publisher.name, in lower case letters, digits and -.",
+      "type": "string",
+      "pattern": "^[a-z0-9-]+\\.[a-z0-9-]+$"
+    },
+    "name": { "type": "string", "minLength": 1 },
+    "version": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[^\\s/\\\\]+$" },
+    "publisher": { "description": "The id's first part.", "type": "string", "minLength": 1 },
+    "description": { "type": "string" },
+    "homepage": { "type": "string" },
+    "repository": { "type": "string" },
+    "license": { "type": "string" },
+    "engines": {
+      "type": "object",
+      "required": ["thatch"],
+      "properties": { "thatch": { "description": "A semver range, e.g. >=0.2.0.", "type": "string" } }
+    },
+    "activation": {
+      "type": "object",
+      "required": ["apiGroups"],
+      "properties": {
+        "apiGroups": {
+          "description": "The plugin is active in a window whose cluster serves one of these.",
+          "type": "array", "minItems": 1, "items": { "type": "string" }
+        }
+      }
+    },
+    "main": {
+      "description": "The plugin's code: an ES module in the package, run in a sandboxed frame of its own. Left out, nothing of the plugin runs.",
+      "type": "string",
+      "pattern": "^(?!/)(?!.*(^|/)\\.\\.?(/|$))[A-Za-z0-9._/-]+\\.m?js$"
+    },
+    "permissions": { "$ref": "#/$defs/permissions" },
+    "contributions": { "$ref": "#/$defs/contributions" }
+  },
+  "$defs": {
+    "groupKind": {
+      "type": "object",
+      "required": ["group", "kind"],
+      "properties": {
+        "group": { "description": "The API group; \"\" is the core group.", "type": "string" },
+        "kind": { "type": "string", "minLength": 1 }
+      }
+    },
+    "jsonPath": {
+      "description": "A path into an object: .status.phase, .spec.idle.pauseAfter, .status.conditions[?(@.type==\"Ready\")].reason, .spec.containers[0].image. kubectl's {…} around it is allowed.",
+      "type": "string", "minLength": 1
+    },
+    "template": {
+      "description": "Text with {{ expressions }}: object.… (the object now), started.… (the object as the action began), answers.…, result.… (the last change's answer), ns, kind.apiVersion, now; filters after |: default:x, int, number, lines, list, names, keyValues, lower, upper, trim, json, bool, orNull.",
+      "type": "string"
+    },
+    "tone": { "enum": ["good", "wait", "warn", "sleep", "bad", "off"] },
+    "predicate": {
+      "description": "A test of an object. One of path (with equals, in, notIn, matches, exists), condition, all, any, not.",
+      "type": "object",
+      "properties": {
+        "path": { "$ref": "#/$defs/jsonPath" },
+        "equals": {},
+        "in": { "type": "array" },
+        "notIn": { "type": "array" },
+        "matches": { "type": "string", "format": "regex" },
+        "exists": { "type": "boolean" },
+        "condition": { "description": "A condition's type in .status.conditions.", "type": "string" },
+        "status": { "description": "With condition: its status, True by default.", "type": "string" },
+        "reason": { "type": "string" },
+        "all": { "type": "array", "items": { "$ref": "#/$defs/predicate" } },
+        "any": { "type": "array", "items": { "$ref": "#/$defs/predicate" } },
+        "not": { "$ref": "#/$defs/predicate" },
+        "message": { "description": "What a check says when the predicate fails.", "$ref": "#/$defs/template" }
+      }
+    },
+    "kubeRule": {
+      "type": "object",
+      "required": ["group", "resources", "verbs"],
+      "properties": {
+        "group": { "description": "\"\" is the core group; * any.", "type": "string" },
+        "resources": {
+          "description": "Plural resources; pods/log is a subresource; * any.",
+          "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }
+        },
+        "verbs": {
+          "type": "array", "minItems": 1,
+          "items": { "enum": ["get", "list", "watch", "create", "update", "patch", "delete", "deletecollection", "*"] }
+        },
+        "metadataOnly": {
+          "description": "Reads get the objects' metadata only (a Table or PartialObjectMetadata), never their data: for Secrets.",
+          "type": "boolean"
+        }
+      }
+    },
+    "permissions": {
+      "description": "What the plugin may do, granted by the person at install (ADR 0008). Its relayed requests and its declared actions are held to them; the API server's RBAC holds the person's rights besides.",
+      "type": "object",
+      "properties": {
+        "kube": { "type": "array", "items": { "$ref": "#/$defs/kubeRule" } },
+        "portForward": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["namespace", "selector", "ports"],
+            "properties": {
+              "namespace": { "type": "string", "minLength": 1 },
+              "selector": { "description": "A label selector of the pods.", "type": "string", "minLength": 1 },
+              "ports": { "type": "array", "minItems": 1, "items": { "type": "integer", "minimum": 1, "maximum": 65535 } },
+              "why": { "type": "string" }
+            }
+          }
+        },
+        "exec": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["namespace", "selector"],
+            "properties": {
+              "namespace": { "type": "string", "minLength": 1 },
+              "selector": { "type": "string", "minLength": 1 },
+              "why": { "type": "string" }
+            }
+          }
+        },
+        "serviceAccountTokens": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["audiences"],
+            "properties": {
+              "audiences": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+              "maxSeconds": { "type": "integer", "minimum": 600 },
+              "why": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "column": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "path": { "$ref": "#/$defs/jsonPath" },
+        "value": { "description": "The name of a value of the plugin's code (main), given the object.", "type": "string" },
+        "type": { "enum": ["text", "age", "date", "status", "link"] },
+        "width": { "type": "string" },
+        "description": { "type": "string" }
+      }
+    },
+    "statusRule": {
+      "type": "object",
+      "required": ["when", "tone"],
+      "properties": {
+        "when": { "$ref": "#/$defs/predicate" },
+        "tone": { "$ref": "#/$defs/tone" },
+        "label": { "description": "The word shown; the phase by default.", "$ref": "#/$defs/template" },
+        "text": { "description": "What it means, in the plugin's words.", "$ref": "#/$defs/template" }
+      }
+    },
+    "relation": {
+      "description": "Other objects this one names or that name it, beyond owner references.",
+      "type": "object",
+      "required": ["name", "target"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "target": { "$ref": "#/$defs/groupKind" },
+        "namePath": { "description": "The other object's name, in this one.", "$ref": "#/$defs/jsonPath" },
+        "nameTemplate": { "description": "The other object's name, made of this one: {{ object.status.node }}.", "$ref": "#/$defs/template" },
+        "namespace": { "description": "Its namespace: this object's by default; a template; or \"\" for a cluster-scoped kind.", "type": "string" },
+        "selector": { "description": "A label selector of the other objects, a template.", "$ref": "#/$defs/template" },
+        "fieldSelector": { "$ref": "#/$defs/template" },
+        "refersBack": { "description": "The other objects name this one at this path (a reverse relation): sandboxes whose .spec.template is this template.", "$ref": "#/$defs/jsonPath" },
+        "where": { "description": "Of the objects found, those of which this holds.", "$ref": "#/$defs/predicate" },
+        "detail": { "description": "What a found object shows beside its name, when it has no status of a plugin's: .roleRef.name.", "$ref": "#/$defs/jsonPath" },
+        "show": { "description": "Where: links in the overview, a section of Children, or both (default).", "enum": ["links", "children", "both"] }
+      }
+    },
+    "widget": {
+      "type": "object",
+      "required": ["widget"],
+      "properties": {
+        "widget": { "enum": ["status", "conditions", "timeline", "keyValues", "events", "yaml", "logs", "children", "relations", "labels", "view"] },
+        "title": { "type": "string" },
+        "span": { "description": "1 or 2 columns of the overview's grid.", "enum": [1, 2] },
+        "items": {
+          "description": "For keyValues.",
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["label"],
+            "properties": {
+              "label": { "type": "string" },
+              "path": { "$ref": "#/$defs/jsonPath" },
+              "template": { "$ref": "#/$defs/template" },
+              "type": { "enum": ["text", "age", "date", "duration", "mono", "list"] }
+            }
+          }
+        },
+        "view": { "description": "For view: a view of the plugin's code.", "type": "string" },
+        "limit": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "tab": {
+      "description": "A host tab (overview, events, timeline, children, yaml, logs) or a plugin view's tab.",
+      "oneOf": [
+        { "enum": ["overview", "events", "timeline", "children", "yaml", "logs"] },
+        {
+          "type": "object", "required": ["id", "label", "view"],
+          "properties": { "id": { "type": "string", "pattern": "^[a-z0-9-]+$" }, "label": { "type": "string" }, "icon": { "type": "string" }, "view": { "type": "string" } }
+        }
+      ]
+    },
+    "kindContribution": {
+      "type": "object",
+      "required": ["group", "kind"],
+      "properties": {
+        "group": { "type": "string" },
+        "kind": { "type": "string", "minLength": 1 },
+        "displayName": { "description": "The kind in the plugin's words: sandbox.", "type": "string" },
+        "plural": { "description": "Its plural: sandboxes.", "type": "string" },
+        "description": { "type": "string" },
+        "columns": { "type": "array", "items": { "$ref": "#/$defs/column" } },
+        "status": { "description": "The first rule that holds says the object's tone and words.", "type": "array", "items": { "$ref": "#/$defs/statusRule" } },
+        "relations": { "type": "array", "items": { "$ref": "#/$defs/relation" } },
+        "layout": {
+          "type": "object",
+          "properties": {
+            "tabs": { "type": "array", "items": { "$ref": "#/$defs/tab" } },
+            "first": { "type": "string" },
+            "overview": { "type": "array", "items": { "$ref": "#/$defs/widget" } }
+          }
+        },
+        "timeline": { "description": "Its timeline profile (ADR 0005).", "type": "object" }
+      }
+    },
+    "perspectiveEntry": {
+      "type": "object",
+      "required": ["id", "label"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "label": { "type": "string", "minLength": 1 },
+        "icon": { "type": "string" },
+        "description": { "type": "string" },
+        "kind": { "description": "A kind's list.", "$ref": "#/$defs/groupKind" },
+        "list": {
+          "description": "A kind's list, filtered.",
+          "type": "object",
+          "required": ["group", "kind"],
+          "properties": {
+            "group": { "type": "string" },
+            "kind": { "type": "string" },
+            "labelSelector": { "type": "string" },
+            "fieldSelector": { "type": "string" },
+            "where": { "$ref": "#/$defs/predicate" },
+            "allNamespaces": { "type": "boolean" }
+          }
+        },
+        "view": { "description": "A page of the plugin's code.", "type": "string" }
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["explain", "ask", "check", "change", "follow"] },
+        "title": { "type": "string" },
+        "text": { "description": "explain: markdown-ish text, with {{ }}.", "$ref": "#/$defs/template" },
+        "schema": { "description": "ask: a JSON Schema of an object; its properties are the form's fields.", "type": "object" },
+        "schemaFrom": { "description": "ask: a step of the plugin's code that gives the schema.", "type": "string" },
+        "access": {
+          "description": "check: access reviews; \"change\" reviews what the flow's change steps do.",
+          "oneOf": [
+            { "const": "change" },
+            {
+              "type": "array",
+              "items": {
+                "type": "object", "required": ["verb", "resource"],
+                "properties": {
+                  "verb": { "type": "string" }, "group": { "type": "string" }, "resource": { "type": "string" },
+                  "subresource": { "type": "string" }, "namespace": { "type": "string" }, "name": { "type": "string" }
+                }
+              }
+            }
+          ]
+        },
+        "predicates": {
+          "description": "check: predicates on the object (or on another, with get).",
+          "type": "array",
+          "items": {
+            "allOf": [{ "$ref": "#/$defs/predicate" }],
+            "properties": { "get": { "$ref": "#/$defs/objectRef" } }
+          }
+        },
+        "objects": {
+          "description": "change: what to create, merge-patch or delete.",
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "required": ["op"],
+            "properties": {
+              "op": { "enum": ["create", "patch", "delete"] },
+              "if": { "description": "A template: the object is left out when it is empty or false.", "$ref": "#/$defs/template" },
+              "target": { "$ref": "#/$defs/objectRef" },
+              "object": { "description": "create: the object, a template.", "type": "object" },
+              "patch": { "description": "patch: a JSON merge patch, a template.", "type": "object" }
+            }
+          }
+        },
+        "until": { "description": "follow: what to wait for.", "$ref": "#/$defs/predicate" },
+        "gone": { "description": "follow: wait until the object is gone.", "type": "boolean" },
+        "timeout": { "description": "follow: a Go duration, 2m by default.", "type": "string" },
+        "progress": { "description": "follow: the path whose values are shown as steps.", "$ref": "#/$defs/jsonPath" }
+      }
+    },
+    "objectRef": {
+      "description": "An object: the action's own (object), or one named.",
+      "type": "object",
+      "properties": {
+        "group": { "type": "string" }, "kind": { "type": "string" },
+        "namespace": { "$ref": "#/$defs/template" }, "name": { "$ref": "#/$defs/template" }
+      }
+    },
+    "action": {
+      "type": "object",
+      "required": ["id", "title", "steps"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "title": { "type": "string", "minLength": 1 },
+        "icon": { "type": "string" },
+        "description": { "type": "string" },
+        "kinds": { "description": "The kinds whose pages and rows it is on.", "type": "array", "items": { "$ref": "#/$defs/groupKind" } },
+        "on": { "type": "array", "items": { "enum": ["page", "row", "perspective"] } },
+        "entries": { "description": "The perspective entries it is on.", "type": "array", "items": { "type": "string" } },
+        "when": { "description": "It is offered for objects of which this holds.", "$ref": "#/$defs/predicate" },
+        "danger": { "type": "boolean" },
+        "first": { "description": "It comes first among the kind's actions.", "type": "boolean" },
+        "steps": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/step" } }
+      }
+    },
+    "contributions": {
+      "type": "object",
+      "properties": {
+        "perspectives": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["id", "title", "entries"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+              "title": { "type": "string" },
+              "icon": { "type": "string" },
+              "entries": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/perspectiveEntry" } }
+            }
+          }
+        },
+        "kinds": { "type": "array", "items": { "$ref": "#/$defs/kindContribution" } },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
+        "glossary": {
+          "description": "term → a short definition, shown on hover where the term appears in the plugin's texts.",
+          "type": "object", "additionalProperties": { "type": "string" }
+        }
+      }
+    }
+  }
+}

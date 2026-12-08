@@ -1,13 +1,17 @@
 // SPDX-FileCopyrightText: Malte Janduda
 // SPDX-License-Identifier: Apache-2.0
 
-// Plugins (ADR 0008), declared only: a plugin is its manifest,
-// thatch-plugin.json, and nothing of it runs. The backend keeps the
-// installed ones (thatch.plugins()); Thatch bundles none. For now a
-// plugin contributes only its kinds' timeline profiles (ADR 0005), and is
-// active in a window whose cluster serves one of its activation groups.
+// Plugins (ADR 0008): a plugin is its manifest, thatch-plugin.json
+// (docs/plugin-manifest.schema.json), and optionally its code, which runs
+// in a frame of its own (src/plugin-host/). The backend keeps the
+// installed ones (thatch.plugins()) and what the person granted each;
+// Thatch bundles none. A plugin is active in a window whose cluster serves
+// one of its activation groups. Its contributions (perspectives, kinds,
+// actions, glossary) are read here; the host draws them
+// (src/plugin-host/).
 
-const TONES = ['good', 'wait', 'warn', 'sleep', 'bad', 'off'];
+import { contributionProblems, MAIN, permissionProblems, TONES } from './plugin-host/validate.js';
+import { missing } from './plugin-host/permissions.js';
 
 const isStr = (v) => typeof v === 'string';
 const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
@@ -61,15 +65,11 @@ export function problems(m) {
   if (!isObj(m)) return ['the manifest is not an object'];
   const p = [];
   for (const k of ['id', 'name', 'version', 'publisher']) if (!isStr(m[k]) || !m[k]) p.push(`${k} is missing`);
-  if (isStr(m.id) && isStr(m.publisher) && !m.id.startsWith(m.publisher + '.')) p.push('id is not publisher.name');
+  if (isStr(m.id) && isStr(m.publisher) && (!m.id.startsWith(m.publisher + '.') || !/^[a-z0-9-]+\.[a-z0-9-]+$/.test(m.id))) p.push('id is not publisher.name');
   if (!isObj(m.engines) || !isStr(m.engines.thatch)) p.push('engines.thatch is missing');
   if (!isObj(m.activation) || !strs(m.activation.apiGroups) || !m.activation.apiGroups.length) p.push('activation.apiGroups is missing');
-  if (m.permissions !== undefined) {
-    const kube = isObj(m.permissions) ? m.permissions.kube : null;
-    if (kube !== undefined && !(Array.isArray(kube) && kube.every((r) => isObj(r) && isStr(r.group) && strs(r.resources) && strs(r.verbs)))) {
-      p.push('permissions.kube is not a list of { group, resources, verbs }');
-    }
-  }
+  if (m.main !== undefined && !(isStr(m.main) && MAIN.test(m.main))) p.push('main is not a .js file of the package');
+  p.push(...permissionProblems(m.permissions));
   const kinds = isObj(m.contributions) ? m.contributions.kinds : undefined;
   if (m.contributions !== undefined && !isObj(m.contributions)) p.push('contributions is not an object');
   if (kinds !== undefined) {
@@ -80,6 +80,7 @@ export function problems(m) {
       if (k.timeline !== undefined) p.push(...timelineProblems(k.timeline, `${at}.timeline`));
     });
   }
+  if (isObj(m.contributions)) p.push(...contributionProblems(m.contributions, m.main !== undefined));
   return p;
 }
 
@@ -102,6 +103,8 @@ export function load(installed, warn = (msg) => console.warn(msg)) {
     const profiles = ok ? ((m.contributions && m.contributions.kinds) || [])
       .filter((k) => k.timeline)
       .map((k) => Object.freeze({ ...k.timeline, group: k.group, kind: k.kind, plugin: m.id })) : [];
+    const c = (ok && m.contributions) || {};
+    const granted = (it && it.granted) || null;
     return Object.freeze({
       id,
       name: (ok && m.name) || id,
@@ -112,12 +115,25 @@ export function load(installed, warn = (msg) => console.warn(msg)) {
       manifest: m,
       problems: p,
       profiles,
+      // What it declares, what the person granted (null: nothing yet), and
+      // what of the declared the grant does not cover (ADR 0008).
+      permissions: (ok && m.permissions) || {},
+      granted,
+      pending: ok ? missing(granted, m.permissions || {}) : [],
+      main: (ok && m.main) || null,
+      perspectives: c.perspectives || [],
+      kinds: c.kinds || [],
+      actions: c.actions || [],
+      glossary: c.glossary || {},
     });
   });
 }
 
 // active are the plugins that a cluster's groups (its discovery) make
 // useful: those enabled, without problems, that activate on one of them.
+// A plugin whose grant does not cover what it declares is active with its
+// declarations, but its code does not run and its actions change nothing
+// (src/plugin-host/).
 export function active(plugins, groups) {
   const has = groups instanceof Set ? groups : new Set(groups || []);
   return (plugins || []).filter((p) => p.enabled && !p.problems.length && p.groups.some((g) => has.has(g)));
@@ -131,3 +147,7 @@ export function pluginProfile(plugins, group, kind) {
   }
   return null;
 }
+
+// granted says whether the person granted all that a plugin declares: then
+// its code runs and its actions may change what they declare.
+export const isGranted = (p) => !!p && !!p.granted && !p.pending.length;
