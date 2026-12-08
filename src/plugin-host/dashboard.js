@@ -133,3 +133,19 @@ export function activity(events, kind, limit = 10) {
     .sort((a, b) => (eventTime(a) < eventTime(b) ? 1 : eventTime(a) > eventTime(b) ? -1 : 0))
     .slice(0, limit);
 }
+
+const EVENTS = { group: '', kind: 'Event' };
+
+// queriesOf are the queries a widget reads: its query first, then those
+// of: of, keys, count, the rules' own, and the events of activity. A view
+// or a text without a query reads nothing.
+export function queriesOf(w) {
+  if ((w.widget === 'view' || w.widget === 'text') && !w.query) return [];
+  if (w.widget === 'activity') return [{ ...EVENTS, namespace: (w.query && w.query.namespace) || 'current' }];
+  const qs = [w.query || null];
+  if (w.of) qs.push(w.of);
+  if (w.keys) qs.push(w.keys.query);
+  if (w.count) qs.push(w.count.query);
+  for (const r of w.rules || []) if (r.query) qs.push(r.query);
+  return qs;
+}

@@ -15,10 +15,17 @@
 //                     objects in the namespace (the action's, or the one
 //                     named), to choose from
 //   x-mono            the input in a monospaced font
+//   x-hidden          not shown; it never keeps an answer: its default
+//                     each time the form is made
+//   x-derive          a template over answers, object, ns: its value is
+//                     worked out anew whenever the form's values change
+//   enumLabels        the enum's words, a list beside it or an object by
+//                     value (or oneOf/anyOf of { const, title })
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { kube, pathOf } from '../../kube.js';
 import { Gloss } from '../../plugin-host/ui/host.jsx';
+import { choices } from '../../plugin-host/schemafrom.js';
 
 const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
@@ -26,7 +33,8 @@ const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 export function initial(schema, given = {}) {
   const out = {};
   for (const [k, f] of Object.entries((schema && schema.properties) || {})) {
-    if (given[k] !== undefined) out[k] = given[k];
+    const hidden = f['x-hidden'] || f['x-derive'] !== undefined;
+    if (given[k] !== undefined && !hidden) out[k] = given[k];
     else if (f.default !== undefined) out[k] = f.default;
     else if (f.type === 'boolean') out[k] = false;
     else out[k] = '';
@@ -52,7 +60,7 @@ export function validate(schema, values) {
       let re = null;
       try { re = new RegExp(f.pattern); } catch { re = null; }
       if (re && !re.test(v)) errs[k] = f['x-patternWords'] || `does not match ${f.pattern}`;
-    } else if (Array.isArray(f.enum) && !f.enum.includes(v)) errs[k] = 'not one of the choices';
+    } else if (choices(f) && !choices(f).some((c) => c.value === v)) errs[k] = 'not one of the choices';
   }
   return errs;
 }
@@ -80,13 +88,15 @@ function Field({ name, f, value, set, err, required, ns, kinds }) {
   const mono = f['x-mono'] || f.type === 'integer' || f.type === 'number';
   let input;
   if (f.type === 'boolean') {
-    input = <label className="check"><input type="checkbox" checked={!!value} onChange={(e) => set(e.target.checked)} /> <Gloss text={f.description || label} /></label>;
-  } else if (Array.isArray(f.enum) || src) {
-    const choices = Array.isArray(f.enum) ? f.enum : names || [];
+    input = <label className="check"><input type="checkbox" checked={!!value} onChange={(e) => set(e.target.checked)} /><span className="check-text"><Gloss text={f.description || label} /></span></label>;
+  } else if (choices(f) || src) {
+    const cs = choices(f) || (names || []).map((n) => ({ value: n, label: n }));
+    // the choice's own value (a number stays a number)
+    const pick = (e) => { const c = cs.find((x) => String(x.value) === e.target.value); set(c ? c.value : ''); };
     input = (
-      <select className={mono ? 'mono' : ''} value={value ?? ''} onChange={(e) => set(e.target.value)} aria-label={label}>
-        {(!required || value === '') && <option value="">{src && names === null ? 'reading…' : ph || '—'}</option>}
-        {choices.map((c) => <option key={String(c)} value={c}>{String(c)}</option>)}
+      <select className={mono ? 'mono' : ''} value={value ?? ''} onChange={pick} aria-label={label}>
+        {(!required || value === '' || value === undefined) && <option value="">{src && names === null ? 'reading…' : ph || '—'}</option>}
+        {cs.map((c) => <option key={String(c.value)} value={String(c.value)}>{c.label}</option>)}
       </select>
     );
   } else if (f['x-multiline']) {

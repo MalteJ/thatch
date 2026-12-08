@@ -18,6 +18,29 @@ const gkKey = (group, kind) => `${group || ''}/${kind}`;
 
 // declared is the index of a window's active plugins' contributions,
 // kept for as long as the same list of plugins is.
+// MAX_BUTTONS is how many actions a page's head shows as buttons.
+export const MAX_BUTTONS = 3;
+
+// splitActions orders a page's actions and splits them: { buttons, menu,
+// danger }. The ones marked primary: true are buttons (at most
+// MAX_BUTTONS); when none is marked, the first two by order (all of them
+// when there are no more than MAX_BUTTONS). Order is the manifest's order
+// (lower first), then first: true, then as declared. The rest go into the
+// ⋯ menu; a destructive one (danger: true) always does, apart and red.
+export function splitActions(list) {
+  const rank = (a) => [a.primary ? 0 : 1, Number.isFinite(a.order) ? a.order : Infinity, a.first ? 0 : 1];
+  const cmp = (a, b) => {
+    const x = rank(a);
+    const y = rank(b);
+    for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+    return 0;
+  };
+  const safe = list.filter((a) => !a.danger).map((a, i) => ({ a, i })).sort((p, q) => cmp(p.a, q.a) || p.i - q.i).map((p) => p.a);
+  const marked = safe.filter((a) => a.primary);
+  const n = marked.length ? Math.min(marked.length, MAX_BUTTONS) : safe.length <= MAX_BUTTONS ? safe.length : 2;
+  return { buttons: safe.slice(0, n), menu: safe.slice(n), danger: list.filter((a) => a.danger) };
+}
+
 export function declared(plugins, kinds) {
   const list = plugins || [];
   let byKinds = memo.get(list);

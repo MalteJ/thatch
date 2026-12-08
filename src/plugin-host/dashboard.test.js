@@ -4,7 +4,7 @@
 // The dashboard widgets' queries' results (ADR 0011).
 
 import { describe, expect, it } from 'vitest';
-import { activity, attention, breakdown, distribution, meters, quantity, rows, stat } from './dashboard.js';
+import { activity, attention, breakdown, distribution, meters, quantity, queriesOf, rows, stat } from './dashboard.js';
 
 const o = (name, ns, phase, extra = {}) => ({ kind: 'Order', metadata: { name, namespace: ns, uid: `${ns}/${name}`, creationTimestamp: extra.t || '2026-12-01T00:00:00Z' },
   status: { phase, ...(extra.status || {}) }, spec: extra.spec || {} });
@@ -57,5 +57,14 @@ describe('widgets', () => {
     expect(activity(evs, { group: 'shop.example.io', kind: 'Order' }).map((e) => e.metadata.name)).toEqual(['3', '1']);
     expect(activity(evs, { group: '', kind: 'Pod' }).map((e) => e.metadata.name)).toEqual(['2']);
     expect(activity(evs, null, 2).map((e) => e.metadata.name)).toEqual(['4', '3']);
+  });
+});
+
+describe('what a widget reads', () => {
+  it('a view or a text without a query reads nothing; with one, it', () => {
+    expect(queriesOf({ widget: 'view', view: 'calendar' })).toEqual([]);
+    expect(queriesOf({ widget: 'text', text: 'x' })).toEqual([]);
+    expect(queriesOf({ widget: 'view', view: 'v', query: { group: 'a', kind: 'B' } })).toEqual([{ group: 'a', kind: 'B' }]);
+    expect(queriesOf({ widget: 'stat', query: { group: 'a', kind: 'B' }, of: { group: 'c', kind: 'D' } })).toHaveLength(2);
   });
 });

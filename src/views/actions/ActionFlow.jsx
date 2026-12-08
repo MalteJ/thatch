@@ -20,12 +20,14 @@ import { useCluster } from '../cluster.jsx';
 import { renderText, renderValue } from '../../plugin-host/template.js';
 import { holds } from '../../plugin-host/predicate.js';
 import { get } from '../../plugin-host/jsonpath.js';
-import { apply, dryRun, plan, reviewsOf } from '../../plugin-host/changes.js';
+import { afterChange, apply, changeOf, dryRun, plan, reviewsOf } from '../../plugin-host/changes.js';
 import { runFinally } from '../../plugin-host/finally.js';
 import { trackFinally } from './FlowLayer.jsx';
 import { Gloss, logicConn, Markdownish } from '../../plugin-host/ui/host.jsx';
 import { DiffView } from './DiffView.jsx';
 import { initial, SchemaForm, validate } from './SchemaForm.jsx';
+import { useAskSchema } from './askSchema.js';
+import { derive } from '../../plugin-host/schemafrom.js';
 
 const STEP_ICON = { explain: 'book', ask: 'file', check: 'shield', change: 'layers', follow: 'activity' };
 const STEP_WORD = { explain: 'What happens', ask: 'Your answers', check: 'Checks', change: 'The change', follow: 'Following' };
@@ -52,6 +54,7 @@ export function ActionFlow({ action, kind, obj, ns, onClose, embed = null }) {
   const [idx, setIdx] = useState(0);
   const [answers, setAnswers] = useState(() => (embed && embed.answers) || {});
   const [result, setResult] = useState(null); // the first change's answer: what follow watches
+  const [change, setChange] = useState(null); // { generation, at } of it, for follow's afterChange
   const [stopped, setStopped] = useState(''); // why the flow stopped
   const [done, setDone] = useState(() => new Set());
   const [finished, setFinished] = useState(false); // the last step is done
@@ -60,8 +63,8 @@ export function ActionFlow({ action, kind, obj, ns, onClose, embed = null }) {
   // began, for a step that puts back what an earlier one changed.
   const [started] = useState(() => obj || null);
   const ctx = useMemo(() => ({
-    object: obj || null, started, answers, ns: where, kind: kindCtx(kind), result, now: new Date().toISOString(),
-  }), [obj, started, answers, where, kind, result]);
+    object: obj || null, started, answers, ns: where, kind: kindCtx(kind), result, change, now: new Date().toISOString(),
+  }), [obj, started, answers, where, kind, result, change]);
 
   // finally: once a change was made, the flow's end runs the action's
   // finally steps, once, whether it is done, stopped or closed.
@@ -106,7 +109,7 @@ export function ActionFlow({ action, kind, obj, ns, onClose, embed = null }) {
   else if (step.type === 'explain') body = <Explain step={step} ctx={ctx} next={next} />;
   else if (step.type === 'ask') body = <Ask key={idx} step={step} ctx={ctx} plugin={plugin} kinds={kinds} answers={answers} ns={where} next={(a) => { setAnswers(a); next(); }} back={idx > 0 ? () => setIdx(idx - 1) : null} />;
   else if (step.type === 'check') body = <Check key={idx} step={step} ctx={ctx} kinds={kinds} plugin={plugin} changeSteps={changeSteps} next={next} stop={setStopped} />;
-  else if (step.type === 'change') body = <Change key={idx} step={step} ctx={ctx} kinds={kinds} plugin={plugin} danger={action.danger} onResult={(x) => { setResult(x); if (embed && embed.onApplied) embed.onApplied(x, answers); }} onChanged={() => { changed.current = true; }} next={next} stop={setStopped} />;
+  else if (step.type === 'change') body = <Change key={idx} step={step} ctx={ctx} kinds={kinds} plugin={plugin} danger={action.danger} onResult={(x) => { setResult(x); setChange(changeOf(x)); if (embed && embed.onApplied) embed.onApplied(x, answers); }} onChanged={() => { changed.current = true; }} next={next} stop={setStopped} />;
   else if (step.type === 'follow') body = <Follow key={idx} step={step} ctx={ctx} kinds={kinds} kind={kind} close={close} navigate={navigate} undoes={undoes && changed.current} next={embed || idx + 1 < steps.length || (undoes && changed.current) ? (s) => { reached.current = s !== 'timeout'; next(); } : null} />;
 
   const flow = (
@@ -205,35 +208,28 @@ function sourced(schema, ctx) {
 }
 
 function Ask({ step, ctx, plugin, kinds, answers, ns, next, back }) {
-  const [schema, setSchema] = useState(() => sourced(step.schema, ctx) || null);
-  const [err, setErr] = useState('');
+  const dctx = useMemo(() => ({ ...ctx, answers }), [ctx, answers]);
+  const made = useAskSchema(plugin, step.schema || null, step.schemaFrom || null, dctx, kinds);
+  const schema = useMemo(() => (made.schema ? sourced(made.schema, ctx) : null), [made.schema]); // eslint-disable-line react-hooks/exhaustive-deps
+  const err = made.err;
   const [values, setValues] = useState(null);
   const [errors, setErrors] = useState({});
-  useEffect(() => {
-    if (!step.schemaFrom) { setValues(initial(schema, answers)); return undefined; }
-    const conn = logicConn(plugin);
-    if (!conn) { setErr(`The plugin's code does not run: grant ${plugin.name} what it asks for.`); return undefined; }
-    let alive = true;
-    // What the frame gets is data: the object, the answers, where.
-    conn.call('step', { name: step.schemaFrom, ctx: JSON.parse(JSON.stringify(ctx)) }).then((s) => {
-      if (!alive) return;
-      if (!s || typeof s !== 'object' || typeof s.properties !== 'object') { setErr('The plugin\'s code gave no form.'); return; }
-      setSchema(sourced(s, ctx));
-      setValues(initial(s, answers));
-    }, (e) => alive && setErr(e.message));
-    return () => { alive = false; };
-  }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Made anew with the form: hidden fields take their default, derived
+  // ones are worked out from the values (schemafrom.js).
+  useEffect(() => { setValues(schema ? derive(schema, initial(schema, answers), dctx) : null); }, [schema]); // eslint-disable-line react-hooks/exhaustive-deps
+  const change = (v) => setValues(derive(schema, v, dctx));
   const submit = (e) => {
     e.preventDefault();
-    const errs = validate(schema, values);
+    const v = derive(schema, values, dctx);
+    const errs = validate(schema, v);
     setErrors(errs);
     if (Object.keys(errs).length) return;
-    next({ ...answers, ...values });
+    next({ ...answers, ...v });
   };
   return (
     <form onSubmit={submit}>
       <ErrBox err={err} />
-      {schema && values ? <SchemaForm schema={schema} values={values} onChange={setValues} errors={errors} ns={ns} kinds={kinds} />
+      {schema && values ? <SchemaForm schema={schema} values={values} onChange={change} errors={errors} ns={ns} kinds={kinds} />
         : !err && <p className="muted small"><span className="spinner small" /> The form is made…</p>}
       <div className="row flow-foot">
         {back && <button type="button" className="ghost" onClick={back}><Icon name="arrowLeft" size={13} /> Back</button>}
@@ -394,7 +390,11 @@ function Follow({ step, ctx, kinds, kind, close, navigate, next, undoes }) {
       const v = gone ? 'gone' : get(o, progress);
       const t = Date.now();
       if (v !== undefined && v !== last) { last = v; setMarks((m) => [...m, { v: String(v), t }]); }
-      if ((step.gone && gone) || (!step.gone && !gone && step.until && holds(step.until, o))) {
+      // until, after the change when it says so; its templates read the
+      // change (change.generation, change.at) and the flow
+      const after = afterChange(step.afterChange);
+      const until = after && step.until ? { all: [after, step.until] } : after || step.until;
+      if ((step.gone && gone) || (!step.gone && !gone && until && holds(until, o, ctx))) {
         setState('done');
         stop();
       }
