@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://maltej.github.io/thatch/plugin-manifest.schema.json",
-  "title": "A Thatch plugin's manifest, thatch-plugin.json (ADR 0008)",
+  "title": "A Thatch plugin's manifest, thatch-plugin.json (ADR 0008, ADR 0011)",
   "description": "What a plugin is, what it needs, and what it contributes. src/plugins.js and crates/thatch-plugins check the same rules; Thatch skips a manifest that breaks one. SPDX-FileCopyrightText: Malte Janduda. SPDX-License-Identifier: Apache-2.0.",
   "type": "object",
   "required": ["id", "name", "version", "publisher", "engines", "activation"],
@@ -22,7 +22,7 @@
     "engines": {
       "type": "object",
       "required": ["thatch"],
-      "properties": { "thatch": { "description": "The versions of Thatch it works with, a semver range: >=0.2.0, ^0.2, ~0.2.1, 0.2.x, >=0.2.0 <0.4.0, a || b. Thatch installs and activates it only when its own version is in it; else it says which it needs.", "type": "string" } }
+      "properties": { "thatch": { "description": "The versions of Thatch it works with, a semver range: >=0.2.0, ^0.2, ~0.2.1, 0.2.x, >=0.2.0 <0.4.0, a || b. Thatch installs and activates it only when its own version is in it; else it says which it needs. A manifest with perspectives in ADR 0011's form, flows or sidebarSections needs Thatch 0.3.0: its range must take no version before 0.3.0.", "type": "string" } }
     },
     "activation": {
       "type": "object",
@@ -346,7 +346,7 @@
         "icon": { "type": "string" },
         "description": { "type": "string" },
         "kinds": { "description": "The kinds whose pages and rows it is on.", "type": "array", "items": { "$ref": "#/$defs/groupKind" } },
-        "on": { "type": "array", "items": { "enum": ["page", "row", "perspective", "notice"] } },
+        "on": { "description": "Where it is offered: an object's page, a list's row, a sidebar entry, a notice, or (flow) only as a flow's step.", "type": "array", "items": { "enum": ["page", "row", "perspective", "notice", "flow"] } },
         "entries": { "description": "The perspective entries it is on.", "type": "array", "items": { "type": "string" } },
         "when": { "description": "It is offered for objects of which this holds.", "$ref": "#/$defs/predicate" },
         "danger": { "type": "boolean" },
@@ -359,21 +359,218 @@
         }
       }
     },
+
+    "query": {
+      "description": "Objects a dashboard widget or a namespace picker reads (ADR 0011), with the person's rights and the plugin's granted permissions; listed and watched.",
+      "type": "object",
+      "required": ["group", "kind"],
+      "properties": {
+        "group": { "type": "string" },
+        "kind": { "type": "string", "minLength": 1 },
+        "namespace": { "description": "current: the picker's namespace, or all when it is on all (the default); all: every namespace; or a name.", "type": "string" },
+        "selector": { "description": "A label selector.", "type": "string" },
+        "fieldSelector": { "type": "string" },
+        "where": { "description": "Of the objects, those of which this holds.", "$ref": "#/$defs/predicate" }
+      }
+    },
+    "dashWidget": {
+      "description": "A widget of a perspective's dashboard (ADR 0011).",
+      "type": "object",
+      "required": ["widget"],
+      "properties": {
+        "widget": { "enum": ["stat", "distribution", "breakdown", "list", "meter", "attention", "activity", "text", "view"] },
+        "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "title": { "$ref": "#/$defs/template" },
+        "description": { "type": "string" },
+        "span": { "description": "Columns of the dashboard's grid of 4; 1 by default for stat, 2 for the others.", "enum": [1, 2, 3, 4] },
+        "query": { "$ref": "#/$defs/query" },
+        "link": { "description": "A sidebar entry's id that the widget opens.", "type": "string" },
+        "sum": { "description": "stat: the sum of this path's values instead of the count; quantities (500m, 2Gi) are read as numbers.", "$ref": "#/$defs/jsonPath" },
+        "of": { "description": "stat: the count (or sum) of a second query, shown as \"3 of 5\".", "$ref": "#/$defs/query" },
+        "tone": { "description": "stat: its tone.", "$ref": "#/$defs/tone" },
+        "by": { "description": "distribution, breakdown: the path whose value groups the objects.", "$ref": "#/$defs/jsonPath" },
+        "as": { "description": "distribution: a bar with a legend (default), tiles, or both.", "enum": ["bar", "tiles", "both"] },
+        "order": { "description": "distribution: the values in this order, the others after.", "type": "array", "items": { "type": "string" } },
+        "tones": { "description": "distribution: a tone per value.", "type": "object", "additionalProperties": { "$ref": "#/$defs/tone" } },
+        "keys": {
+          "description": "breakdown: rows for these values even at zero: the values of path in the objects of query.",
+          "type": "object", "required": ["query", "path"],
+          "properties": { "query": { "$ref": "#/$defs/query" }, "path": { "$ref": "#/$defs/jsonPath" } }
+        },
+        "columns": { "description": "list: its columns; the object's name (and its status, when the kind has rules) come first.", "type": "array", "items": { "$ref": "#/$defs/column" } },
+        "filter": { "description": "list: a filter field above it.", "type": "boolean" },
+        "sort": { "type": "object", "required": ["path"], "properties": { "path": { "$ref": "#/$defs/jsonPath" }, "desc": { "type": "boolean" } } },
+        "limit": { "type": "integer", "minimum": 1 },
+        "label": { "description": "meter: the row's label, a template; the object's name by default.", "$ref": "#/$defs/template" },
+        "value": { "description": "meter: the path of the used amount.", "$ref": "#/$defs/jsonPath" },
+        "count": {
+          "description": "meter: instead of value, the number of a second query's objects that name this one at refersBack (a node's sandboxes).",
+          "type": "object", "required": ["query", "refersBack"],
+          "properties": { "query": { "$ref": "#/$defs/query" }, "refersBack": { "$ref": "#/$defs/jsonPath" } }
+        },
+        "max": { "description": "meter: the path of the whole.", "$ref": "#/$defs/jsonPath" },
+        "rules": {
+          "description": "attention: the first rule that holds of an object puts it on the list, with its title; bad before warn before wait.",
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "required": ["when", "title"],
+            "properties": {
+              "when": { "$ref": "#/$defs/predicate" },
+              "title": { "$ref": "#/$defs/template" },
+              "tone": { "$ref": "#/$defs/tone" },
+              "query": { "description": "Its own objects; the widget's query by default.", "$ref": "#/$defs/query" }
+            }
+          }
+        },
+        "empty": { "description": "What it says when there is nothing.", "type": "string" },
+        "text": { "description": "text: a few lines, with *emphasis* and {{ ns }}.", "$ref": "#/$defs/template" },
+        "view": { "description": "view: a view of the plugin's code.", "type": "string" }
+      }
+    },
+    "dashboard": {
+      "description": "A perspective's home or page: host widgets in a grid of 4 columns, or a page of the plugin's code.",
+      "type": "object",
+      "properties": {
+        "widgets": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/dashWidget" } },
+        "view": { "type": "string" }
+      }
+    },
+    "sidebarItem": {
+      "description": "An entry of a perspective's sidebar: one of home, kind, list, page or flow.",
+      "type": "object",
+      "required": ["id", "label"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "label": { "type": "string", "minLength": 1 },
+        "icon": { "type": "string" },
+        "description": { "type": "string" },
+        "home": { "const": true },
+        "kind": { "$ref": "#/$defs/groupKind" },
+        "list": { "$ref": "#/$defs/perspectiveEntry/properties/list" },
+        "page": { "description": "One of the perspective's pages' ids.", "type": "string" },
+        "flow": { "description": "One of the plugin's flows' ids.", "type": "string" },
+        "count": { "description": "kind, list: show the number of objects (the default).", "type": "boolean" }
+      }
+    },
+    "perspective": {
+      "description": "A whole view of the cluster in the application's terms (ADR 0011), chosen in the switcher top left.",
+      "type": "object",
+      "required": ["id", "title", "sidebar", "home"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "title": { "type": "string", "minLength": 1 },
+        "description": { "description": "The short line under its title in the switcher.", "type": "string" },
+        "icon": { "type": "string" },
+        "namespace": {
+          "description": "How the top bar's namespace picker reads in it.",
+          "type": "object",
+          "properties": {
+            "label": { "description": "What a namespace is called here: Tenant, Project.", "type": "string" },
+            "all": { "description": "The label of all namespaces: All tenants.", "type": "string" },
+            "from": { "description": "The namespaces offered first are those of these queries' objects (read across all namespaces); the rest are behind Show all.", "type": "array", "items": { "$ref": "#/$defs/query" } }
+          }
+        },
+        "sidebar": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "required": ["items"],
+            "properties": {
+              "title": { "type": "string" },
+              "items": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/sidebarItem" } }
+            }
+          }
+        },
+        "home": { "$ref": "#/$defs/dashboard" },
+        "homeAll": { "description": "The home when the picker is on all namespaces; home by default.", "$ref": "#/$defs/dashboard" },
+        "pages": {
+          "type": "array",
+          "items": {
+            "allOf": [{ "$ref": "#/$defs/dashboard" }],
+            "required": ["id", "title"],
+            "properties": { "id": { "type": "string", "pattern": "^[a-z0-9-]+$" }, "title": { "type": "string" }, "description": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "flowStep": {
+      "description": "A step of a flow: one of ask, explain, action, choose or flow.",
+      "type": "object",
+      "required": ["id", "title"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "title": { "$ref": "#/$defs/template" },
+        "description": { "$ref": "#/$defs/template" },
+        "if": { "description": "A template: the step is skipped when it renders empty or false.", "$ref": "#/$defs/template" },
+        "ask": { "description": "A form: a JSON Schema of an object, as an action's ask step.", "type": "object" },
+        "explain": { "description": "A text, with {{ }}.", "$ref": "#/$defs/template" },
+        "action": { "description": "One of the plugin's actions' ids: its steps, in the flow's page.", "type": "string" },
+        "target": { "description": "action: the object it acts on (templates); none for an action that creates.", "$ref": "#/$defs/objectRef" },
+        "answers": { "description": "action, flow: templates that fill its form; the person sees and may change them.", "type": "object" },
+        "choose": {
+          "description": "Pick an object of a query, or a new one (new: the label of that choice). The step's object is the one picked; for a new one it is { metadata: { name } } with the name the person typed, and steps.<id>.new is true.",
+          "type": "object", "required": ["query"],
+          "properties": { "query": { "$ref": "#/$defs/query" }, "new": { "type": "string" }, "label": { "type": "string" } }
+        },
+        "flow": { "description": "Another of the plugin's flows, run inside this one.", "type": "string" }
+      }
+    },
+    "flowResult": {
+      "type": "object",
+      "required": ["type", "label"],
+      "properties": {
+        "type": { "enum": ["text", "kubeconfig"] },
+        "label": { "$ref": "#/$defs/template" },
+        "value": { "description": "text: the value, a template.", "$ref": "#/$defs/template" },
+        "serviceAccount": { "description": "kubeconfig: the service account (templates).", "type": "object", "required": ["namespace", "name"], "properties": { "namespace": { "$ref": "#/$defs/template" }, "name": { "$ref": "#/$defs/template" } } },
+        "audiences": { "description": "kubeconfig: the token's audiences; the API server's by default (an empty list). permissions.serviceAccountTokens must allow them.", "type": "array", "items": { "type": "string" } },
+        "expirationSeconds": { "description": "kubeconfig: the token's lifetime (the person may choose another), at least 600.", "type": "integer", "minimum": 600 }
+      }
+    },
+    "flow": {
+      "description": "A process across several objects (ADR 0011): a stepper page, kept per context, resumed after a reload, ending with its result. Every change in it is an action's: dry run, diff, Apply.",
+      "type": "object",
+      "required": ["id", "title", "steps", "end"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "title": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "icon": { "type": "string" },
+        "perspective": { "description": "The perspective whose flows it is listed among.", "type": "string" },
+        "steps": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/flowStep" } },
+        "end": {
+          "type": "object", "required": ["title"],
+          "properties": {
+            "title": { "$ref": "#/$defs/template" },
+            "text": { "$ref": "#/$defs/template" },
+            "links": { "type": "array", "items": { "allOf": [{ "$ref": "#/$defs/objectRef" }], "required": ["label", "kind"], "properties": { "label": { "$ref": "#/$defs/template" } } } },
+            "results": { "type": "array", "items": { "$ref": "#/$defs/flowResult" } }
+          }
+        }
+      }
+    },
+    "sidebarSection": {
+      "type": "object", "required": ["id", "title", "entries"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "title": { "type": "string" },
+        "icon": { "type": "string" },
+        "entries": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/perspectiveEntry" } }
+      }
+    },
     "contributions": {
       "type": "object",
       "properties": {
         "perspectives": {
+          "description": "Perspectives of the plugin's own (ADR 0011). An item with entries (Thatch 0.2's form) is read as a sidebarSections item.",
           "type": "array",
-          "items": {
-            "type": "object", "required": ["id", "title", "entries"],
-            "properties": {
-              "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
-              "title": { "type": "string" },
-              "icon": { "type": "string" },
-              "entries": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/perspectiveEntry" } }
-            }
-          }
+          "items": { "oneOf": [{ "$ref": "#/$defs/perspective" }, { "$ref": "#/$defs/sidebarSection" }] }
         },
+        "sidebarSections": {
+          "description": "Sections at the top of the Kubernetes perspective's sidebar (ADR 0008, ADR 0011).",
+          "type": "array",
+          "items": { "$ref": "#/$defs/sidebarSection" }
+        },
+        "flows": { "type": "array", "items": { "$ref": "#/$defs/flow" } },
         "kinds": { "type": "array", "items": { "$ref": "#/$defs/kindContribution" } },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
         "glossary": {
