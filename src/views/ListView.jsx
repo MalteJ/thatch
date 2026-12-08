@@ -9,13 +9,19 @@ import { objectPath } from '../routes.js';
 import { Icon } from '../Icon.jsx';
 import { Ago, Empty, ErrBox, PageHead, Phase, useNow } from '../components.jsx';
 import { setListed } from './listed.js';
+import { ContainerDots } from './Containers.jsx';
 import { ALL, pluralLabel, useCluster } from './cluster.jsx';
 
 const PAGE = 500;
 
 // useTable lists a kind as the server's Table, a page at a time, and
 // keeps it current with a Table watch.
+// Pods' rows carry their whole object (includeObject=Object): the list
+// shows their containers' states, which the server's columns do not.
+const wantsObject = (kind) => kind.group === '' && kind.resource === 'pods';
+
 export function useTable(kind, ns, labelSelector) {
+  const includeObject = wantsObject(kind) ? 'Object' : 'Metadata';
   const [state, setState] = useState({ table: null, rows: null, cont: '', err: null, live: '' });
   const contRef = useRef('');
   const path = pathOf(kind, kind.namespaced ? ns : '');
@@ -24,7 +30,7 @@ export function useTable(kind, ns, labelSelector) {
     let alive = true;
     let stop = () => {};
     const first = async () => {
-      const t = await kube.table(path, { limit: PAGE, labelSelector });
+      const t = await kube.table(path, { limit: PAGE, labelSelector, includeObject });
       const seen = Date.now();
       (t.rows || []).forEach((r) => { r.seen = seen; });
       contRef.current = (t.metadata && t.metadata.continue) || '';
@@ -40,18 +46,18 @@ export function useTable(kind, ns, labelSelector) {
         if (row) row.seen = Date.now();
         setState((s) => (s.rows ? { ...s, rows: applyEvent(s.rows, ev, { addUnknown: !contRef.current }) } : s));
       }, {
-        resourceVersion: rv, table: true, relist: first, query: { labelSelector },
+        resourceVersion: rv, table: true, relist: first, query: { labelSelector, includeObject },
         onState: (live) => alive && setState((s) => ({ ...s, live })),
         onError: (e) => alive && e.status === 403 && setState((s) => ({ ...s, live: 'denied' })),
       });
     }, (e) => alive && setState((s) => ({ ...s, err: e, rows: [] })));
     return () => { alive = false; stop(); };
-  }, [path, labelSelector]);
+  }, [path, labelSelector, includeObject]);
 
   const more = useCallback(async () => {
     if (!contRef.current) return;
     try {
-      const t = await kube.table(path, { limit: PAGE, labelSelector, continue: contRef.current });
+      const t = await kube.table(path, { limit: PAGE, labelSelector, includeObject, continue: contRef.current });
       const seen = Date.now();
       (t.rows || []).forEach((r) => { r.seen = seen; });
       contRef.current = (t.metadata && t.metadata.continue) || '';
@@ -62,7 +68,7 @@ export function useTable(kind, ns, labelSelector) {
     } catch (e) {
       setState((s) => ({ ...s, err: e.status === 410 ? new Error('The list changed too much meanwhile: open it again to read it from the start.') : e }));
     }
-  }, [path, labelSelector]);
+  }, [path, labelSelector, includeObject]);
 
   return { ...state, more };
 }
@@ -219,6 +225,7 @@ export function ListView({ kind, ns, search }) {
                       <React.Fragment key={c.i}>
                         {head(c.name, c.i, c.i === 0 ? 'name-col' : '')}
                         {j === 0 && all && head('Namespace', -1)}
+                        {c === status && wantsObject(kind) && <th title="Each container's state">Containers</th>}
                       </React.Fragment>
                     ))}
                   </tr>
@@ -238,6 +245,7 @@ export function ListView({ kind, ns, search }) {
                                   : <Cell col={c} row={r} now={now} />}
                             </td>
                             {j === 0 && all && <td className="ns-cell">{rowNs}</td>}
+                            {c === status && wantsObject(kind) && <td className="ctr-cell"><ContainerDots pod={r.object} /></td>}
                           </React.Fragment>
                         ))}
                       </tr>
