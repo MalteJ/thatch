@@ -200,7 +200,7 @@ export function watch(path, onEvent, { resourceVersion = '', table: asTable = fa
     ctl = new AbortController();
     pending = null;
     const q = { ...extra, watch: 1, allowWatchBookmarks: true, resourceVersion: rv || undefined };
-    if (asTable) q.includeObject = 'Metadata';
+    if (asTable && !q.includeObject) q.includeObject = 'Metadata';
     const began = Date.now();
     try {
       if (onState) onState('live');
