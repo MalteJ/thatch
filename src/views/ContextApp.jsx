@@ -16,7 +16,7 @@ import { PluginsDialog, usePlugins } from './Plugins.jsx';
 import { active } from '../plugins.js';
 import { newWindowKey, openContext, openStart } from './open.js';
 import { initial } from './initial.js';
-import { PaletteButton } from './CommandPalette.jsx';
+import { MOD, PaletteButton } from './CommandPalette.jsx';
 import { declared } from '../plugin-host/declared.js';
 import { pluginPageOf } from '../plugin-host/ui/Perspectives.jsx';
 import { DeclaredList, hasDeclaredList } from '../plugin-host/ui/DeclaredList.jsx';
@@ -26,6 +26,8 @@ import { currentOf, fromQueries, KUBERNETES, namespacesOf, parsePerspectiveRoute
 import { PerspectivePage, PerspectiveSidebar } from '../plugin-host/ui/PerspectiveView.jsx';
 import { useQueries } from '../plugin-host/ui/queries.js';
 import { AddContextDialog } from '../plugin-host/ui/AddContextDialog.jsx';
+import { ClaudeDock } from './claude/ClaudePanel.jsx';
+import { openClaude } from './claude/dock.js';
 
 // ContextApp is a context's window: it connects to the cluster, and then
 // shows its kinds, their lists and their objects.
@@ -257,6 +259,7 @@ function Cluster({ context, info, conn }) {
           <FlowLayer />
           <AddContextDialog />
         </div>
+        <ClaudeDock />
       </div>
     </ClusterCtx.Provider>
   );
@@ -417,6 +420,8 @@ function ClusterMenu() {
           <div className="menu-label">Theme</div>
           <div className="menu-theme"><ThemePicker /></div>
           <button className="menu-item" onClick={() => { setOpen(false); setShowPlugins({}); }}><Icon name="plug" size={14} /> Plugins…</button>
+          <button className="menu-item" onClick={() => { setOpen(false); openClaude({ toggle: true }); }}><Icon name="message" size={14} /> Claude Agent <span className="spacer" /><span className="small muted">{MOD}+J</span></button>
+          <button className="menu-item" onClick={() => { setOpen(false); openClaude({ setup: true }); }}><Icon name="key" size={14} /> Hook up Claude…</button>
           <div className="menu-sep" />
           <div className="menu-label">Thatch {version}</div>
           {up && (

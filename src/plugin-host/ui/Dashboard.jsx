@@ -16,6 +16,7 @@ import { renderText } from '../template.js';
 import { useQueries } from './queries.js';
 import { perspectivePath, sidebarEntries } from '../perspectives.js';
 import { Gloss, Markdownish, PluginView, usePluginHost } from './host.jsx';
+import { askClaude, questions } from '../../views/claude/dock.js';
 
 export function Dashboard({ perspective, dash, title, description }) {
   const { ns, cluster } = usePluginHost();
@@ -222,6 +223,9 @@ function WidgetBody({ w, res, perspective, ns, cluster, d }) {
                 {a.object.metadata.namespace && !ns && <span className="muted small mono"> · {a.object.metadata.namespace}</span>}
                 <span className="small">{a.title}</span>
               </span>
+              <button className="ghost small attention-explain" title="Ask the Claude Agent" onClick={() => askClaude(questions.explain(`${kind ? kind.kind : 'object'} ${a.object.metadata.namespace ? a.object.metadata.namespace + '/' : ''}${a.object.metadata.name}`, a.title))}>
+                <Icon name="message" size={12} /> Explain
+              </button>
             </li>
           ))}
         </ul>
