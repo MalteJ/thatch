@@ -17,6 +17,9 @@ serde = { version = "1", features = ["derive"] }
 # order, e.g. the fields of an ask step's schema.
 serde_json = { version = "1", features = ["preserve_order"] }
 tracing = "0.1"
+# The marketplace's packages are pinned by their SHA-256 (market.rs).
+sha2 = "0.11"
+url = "2"
 uuid = { version = "1", features = ["v4"] }
 # Packages are zips; deflate is the only compression they need.
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

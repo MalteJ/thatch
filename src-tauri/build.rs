@@ -33,6 +33,9 @@ const COMMANDS: &[&str] = &[
     "plugins_grant",
     "plugin_kube_request",
     "plugin_kube_stream",
+    "marketplace_index",
+    "marketplace_inspect",
+    "marketplace_install",
 ];
 
 fn main() {

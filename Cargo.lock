@@ -4763,6 +4763,7 @@ dependencies = [
 name = "thatch"
 version = "0.1.0"
 dependencies = [
+ "reqwest",
  "serde",
  "serde_json",
  "tauri",
@@ -4772,6 +4773,7 @@ dependencies = [
  "tauri-plugin-process",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "tempfile",
  "thatch-kube",
  "thatch-plugins",
  "tokio",
@@ -4815,8 +4817,10 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "tracing",
+ "url",
  "uuid",
  "zip",
 ]

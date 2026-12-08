@@ -45,8 +45,9 @@ directly.
   - A `ctx-<n>` window cannot add or remove kubeconfigs, nor install,
     remove, or turn plugins on or off: no `addKubeconfigFile`,
     `addKubeconfigText`, `removeSource`, `installPluginFile`,
-    `removePlugin`, `setPluginEnabled`, and no file dialog. It may list
-    the plugins.
+    `marketplaceInspect`, `marketplaceInstall`, `removePlugin`,
+    `setPluginEnabled`, and no file dialog. It may list the plugins and
+    read the marketplace's index (`marketplaceIndex`).
 - **Every window loads the same `index.html`.** The window asks
   `thatch.window()` which context it has, if any.
 - **Routing** in the window uses the hash: `#/`,
@@ -133,6 +134,10 @@ function.
 | `grantPlugin(id)` | `invoke('plugins_grant', { id })` | the plugins. Grants an installed plugin what its manifest declares; refuses one with problems. Grants are kept in `<app data>/plugin-grants.json` |
 | `removePlugin(id)` | `invoke('plugins_remove', { id })` | the plugins |
 | `setPluginEnabled(id, on)` | `invoke('plugins_set_enabled', { id, on })` | the plugins |
+| `marketplaceIndex({ refresh? })` | `invoke('marketplace_index', { refresh })` | `{ index, fetchedAt, error }`: the marketplace's index as the backend checked it (entries and versions that are not sound left out), or `null`; `fetchedAt`, when it was read (RFC 3339) or `null`; `error`, why it could not be read now, and then `index` is the one read before. Read anew with `refresh: true`, at the first call of a run, or when it is a day old |
+| `onMarketplace(cb)` | event `marketplace-changed` | `cb({ index, fetchedAt, error })` when the backend read the index, at the start and once a day, and after it updated plugins |
+| `marketplaceInspect(id, version)` | `invoke('marketplace_inspect', { id, version })` | `{ path, id, version, manifest, problems, installed, granted, sha256 }`, as `inspectPluginFile`'s, of the package the index names for that version, downloaded and checked against its SHA-256, without installing it. Only in `main` |
+| `marketplaceInstall(id, version, { grant? })` | `invoke('marketplace_install', { id, version, grant })` | the plugins. Installs that version's package, checked against the index's SHA-256 again; with `grant: true`, what it declares is granted. Only in `main` |
 | `setTheme(theme)` | `invoke('window_set_theme', { theme })` | `undefined`: `'light'`, `'dark'`, or `null` to follow the system. The window's native title bar and frame match the theme the window applies. The backend keeps the theme, and makes every new window with it, so that its title bar matches from the first paint |
 | `connect()` | `invoke('cluster_connect')` | see below |
 | `onExecOutput(cb)` | `invoke('exec_output_listen', { onEvent: channel })` once per window, with a `Channel`: an event emitted to one window also reaches listeners in others | `cb({ text })` for each line an exec plugin writes to stderr while it runs for this window |
@@ -191,6 +196,30 @@ type UpdateState = {
 `unsupported` is the status of a build that cannot update itself, such
 as a development run (`tauri dev`). `url` then links to the release,
 when one is known.
+
+## Marketplace
+
+The marketplace's index is read by the backend, never by the window
+(`src-tauri/src/marketplace.rs`, checks in
+`crates/thatch-plugins/src/market.rs`): from
+`https://maltej.github.io/thatch-plugins/index.json`, or
+`THATCH_MARKETPLACE_URL` (https, or http on `127.0.0.1`/`localhost`). It
+is read at the start, once a day and on `refresh`, with the ETag of the
+one kept in `<app data>/marketplace/`, without cookies and with the
+User-Agent `Thatch`; at most 5 MB. The index is not signed yet. A
+package is downloaded only from the URL its version has in the index,
+which must be a release asset,
+`https://github.com/<owner>/<repo>/releases/download/<tag>/<file>`;
+redirects are followed, at most 5, only to
+`objects.githubusercontent.com` or `release-assets.githubusercontent.com`.
+It is kept in `<app data>/marketplace/packages/<id>-<version>.thatch` only
+when its SHA-256 is the index's, and its manifest is that id and version.
+Once a day the backend updates an installed plugin by itself when the
+index has a newer released version that takes this Thatch, whose
+manifest is sound and declares nothing beyond what was granted; the
+grant stays. Any other update waits for the person: the window offers it
+with `marketplaceInspect` and `marketplaceInstall`. Then
+`plugins-changed` and `marketplace-changed` are emitted.
 
 ## Plugin frames
 

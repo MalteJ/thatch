@@ -59,6 +59,42 @@ fn partial(s: &str) -> Option<[Option<u64>; 3]> {
     Some(out)
 }
 
+/// compare_versions orders two versions as semver does: by major, minor
+/// and patch, and a prerelease before its release (`0.2.0-rc.1` <
+/// `0.2.0`); prereleases by their identifiers, numbers as numbers. `None`
+/// when either is not a version.
+pub fn compare_versions(a: &str, b: &str) -> Option<std::cmp::Ordering> {
+    use std::cmp::Ordering;
+    let pre = |v: &str| -> Option<Vec<String>> {
+        let v = v.trim().split('+').next()?;
+        v.split_once('-').map(|(_, p)| p.split('.').map(str::to_string).collect())
+    };
+    let (va, vb) = (parse_version(a)?, parse_version(b)?);
+    let core = va.cmp(&vb);
+    if core != Ordering::Equal {
+        return Some(core);
+    }
+    Some(match (pre(a), pre(b)) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Greater,
+        (Some(_), None) => Ordering::Less,
+        (Some(x), Some(y)) => {
+            for (p, q) in x.iter().zip(y.iter()) {
+                let o = match (p.parse::<u64>(), q.parse::<u64>()) {
+                    (Ok(m), Ok(n)) => m.cmp(&n),
+                    (Ok(_), Err(_)) => Ordering::Less,
+                    (Err(_), Ok(_)) => Ordering::Greater,
+                    _ => p.cmp(q),
+                };
+                if o != Ordering::Equal {
+                    return Some(o);
+                }
+            }
+            x.len().cmp(&y.len())
+        }
+    })
+}
+
 /// parse_version is a version's major, minor and patch.
 pub fn parse_version(v: &str) -> Option<[u64; 3]> {
     match partial(v.trim())? {
@@ -238,6 +274,19 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn orders_versions() {
+        use std::cmp::Ordering::*;
+        let c = |a, b| compare_versions(a, b);
+        assert_eq!(c("0.2.0", "0.10.0"), Some(Less));
+        assert_eq!(c("1.0.0", "0.9.9"), Some(Greater));
+        assert_eq!(c("0.2.0-rc.1", "0.2.0"), Some(Less));
+        assert_eq!(c("0.2.0-rc.2", "0.2.0-rc.10"), Some(Less));
+        assert_eq!(c("0.2.0-alpha", "0.2.0-alpha.1"), Some(Less));
+        assert_eq!(c("0.2.0+b1", "0.2.0"), Some(Equal));
+        assert_eq!(c("0.2", "0.2.0"), None);
     }
 
     #[test]
