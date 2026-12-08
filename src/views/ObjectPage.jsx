@@ -79,17 +79,19 @@ export function ObjectPage({ kind, ns, name, tab }) {
   const [events, eventsErr] = useObjectEvents(kind, obj);
   const isPod = kind.group === '' && kind.kind === 'Pod';
 
-  const back = <Link to={listPath(kind)} navigate={navigate} className="button ghost"><Icon name="arrowLeft" size={14} /> {pluralLabel(kind)}</Link>;
-  const title = <>{ns && <span className="muted mono small-title">{ns} /</span>} <span className="mono">{name}</span></>;
+  // The way back is the breadcrumb above the name (Crumbs).
+  const back = null;
+  const title = <span className="obj-name">{name}</span>;
+  const crumbs = <Crumbs kind={kind} ns={ns} navigate={navigate} />;
   if (gone) {
-    return <div className="page"><PageHead title={title} actions={back} />
+    return <div className="page">{crumbs}<PageHead title={title} actions={back} />
       <Empty icon="box" title={`No such ${kind.kind}`}>There is no {kind.kind} <span className="mono">{name}</span>{ns && <> in {ns}</>} (any more).</Empty></div>;
   }
   if (!obj) {
-    return <div className="page"><PageHead title={title} actions={back} />
+    return <div className="page">{crumbs}<PageHead title={title} actions={back} />
       {err && err.status === 403 ? <Empty icon="lock" title={`Your user may not read this ${kind.kind}`}><span className="mono small">{err.message}</span></Empty>
         : <ErrBox err={err && err.message} />}
-      {!err && <p className="muted">Loading…</p>}</div>;
+      {!err && <div className="facts-strip">{[0, 1, 2, 3].map((i) => <div key={i}><span className="skel" style={{ width: 48 }} /><span className="skel" style={{ width: 90, height: 12, marginTop: 6 }} /></div>)}</div>}</div>;
   }
 
   const cols = columns(table, { all: true });
@@ -107,11 +109,13 @@ export function ObjectPage({ kind, ns, name, tab }) {
   const go = (t) => navigate(objectPath(kind, ns, name, t === 'overview' ? '' : t), { replace: true });
 
   return (
-    <div className="page">
+    <div className="page obj-page">
+      {crumbs}
       <PageHead title={title}
         state={phase && <Phase phase={phase} tone={tone} />}
         actions={back}
         sub={<span className="muted"><span className="mono">{apiVersionOf(kind)}</span> · {kind.kind} · created <Ago t={obj.metadata.creationTimestamp} now={now} /></span>} />
+      <FactsStrip cols={cols} row={row} skip={sc} now={now} />
       <Tabs tabs={tabs} active={tab} onSelect={go} />
       {tab === 'overview' && <Overview kind={kind} obj={obj} row={row} cols={cols} kinds={kinds} navigate={navigate} now={now}
         events={events} profile={profile} onEvents={() => go('events')} />}
@@ -160,7 +164,7 @@ function Overview({ kind, obj, row, cols, kinds, navigate, now, events, profile,
   return (
     <div className="grid2">
       <section className="pane pad">
-        <h3>{kind.kind}</h3>
+        <h3>Details</h3>
         <KV rows={[
           ['Name', <span className="mono break">{m.name} <CopyBtn text={m.name} /></span>],
           kind.namespaced && ['Namespace', nsKind ? <Link to={objectPath(nsKind, '', m.namespace)} navigate={navigate} className="mono">{m.namespace}</Link> : <span className="mono">{m.namespace}</span>],
@@ -174,10 +178,11 @@ function Overview({ kind, obj, row, cols, kinds, navigate, now, events, profile,
         ]} />
       </section>
       <section className="pane pad">
-        <h3>As listed</h3>
+        <h3>As the server lists it</h3>
         {row ? (
-          <KV rows={cols.filter((c) => c.i !== 0).map((c) => [c.name, <span className={c.age ? '' : 'mono small break'} title={c.description}>
-            {c === statusColumn(cols) && <Dot tone={rowTone(cols, row, profile) || 'off'} />}<Cell col={c} row={row} now={now} /></span>])} />
+          <KV rows={cols.filter((c) => c.i !== 0).map((c) => [c.name, c === statusColumn(cols)
+            ? <Phase phase={cellText(row.cells[c.i]) || '—'} tone={rowTone(cols, row, profile) || 'off'} />
+            : <span className={c.age ? '' : 'break'} title={c.description}><Cell col={c} row={row} now={now} /></span>])} />
         ) : <p className="muted small">The server's columns are read…</p>}
       </section>
       <section className="pane pad span2">
@@ -316,5 +321,33 @@ function Yaml({ obj }) {
       )}
       <YamlView value={clean} note={managed || !has ? 'The object as the API server has it.' : 'The object as the API server has it, without managedFields.'} />
     </>
+  );
+}
+
+// Crumbs is the way back above an object's name: its kind's list, and its
+// namespace.
+function Crumbs({ kind, ns, navigate }) {
+  return (
+    <nav className="obj-kind" aria-label="Breadcrumb">
+      <Link to={listPath(kind)} navigate={navigate}><Icon name="arrowLeft" size={13} /> {pluralLabel(kind)}</Link>
+      {ns && <><span className="sep">/</span><span>{ns}</span></>}
+    </nav>
+  );
+}
+
+// FactsStrip is an object's facts at a glance, under its name: the
+// columns the server lists it with, but its name, its status (the pill
+// beside the name) and the ones too long to glance at.
+function FactsStrip({ cols, row, skip, now }) {
+  if (!row) return null;
+  const facts = cols.filter((c) => c.i !== 0 && c !== skip).map((c) => ({ c, text: cellText(row.cells[c.i]) }))
+    .filter(({ c, text }) => c.age || (text && text !== '<none>' && text.length <= 64)).slice(0, 6);
+  if (!facts.length) return null;
+  return (
+    <div className="facts-strip">
+      {facts.map(({ c }) => (
+        <div key={c.i} title={c.description}><span>{c.name}</span><b><Cell col={c} row={row} now={now} /></b></div>
+      ))}
+    </div>
   );
 }
