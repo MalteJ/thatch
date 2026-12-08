@@ -22,6 +22,9 @@ import { pluginPageOf } from '../plugin-host/ui/Perspectives.jsx';
 import { DeclaredList, hasDeclaredList } from '../plugin-host/ui/DeclaredList.jsx';
 import { FlowLayer } from './actions/FlowLayer.jsx';
 import { Recommend } from './Recommend.jsx';
+import { currentOf, KUBERNETES, namespacesOf, parsePerspectiveRoute, perspectivePath, perspectivesOf, remembered, switcherItems, within } from '../plugin-host/perspectives.js';
+import { PerspectivePage, PerspectiveSidebar } from '../plugin-host/ui/PerspectiveView.jsx';
+import { useQueries } from '../plugin-host/ui/queries.js';
 
 // ContextApp is a context's window: it connects to the cluster, and then
 // shows its kinds, their lists and their objects.
@@ -120,8 +123,7 @@ function Connecting({ context, info, conn, lines, retry }) {
 // Cluster is the window once connected: discovery, the namespace, the
 // rules review, and the routes.
 function Cluster({ context, info, conn }) {
-  const [hash, navigate] = useHash();
-  const route = useMemo(() => parseHash(hash), [hash]);
+  const [hash, go] = useHash();
   const [kinds, setKinds] = useState(null);
   const [discErr, setDiscErr] = useState('');
   const nsStore = useMemo(() => stored(context, 'namespace', null), [context]);
@@ -135,6 +137,46 @@ function Cluster({ context, info, conn }) {
   const installed = usePlugins();
   const groups = useMemo(() => (kinds ? [...new Set(kinds.map((k) => k.group))] : null), [kinds]);
   const plugins = useMemo(() => (groups && installed ? active(installed, groups) : []), [groups, installed]);
+
+  // The perspective the route shows (ADR 0011): null is Kubernetes. Inside
+  // one, routes of the Kubernetes view stay in it (within); its own pages
+  // are its home, pages, lists and flows.
+  const persps = useMemo(() => perspectivesOf(plugins), [plugins]);
+  const pr = useMemo(() => parsePerspectiveRoute(hash), [hash]);
+  const persp = useMemo(() => currentOf(hash, persps), [hash, persps]);
+  const keyRef = useRef(null);
+  keyRef.current = persp ? persp.key : null;
+  const navigate = useCallback((to, opts) => go(within(keyRef.current, to), opts), [go]);
+  const routeHash = pr ? (persp && pr.sub.type === 'inner' ? pr.sub.hash : '#/@') : hash;
+  const route = useMemo(() => parseHash(routeHash), [routeHash]);
+  const ready = !!kinds && installed !== null;
+  // A perspective whose plugin is not active here: the Kubernetes view.
+  useEffect(() => {
+    if (ready && pr && !persp) go(pr.sub.type === 'inner' ? pr.sub.hash : '#/', { replace: true });
+  }, [ready, pr, persp, go]);
+  const kubeRoute = useMemo(() => stored(context, 'kube-route', null), [context]);
+  const switcher = useMemo(() => switcherItems(persps), [persps]);
+  const switchTo = useCallback((key) => {
+    if (key === KUBERNETES) {
+      const last = kubeRoute.get();
+      go(typeof last === 'string' && last.startsWith('#/kinds/') ? last : '#/');
+      return;
+    }
+    const last = stored(context, `route:${key}`, null).get();
+    go(typeof last === 'string' && parsePerspectiveRoute(last) && parsePerspectiveRoute(last).key === key ? last : perspectivePath(key));
+  }, [context, go, kubeRoute]);
+  // Ctrl/Cmd-1…9 switch.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || !/^[1-9]$/.test(e.key)) return;
+      const it = switcher[Number(e.key) - 1];
+      if (!it || it.disabled) return;
+      e.preventDefault();
+      switchTo(it.key);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [switcher, switchTo]);
 
   const { remember } = nss;
   const setNs = useCallback((v) => {
@@ -158,8 +200,9 @@ function Cluster({ context, info, conn }) {
     return () => { alive = false; };
   }, [ns]);
 
-  const value = useMemo(() => ({ context, info, conn, kinds: kinds || [], groups, ns, setNs, review, navigate, nss, plugins }),
-    [context, info, conn, kinds, groups, ns, setNs, review, navigate, nss, plugins]);
+  const value = useMemo(() => ({ context, info, conn, kinds: kinds || [], groups, ns, setNs, review, navigate, nss, plugins,
+    hash, go, perspective: persp, switcher, switchTo }),
+  [context, info, conn, kinds, groups, ns, setNs, review, navigate, nss, plugins, hash, go, persp, switcher, switchTo]);
 
   const kind = kinds && route.resource ? byResource(kinds, route.group, route.resource) : null;
   // A plugin's page (ADR 0008), its routes beside routes.js's.
@@ -168,23 +211,29 @@ function Cluster({ context, info, conn }) {
   // land there again. Else the first page is the pods.
   const routeStore = useMemo(() => stored(context, 'route', null), [context]);
   useEffect(() => {
-    if (route.view === 'list' || route.view === 'object' || pluginPage) routeStore.set(hash);
-  }, [route.view, hash, routeStore, pluginPage]);
+    if (route.view === 'list' || route.view === 'object' || pluginPage || persp) routeStore.set(hash);
+    if (!pr && (route.view === 'list' || route.view === 'object')) kubeRoute.set(hash);
+    if (persp) stored(context, `route:${persp.key}`, null).set(hash);
+  }, [route.view, hash, routeStore, pluginPage, persp, pr, kubeRoute, context]);
   useEffect(() => {
-    if (kinds && route.view === 'home' && !pluginPage) {
+    if (ready && route.view === 'home' && !pluginPage && !pr) {
       const last = routeStore.get();
+      const there = remembered(last, persps);
+      if (there) { go(there, { replace: true }); return; }
       const back = typeof last === 'string' && last.startsWith('#/kinds/') ? parseHash(last) : null;
       if (back && byResource(kinds, back.group, back.resource)) { navigate(last, { replace: true }); return; }
       if (typeof last === 'string' && pluginPageOf(last)) { navigate(last, { replace: true }); return; }
       const pods = byResource(kinds, '', 'pods');
       if (pods) navigate(listPath(pods), { replace: true });
     }
-  }, [kinds, route.view, navigate, routeStore, pluginPage]);
+  }, [ready, kinds, route.view, navigate, go, routeStore, pluginPage, pr, persps]);
 
   let page = null;
   if (discErr) page = <ErrBox err={'Discovery failed: ' + discErr} />;
   else if (!kinds) page = <p className="muted">Reading what the cluster serves…</p>;
   else if (pluginPage) page = pluginPage;
+  else if (pr && !persp) page = <p className="muted">Reading the plugins…</p>;
+  else if (persp && pr.sub.type !== 'inner') page = <PerspectivePage key={persp.key} perspective={persp} sub={pr.sub} />;
   else if (route.view !== 'home' && !kind) {
     page = <Empty icon="blocks" title="No such kind">The cluster serves no <span className="mono">{route.resource}</span>
       {route.group && <> in <span className="mono">{route.group}</span></>}.</Empty>;
@@ -199,7 +248,7 @@ function Cluster({ context, info, conn }) {
   return (
     <ClusterCtx.Provider value={value}>
       <div className="app">
-        <Sidebar current={kind} />
+        {persp ? <PerspectiveSidebar perspective={persp} current={kind} /> : <Sidebar current={kind} />}
         <div className="main">
           <TopBar />
           {groups && <Recommend groups={groups} />}
@@ -224,11 +273,21 @@ function TopBar() {
 }
 
 // NsPicker picks the namespace: from the cluster's list, or typed in by a
-// person who may not list namespaces; or all of them.
+// person who may not list namespaces; or all of them. A perspective may
+// name it (Tenant) and offer the namespaces it uses first, the others
+// behind Show all (ADR 0011).
 function NsPicker() {
-  const { ns, setNs, nss } = React.useContext(ClusterCtx);
+  const { ns, setNs, nss, perspective, plugins, kinds } = React.useContext(ClusterCtx);
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
+  const [showAll, setShowAll] = useState(false);
+  const spec = perspective && perspective.namespace;
+  const fromQs = useMemo(() => (spec && spec.from ? spec.from.map((x) => ({ ...x, namespace: 'all' })) : []), [spec]);
+  const served = useMemo(() => declared(plugins, kinds).served, [plugins, kinds]);
+  const res = useQueries(perspective ? perspective.plugin : null, fromQs, served, '');
+  const offered = useMemo(() => (spec && res.every((r) => r.items !== null) ? namespacesOf(spec, res.map((r) => r.items)) : null), [spec, res]);
+  const label = (spec && spec.label) || '';
+  const allLabel = (spec && spec.all) || 'All namespaces';
   const ref = useRef(null);
   useEffect(() => {
     if (!open) return undefined;
@@ -240,23 +299,25 @@ function NsPicker() {
   }, [open]);
   const go = (n) => { setOpen(false); setQ(''); setNs(n); };
   const typed = q.trim();
-  const names = nss.names.filter((n) => n.includes(typed));
+  const pool = offered && !showAll ? [...new Set([...offered, ...(ns && !offered.includes(ns) ? [ns] : [])])].sort() : nss.names;
+  const names = pool.filter((n) => n.includes(typed));
   const valid = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(typed);
   return (
     <div className="switcher" ref={ref}>
-      <button className={'switch' + (open ? ' on' : '')} onClick={() => setOpen(!open)} title="The namespace">
+      <button className={'switch' + (open ? ' on' : '')} onClick={() => setOpen(!open)} title={label ? `${label}: a namespace` : 'The namespace'}>
         <Icon name={ns === ALL ? 'layers' : 'building'} size={15} />
-        <span className="switch-name">{ns === ALL ? 'All namespaces' : ns}</span>
+        {label && <span className="switch-label">{label}</span>}
+        <span className="switch-name">{ns === ALL ? allLabel : ns}</span>
         <Icon name="chevronDown" size={14} />
       </button>
       {open && (
         <div className="switch-menu">
-          <input autoFocus className="switch-filter" placeholder={nss.canList === false ? 'Type a namespace…' : 'Filter namespaces…'}
+          <input autoFocus className="switch-filter" placeholder={nss.canList === false ? 'Type a namespace…' : label ? `Filter ${label.toLowerCase()}s…` : 'Filter namespaces…'}
             value={q} onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && valid) go(names.includes(typed) || nss.canList === false ? typed : names[0] || typed); }} />
           <div className="switch-list">
             <button className={'switch-item' + (ns === ALL ? ' on' : '')} onClick={() => go(ALL)}>
-              <Icon name="layers" size={14} /> All namespaces
+              <Icon name="layers" size={14} /> {allLabel}
             </button>
             {names.map((n) => (
               <button key={n} className={'switch-item' + (n === ns ? ' on' : '')} onClick={() => go(n)}>
@@ -269,6 +330,11 @@ function NsPicker() {
               </button>
             )}
           </div>
+          {offered && nss.canList !== false && (
+            <button className="switch-foot switch-more small" onClick={() => setShowAll((x) => !x)}>
+              {showAll ? <>Only those of {perspective.title}</> : <>Show all namespaces ({nss.names.length})</>}
+            </button>
+          )}
           {nss.canList === false && <div className="switch-foot small muted">Your user may not list namespaces: type the one to open.</div>}
         </div>
       )}

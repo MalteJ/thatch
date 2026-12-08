@@ -302,6 +302,9 @@ export const thatch = {
     else location.assign(devURL({ start: '' }));
   },
 
+  // The dev server's proxy holds the credential: a kubeconfig made here
+  // names the proxy, without a CA (dev only).
+  clusterEndpoint: async () => ({ server: location.origin + '/kube', caData: null, insecure: false }),
   connect: async () => {
     if (params.has('exec')) {
       emit(listeners.exec, { text: 'To sign in, use a web browser to open the page https://microsoft.com/devicelogin and enter the code DEV-1234 to authenticate.' });
