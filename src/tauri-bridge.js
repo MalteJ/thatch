@@ -180,6 +180,20 @@ export const thatch = {
   removePlugin: (id) => invoke('plugins_remove', { id }),
   setPluginEnabled: (id, on) => invoke('plugins_set_enabled', { id, on: !!on }),
 
+  // --- The marketplace (ADR 0010): its index, read by the backend, and
+  // its packages, downloaded and checked against the index's SHA-256
+  // there. ---------------------------------------------------------------
+
+  // marketplaceIndex is { index, fetchedAt, error }: the index the backend
+  // keeps, read anew with { refresh: true } (or when it is a day old).
+  marketplaceIndex: ({ refresh = false } = {}) => invoke('marketplace_index', { refresh: !!refresh }),
+  // marketplaceInspect downloads a version's package, checks it, and reads
+  // its manifest for the permissions dialog, without installing it.
+  marketplaceInspect: (id, version) => invoke('marketplace_inspect', { id, version }),
+  // With { grant: true }, what it declares is granted as it is installed.
+  marketplaceInstall: (id, version, { grant = false } = {}) => invoke('marketplace_install', { id, version, grant: !!grant }),
+  onMarketplace: on('marketplace-changed'),
+
   // --- Updates --------------------------------------------------------------
 
   update: {

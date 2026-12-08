@@ -33,6 +33,12 @@ serde_json = "1"
 tokio = { version = "1.48", features = ["sync", "time", "rt-multi-thread", "macros"] }
 tracing = "0.1"
 url = "2"
+# The marketplace's index and packages (marketplace.rs): rustls with the
+# provider thatch-kube installs (ring), no cookies.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+
+[dev-dependencies]
+tempfile = "3"
 
 # On Linux the plugin frames' scheme is made CORS-enabled in WebKitGTK, so
 # that a sandboxed frame loads its module scripts (plugin_host.rs). The

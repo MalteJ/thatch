@@ -37,6 +37,9 @@
     "allow-plugins-inspect-file",
     "allow-plugins-grant",
     "allow-plugin-kube-request",
-    "allow-plugin-kube-stream"
+    "allow-plugin-kube-stream",
+    "allow-marketplace-index",
+    "allow-marketplace-inspect",
+    "allow-marketplace-install"
   ]
 }

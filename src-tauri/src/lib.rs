@@ -8,6 +8,7 @@
 
 mod bindings;
 mod commands;
+mod marketplace;
 mod plugin_host;
 mod state;
 mod updater;
@@ -61,6 +62,9 @@ pub fn run() {
             plugin_host::plugins_grant,
             plugin_host::plugin_kube_request,
             plugin_host::plugin_kube_stream,
+            marketplace::marketplace_index,
+            marketplace::marketplace_inspect,
+            marketplace::marketplace_install,
         ]))
         .setup(|app| {
             let handle = app.handle().clone();
@@ -73,9 +77,14 @@ pub fn run() {
                 _ => None,
             };
             let st = app.state::<AppState>();
-            st.init(data_dir, app.config().identifier.clone(), app.package_info().version.to_string());
+            let version = app.package_info().version.to_string();
+            // The marketplace's index and packages, and the updates it
+            // brings (marketplace.rs).
+            app.manage(marketplace::Market::new(data_dir.join("marketplace"), &version));
+            st.init(data_dir, app.config().identifier.clone(), version);
             st.set_theme(theme);
             windows::show_start(&handle)?;
+            marketplace::start(&handle);
             // The kubeconfigs are read in the background; the start window
             // asks for them and waits. Each change goes to every window.
             tauri::async_runtime::spawn(async move {
