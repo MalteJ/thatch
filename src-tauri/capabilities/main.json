@@ -22,6 +22,7 @@
     "allow-contexts-set-prefs",
     "allow-contexts-open",
     "allow-cluster-connect",
+    "allow-cluster-endpoint",
     "allow-kube-request",
     "allow-kube-stream",
     "allow-kube-cancel",

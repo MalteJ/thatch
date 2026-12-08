@@ -140,6 +140,7 @@ function.
 | `marketplaceInstall(id, version, { grant? })` | `invoke('marketplace_install', { id, version, grant })` | the plugins. Installs that version's package, checked against the index's SHA-256 again; with `grant: true`, what it declares is granted. Only in `main` |
 | `setTheme(theme)` | `invoke('window_set_theme', { theme })` | `undefined`: `'light'`, `'dark'`, or `null` to follow the system. The window's native title bar and frame match the theme the window applies. The backend keeps the theme, and makes every new window with it, so that its title bar matches from the first paint |
 | `connect()` | `invoke('cluster_connect')` | see below |
+| `clusterEndpoint()` | `invoke('cluster_endpoint')` | `{ server, caData, insecure }` of the window's context's cluster: its server, its certificate authority as base64 PEM (from `certificate-authority-data`, or the file `certificate-authority` names) or `null`, and whether TLS is not verified. Nothing of the user: a flow's kubeconfig for a service account (ADR 0011) is made of it and a token from a TokenRequest |
 | `onExecOutput(cb)` | `invoke('exec_output_listen', { onEvent: channel })` once per window, with a `Channel`: an event emitted to one window also reaches listeners in others | `cb({ text })` for each line an exec plugin writes to stderr while it runs for this window |
 | `update.state()` | `invoke('update_state')` | `UpdateState` |
 | `update.onState(cb)` | event `update-changed` | `cb(UpdateState)` |

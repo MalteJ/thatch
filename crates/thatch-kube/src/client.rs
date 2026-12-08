@@ -56,6 +56,35 @@ pub struct UserInfo {
     pub groups: Vec<String>,
 }
 
+/// Endpoint is where a context's cluster is and how it is verified: its
+/// server, its certificate authority (base64 PEM) and whether TLS is
+/// verified at all. It holds nothing of the user: no token, no client
+/// certificate or key, no exec configuration (ADR 0002: the window holds
+/// no credential; the CA is public). A flow's kubeconfig for a service
+/// account is made of it (ADR 0011).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Endpoint {
+    pub server: String,
+    pub ca_data: Option<String>,
+    pub insecure: bool,
+}
+
+/// endpoint_of is a cluster entry's endpoint: its certificate-authority-
+/// data, or the file certificate-authority, read with `read` and encoded.
+pub fn endpoint_of(cluster: &kube::config::Cluster, read: impl Fn(&str) -> std::io::Result<Vec<u8>>) -> Result<Endpoint> {
+    let server = cluster.server.clone().unwrap_or_default();
+    let ca_data = if let Some(d) = cluster.certificate_authority_data.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+        Some(d.to_string())
+    } else if let Some(f) = cluster.certificate_authority.as_deref().filter(|f| !f.is_empty()) {
+        let bytes = read(f).map_err(|e| Error::config(format!("cannot read the certificate authority {f}: {e}")))?;
+        Some(B64.encode(bytes))
+    } else {
+        None
+    };
+    Ok(Endpoint { server, ca_data, insecure: cluster.insecure_skip_tls_verify == Some(true) })
+}
+
 impl ConnectResult {
     fn failed(e: Error) -> Self {
         ConnectResult::Failed { ok: false, error: e.message, kind: e.kind }
@@ -107,6 +136,14 @@ impl ContextClient {
 
     pub fn server(&self) -> String {
         self.ctx.cluster.as_ref().and_then(|c| c.server.clone()).unwrap_or_default()
+    }
+
+    /// endpoint is the context's cluster's endpoint (endpoint_of).
+    pub async fn endpoint(&self) -> Result<Endpoint> {
+        let cluster = self.cluster()?.clone();
+        tokio::task::spawn_blocking(move || endpoint_of(&cluster, |f| std::fs::read(f)))
+            .await
+            .map_err(|e| Error::config(e.to_string()))?
     }
 
     fn cluster(&self) -> Result<&kube::config::Cluster> {
@@ -400,6 +437,27 @@ mod tests {
     use super::*;
     use crate::env::Os;
     use crate::kubeconfig::{Location, Runner, merge, parse, resolve_paths};
+
+    #[test]
+    fn an_endpoint_has_the_server_and_ca_and_nothing_of_the_user() {
+        let cluster = |ca_data: Option<&str>, ca_file: Option<&str>, insecure: Option<bool>| kube::config::Cluster {
+            server: Some("https://api.example:6443".into()),
+            certificate_authority_data: ca_data.map(str::to_string),
+            certificate_authority: ca_file.map(str::to_string),
+            insecure_skip_tls_verify: insecure,
+            ..Default::default()
+        };
+        let none = |_: &str| -> std::io::Result<Vec<u8>> { Err(std::io::Error::other("no file")) };
+        let e = endpoint_of(&cluster(Some(" Q0E= "), Some("/x"), None), none).unwrap();
+        assert_eq!(e, Endpoint { server: "https://api.example:6443".into(), ca_data: Some("Q0E=".into()), insecure: false });
+        let e = endpoint_of(&cluster(None, Some("/ca.pem"), None), |f| Ok(format!("pem of {f}").into_bytes())).unwrap();
+        assert_eq!(e.ca_data.as_deref(), Some(B64.encode("pem of /ca.pem").as_str()));
+        let e = endpoint_of(&cluster(None, None, Some(true)), none).unwrap();
+        assert_eq!((e.ca_data, e.insecure), (None, true));
+        assert!(endpoint_of(&cluster(Some(""), Some("/missing"), None), none).unwrap_err().message.contains("/missing"));
+        let json = serde_json::to_value(endpoint_of(&cluster(None, None, None), none).unwrap()).unwrap();
+        assert_eq!(json, serde_json::json!({ "server": "https://api.example:6443", "caData": null, "insecure": false }));
+    }
 
     fn ctx(yaml: &str) -> ResolvedContext {
         let mut kc = parse(yaml).unwrap();

@@ -499,6 +499,11 @@ impl Kube {
     }
 
     /// connect checks a context (docs/bridge.md, `connect()`).
+    /// endpoint is a context's cluster's server and CA, nothing of its user.
+    pub async fn endpoint(&self, context: &str) -> Result<crate::client::Endpoint, Error> {
+        self.client(context)?.endpoint().await
+    }
+
     pub async fn connect(&self, context: &str, sink: &ExecSink) -> ConnectResult {
         match self.client(context) {
             Ok(c) => c.connect(sink).await,

@@ -125,6 +125,16 @@ pub async fn cluster_connect<R: Runtime>(webview: Webview<R>, state: State<'_, A
     Ok(state.kube().await.connect(&context, &sink).await)
 }
 
+/// cluster_endpoint is the window's cluster's server and certificate
+/// authority, for a kubeconfig made for a service account (ADR 0011);
+/// nothing of the person's credential.
+#[tauri::command]
+pub async fn cluster_endpoint<R: Runtime>(webview: Webview<R>, state: State<'_, AppState>) -> Res<thatch_kube::Endpoint> {
+    let label = webview.label().to_string();
+    let (context, _) = state.current(&label)?;
+    state.kube().await.endpoint(&context).await.map_err(|e| e.message)
+}
+
 #[tauri::command]
 pub async fn kube_request<R: Runtime>(webview: Webview<R>, state: State<'_, AppState>, req: KubeRequest) -> Res<KubeResponse> {
     let label = webview.label().to_string();
