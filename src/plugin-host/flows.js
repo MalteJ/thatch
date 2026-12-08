@@ -60,6 +60,13 @@ export function skips(step, ctx) {
 
 // advance moves a run past the step it is on, with what that step gave,
 // and past the steps whose if is false after it; at the end it is ended.
+// applied notes in a run that its step's action made its change (the
+// object, slimmed, and the action's answers), before the step is done: a
+// reload then goes on from there, and does not make it again.
+export function applied(run, stepId, object, answers = {}) {
+  return { ...run, steps: { ...run.steps, [stepId]: { applied: slim(object), answers } }, updated: new Date().toISOString() };
+}
+
 export function advance(flow, run, got = {}, ns = '') {
   const step = flow.steps[run.at];
   const r = { ...run, steps: { ...run.steps }, answers: { ...run.answers }, updated: new Date().toISOString() };

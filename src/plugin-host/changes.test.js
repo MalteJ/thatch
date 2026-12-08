@@ -144,6 +144,22 @@ describe('a change', () => {
     expect(r.finalizers).toEqual(['x.io/f']);
   });
 
+  it('leaves an object to make that is there already as it is, and says so', async () => {
+    const sa = { apiVersion: 'v1', kind: 'ServiceAccount', metadata: { name: 'agent', namespace: 'e2e6', resourceVersion: '3' } };
+    answer = (path, o) => {
+      if (o.method === 'POST') { const e = new Error('serviceaccounts "agent" already exists'); e.status = 409; e.reason = 'AlreadyExists'; throw e; }
+      return sa;
+    };
+    const p = plan({ objects: [{ op: 'create', object: { apiVersion: 'v1', kind: 'ServiceAccount', metadata: { name: 'agent', namespace: 'e2e6' } } }] }, ctx, KINDS);
+    const [r] = await dryRun(plugin, p);
+    expect(r).toMatchObject({ exists: true, error: null, note: 'it is there already: left as it is', title: 'ServiceAccount e2e6/agent' });
+    expect(r.diff.added + r.diff.removed).toBe(0);
+    calls.length = 0;
+    const done = await apply(plugin, [r]);
+    expect(calls).toHaveLength(0);
+    expect(done[0]).toMatchObject({ result: sa, error: null });
+  });
+
   it('dry runs no object in a namespace the same change makes', async () => {
     const p = plan({ objects: [
       { op: 'create', object: { apiVersion: 'v1', kind: 'Namespace', metadata: { name: 'team-a' } } },

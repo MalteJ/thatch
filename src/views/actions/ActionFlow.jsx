@@ -43,7 +43,8 @@ function goDuration(s) {
 // ActionFlow runs an action on an object (or on none, for one that makes
 // objects), in namespace ns. In a dialog; or, with embed ({ answers,
 // onDone, onCancel }), as a step of a flow's page (ADR 0011): its answers
-// filled from the flow, and onDone({ answers, result }) once it is done.
+// filled from the flow, onApplied(result, answers) once its change is
+// made, and onDone({ answers, result }) once it is done.
 export function ActionFlow({ action, kind, obj, ns, onClose, embed = null }) {
   const { kinds, navigate } = useCluster();
   const steps = action.steps;
@@ -105,7 +106,7 @@ export function ActionFlow({ action, kind, obj, ns, onClose, embed = null }) {
   else if (step.type === 'explain') body = <Explain step={step} ctx={ctx} next={next} />;
   else if (step.type === 'ask') body = <Ask key={idx} step={step} ctx={ctx} plugin={plugin} kinds={kinds} answers={answers} ns={where} next={(a) => { setAnswers(a); next(); }} back={idx > 0 ? () => setIdx(idx - 1) : null} />;
   else if (step.type === 'check') body = <Check key={idx} step={step} ctx={ctx} kinds={kinds} plugin={plugin} changeSteps={changeSteps} next={next} stop={setStopped} />;
-  else if (step.type === 'change') body = <Change key={idx} step={step} ctx={ctx} kinds={kinds} plugin={plugin} danger={action.danger} onResult={setResult} onChanged={() => { changed.current = true; }} next={next} stop={setStopped} />;
+  else if (step.type === 'change') body = <Change key={idx} step={step} ctx={ctx} kinds={kinds} plugin={plugin} danger={action.danger} onResult={(x) => { setResult(x); if (embed && embed.onApplied) embed.onApplied(x, answers); }} onChanged={() => { changed.current = true; }} next={next} stop={setStopped} />;
   else if (step.type === 'follow') body = <Follow key={idx} step={step} ctx={ctx} kinds={kinds} kind={kind} close={close} navigate={navigate} undoes={undoes && changed.current} next={embed || idx + 1 < steps.length || (undoes && changed.current) ? (s) => { reached.current = s !== 'timeout'; next(); } : null} />;
 
   const flow = (

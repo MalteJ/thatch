@@ -7,7 +7,7 @@
 // window does not lose it; a step that was running starts again, with its
 // checks. Every change is an action's: a dry run, the diff, Apply.
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { thatch } from '../../bridge.js';
 import { kube, pathOf } from '../../kube.js';
 import { objectPath } from '../../routes.js';
@@ -16,7 +16,7 @@ import { Ago, CopyBtn, Empty, ErrBox, Link, useNow } from '../../components.jsx'
 import { useCluster } from '../../views/cluster.jsx';
 import { ActionFlow } from '../../views/actions/ActionFlow.jsx';
 import { initial, SchemaForm, validate } from '../../views/actions/SchemaForm.jsx';
-import { advance, back, ctxOf, kubeconfig, newRun, renderAnswers, runStore, skipFrom } from '../flows.js';
+import { advance, applied, back, ctxOf, kubeconfig, newRun, renderAnswers, runStore, skipFrom } from '../flows.js';
 import { perspectivePath } from '../perspectives.js';
 import { renderText } from '../template.js';
 import { call } from '../relay.js';
@@ -108,7 +108,7 @@ function FlowRunner({ perspective, flow, run, setRun, onEnd = null }) {
             </li>
           );
         })}
-        {!onEnd && <li className={run.ended ? 'on' : ''}><span className="flow-mark"><Icon name="flag" size={12} /></span><span>Result</span></li>}
+        {!onEnd && <li className={run.ended ? 'on' : ''}><span className="flow-mark"><Icon name="check" size={12} /></span><span>Result</span></li>}
       </ol>
       <div className="flow-body">
         {run.ended
@@ -138,7 +138,7 @@ function StepBody({ perspective, flow, step, run, setRun, ctx, go, back: goBack 
     );
   } else if (t === 'ask') body = <AskStep step={step} run={run} ctx={ctx} go={go} back={goBack} />;
   else if (t === 'choose') body = <ChooseStep perspective={perspective} step={step} ctx={ctx} go={go} back={goBack} />;
-  else if (t === 'action') body = <ActionStep perspective={perspective} step={step} ctx={ctx} go={go} />;
+  else if (t === 'action') body = <ActionStep perspective={perspective} step={step} run={run} setRun={setRun} ctx={ctx} go={go} />;
   else if (t === 'flow') body = <SubFlow perspective={perspective} step={step} run={run} setRun={setRun} ctx={ctx} go={go} />;
   return <>{head}{body}</>;
 }
@@ -224,10 +224,15 @@ function ChooseStep({ perspective, step, ctx, go, back: goBack }) {
 }
 
 // ActionStep runs one of the plugin's actions, embedded: its target read
-// first, its form filled from the flow.
-function ActionStep({ perspective, step, ctx, go }) {
+// first, its form filled from the flow. Once its change is made, the run
+// notes it: after a reload the step offers to go on with what was made,
+// instead of making it again.
+function ActionStep({ perspective, step, run, setRun, ctx, go }) {
   const { d } = usePluginHost();
-  const { ns } = useCluster();
+  const { ns, navigate } = useCluster();
+  const runRef = useRef(run);
+  runRef.current = run;
+  const [kept] = useState(() => (run.steps[step.id] && run.steps[step.id].applied) || null);
   const action = d.action(perspective.plugin.id, step.action);
   const [target, setTarget] = useState(step.target ? undefined : null);
   const [err, setErr] = useState('');
@@ -246,8 +251,23 @@ function ActionStep({ perspective, step, ctx, go }) {
     return () => { alive = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const answers = useMemo(() => renderAnswers(step.answers, ctx), []); // eslint-disable-line react-hooks/exhaustive-deps
-  const embed = useMemo(() => ({ answers, onDone: (r) => go({ answers: r.answers, object: r.result || target || null }) }), [answers, target]); // eslint-disable-line react-hooks/exhaustive-deps
+  const embed = useMemo(() => ({
+    answers,
+    onApplied: (o, a) => { if (o) setRun(applied(runRef.current, step.id, o, a)); },
+    onDone: (r) => go({ answers: r.answers, object: r.result || target || null }),
+  }), [answers, target]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!action) return <ErrBox err={`The plugin has no action ${step.action}.`} />;
+  if (kept) {
+    const k = kept.kind ? d.served({ group: String(kept.apiVersion || '').includes('/') ? kept.apiVersion.split('/')[0] : '', kind: kept.kind }) : null;
+    return (
+      <div className="flow-applied">
+        <p className="ok-text"><Icon name="check" size={14} /> {action.title}: made before this page was left.</p>
+        <p className="small">{kept.kind} {k ? <Link to={objectPath(k, kept.metadata.namespace || '', kept.metadata.name)} navigate={navigate} className="mono">{kept.metadata.name}</Link> : <span className="mono">{kept.metadata.name}</span>}
+          {kept.metadata.namespace && <span className="muted"> in {kept.metadata.namespace}</span>}</p>
+        <Foot><button className="primary" autoFocus onClick={() => go({ answers: run.steps[step.id].answers || {}, object: kept })}>Go on <Icon name="arrowRight" size={13} /></button></Foot>
+      </div>
+    );
+  }
   if (err) return <ErrBox err={err} />;
   if (target === undefined) return <p className="muted small"><span className="spinner small" /> Reading what it acts on…</p>;
   const where = (target && target.metadata.namespace) || answers.namespace || ns;

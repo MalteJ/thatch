@@ -115,10 +115,22 @@ export async function dryRun(plugin, planned) {
       r.after = c.op === 'delete' ? (ans && ans.metadata && ans.metadata.finalizers && ans.metadata.finalizers.length ? ans : null) : ans;
       r.finalizers = (r.before && r.before.metadata.finalizers) || [];
     } catch (e) {
-      r.error = e;
+      // An object to make that is there already is left as it is, so
+      // that a flow can be gone through again (ADR 0011); it is said.
+      let there = null;
+      if (c.op === 'create' && c.name && e.status === 409 && (!e.reason || e.reason === 'AlreadyExists')) {
+        there = await relay.call(plugin, pathOf(c.kind, c.ns, c.name)).catch(() => null);
+      }
+      if (there) {
+        r.exists = true;
+        r.before = there;
+        r.after = there;
+        r.finalizers = [];
+        r.note = 'it is there already: left as it is';
+      } else r.error = e;
     }
     r.diff = diff(r.before, r.after);
-    r.title = `${c.op === 'create' ? 'Create' : c.op === 'patch' ? 'Change' : 'Delete'} ${c.kind.kind} ${c.ns ? c.ns + '/' : ''}${c.name || (c.body && c.body.metadata && c.body.metadata.generateName) || ''}`;
+    r.title = r.exists ? `${c.kind.kind} ${c.ns ? c.ns + '/' : ''}${c.name}` : `${c.op === 'create' ? 'Create' : c.op === 'patch' ? 'Change' : 'Delete'} ${c.kind.kind} ${c.ns ? c.ns + '/' : ''}${c.name || (c.body && c.body.metadata && c.body.metadata.generateName) || ''}`;
     r.apiVersion = apiVersionOf(c.kind);
     out.push(r);
   }
@@ -131,6 +143,7 @@ export async function dryRun(plugin, planned) {
 export async function apply(plugin, prepared) {
   const done = [];
   for (const r of prepared) {
+    if (r.exists) { done.push({ ...r, result: r.before, error: null }); continue; }
     try {
       const ans = await send(plugin, r, { dryRun: false, before: r.before });
       done.push({ ...r, result: ans, error: null });
