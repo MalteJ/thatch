@@ -7,8 +7,8 @@
 
 [workspace]
 resolver = "3"
-members = ["crates/thatch-kube", "crates/thatch-plugins", "src-tauri"]
-default-members = ["crates/thatch-kube", "crates/thatch-plugins"]
+members = ["crates/thatch-kube", "crates/thatch-plugins", "crates/thatch-agent", "src-tauri"]
+default-members = ["crates/thatch-kube", "crates/thatch-plugins", "crates/thatch-agent"]
 
 [workspace.package]
 version = "0.1.0"
