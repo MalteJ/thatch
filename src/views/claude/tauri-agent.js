@@ -6,7 +6,6 @@
 // imports @tauri-apps/api itself.
 
 import { invoke, Channel } from '@tauri-apps/api/core';
-import { open } from '@tauri-apps/plugin-dialog';
 
 export const tauriAgent = {
   status: () => invoke('agent_status'),
@@ -27,11 +26,8 @@ export const tauriAgent = {
   terminal: () => invoke('agent_terminal'),
   terminalRevoke: () => invoke('agent_terminal_revoke'),
   skills: () => invoke('agent_skills'),
-  // exportSkills asks for a folder, then writes the skills into it.
-  exportSkills: async () => {
-    const dir = await open({ directory: true, multiple: false, title: 'Export the skills to a folder' });
-    if (!dir) return null;
-    return invoke('agent_skills_write', { dir: String(dir), install: false, confirmed: true });
-  },
-  installSkills: ({ confirmed }) => invoke('agent_skills_write', { dir: null, install: true, confirmed: !!confirmed }),
+  // exportSkills: the backend asks for a folder, then writes the skills
+  // into it; null when the dialog was cancelled.
+  exportSkills: () => invoke('agent_skills_write', { install: false, confirmed: true }).then((w) => (w.length ? w : null)),
+  installSkills: ({ confirmed }) => invoke('agent_skills_write', { install: true, confirmed: !!confirmed }),
 };
