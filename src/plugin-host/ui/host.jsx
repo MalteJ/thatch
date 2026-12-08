@@ -194,11 +194,13 @@ export function Gloss({ text, glossary }) {
 }
 
 // Markdownish shows a plugin's explaining text: paragraphs, - lists,
-// **bold**, `code` and the glossary's terms; nothing of it is HTML.
+// **bold**, *emphasis*, `code` and the glossary's terms; nothing of it is
+// HTML.
 export function Markdownish({ text }) {
   const blocks = String(text || '').split(/\n\s*\n/);
-  const inline = (s, k) => s.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((p, i) => {
+  const inline = (s, k) => s.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*)/g).map((p, i) => {
     if (/^\*\*[^*]+\*\*$/.test(p)) return <b key={`${k}-${i}`}><Gloss text={p.slice(2, -2)} /></b>;
+    if (/^\*[^*\s][^*]*\*$/.test(p)) return <em key={`${k}-${i}`}><Gloss text={p.slice(1, -1)} /></em>;
     if (/^`[^`]+`$/.test(p)) return <code key={`${k}-${i}`} className="mono">{p.slice(1, -1)}</code>;
     return <Gloss key={`${k}-${i}`} text={p} />;
   });
