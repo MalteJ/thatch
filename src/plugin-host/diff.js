@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The diff of a change (ADR 0007): an object before and after, as YAML,
-// without managedFields, line by line.
+// line by line, without what the server sets itself (shown). Every diff
+// goes through diff(): actions, flows and Claude's proposals.
 
 import { toYAML } from '../format.js';
 
@@ -69,25 +70,37 @@ export function hunks(lines, context = 3) {
   return out;
 }
 
-// SERVER_SET are the fields the server gives a new object itself.
-const SERVER_SET = ['uid', 'creationTimestamp', 'generation', 'resourceVersion', 'managedFields'];
+// SERVER_SET are the fields of metadata the server sets itself. A diff
+// never shows them: a patch's generation 7 → 8 is not the person's change.
+export const SERVER_SET = ['uid', 'creationTimestamp', 'generation', 'resourceVersion', 'managedFields', 'selfLink'];
 
-// created is a new object as a create's diff shows it: what the person
-// asked for, without what the server set itself (its uid, its
-// resourceVersion, an empty status). Only the diff leaves them out; what
-// is sent is as it was.
-export function created(obj) {
+const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
+
+// concernsStatus says whether a change's request sets status: its body
+// (a created object, or a merge patch) has a status.
+export const concernsStatus = (body) => isObj(body) && body.status !== undefined;
+
+// shown is an object as every diff shows it (actions, flows, Claude's
+// proposals): without what the server sets itself (SERVER_SET), and
+// without status unless the change concerns it. Only the display: what is
+// sent is as it was.
+export function shown(obj, { status = false } = {}) {
   if (obj == null) return null;
   const c = clean(obj);
-  if (c.metadata) for (const k of SERVER_SET) delete c.metadata[k];
-  if (c.status && typeof c.status === 'object' && !Object.keys(c.status).length) delete c.status;
+  if (isObj(c.metadata)) for (const k of SERVER_SET) delete c.metadata[k];
+  if (!status || (isObj(c.status) && !Object.keys(c.status).length)) delete c.status;
   return c;
 }
 
+// created is a new object as a create's diff shows it (shown).
+export const created = (obj) => shown(obj);
+
 // diff is the diff of two objects (either may be null: a create, a
-// delete): { lines, added, removed }.
-export function diff(before, after) {
-  const lines = lineDiff(linesOf(before), linesOf(before == null ? created(after) : after));
+// delete), as shown: { lines, added, removed }. body is the change's
+// request body, which says whether status is the change's.
+export function diff(before, after, { body } = {}) {
+  const status = concernsStatus(body);
+  const lines = lineDiff(linesOf(shown(before, { status })), linesOf(shown(after, { status })));
   return {
     lines,
     added: lines.filter((l) => l.op === '+').length,
