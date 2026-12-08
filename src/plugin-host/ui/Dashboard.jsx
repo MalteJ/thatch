@@ -203,9 +203,14 @@ function WidgetBody({ w, res, perspective, ns, cluster, d }) {
       );
     }
     case 'attention': {
+      // as queriesOf: the widget's query, then each rule's query and lookups
       let k = 1;
-      const idx = (w.rules || []).map((r) => (r.query ? k++ : 0));
-      const list = attention(w, (r, i) => (r.query ? res[idx[i]].items : main.items) || []);
+      const idx = (w.rules || []).map((r) => {
+        const q = r.query ? k++ : 0;
+        const ls = (r.lookup ? [].concat(r.lookup) : []).map(() => k++);
+        return { q, ls };
+      });
+      const list = attention(w, (r, i) => (r.query ? res[idx[i].q].items : main.items) || [], (r, i, j) => (res[idx[i].ls[j]] && res[idx[i].ls[j]].items) || []);
       if (!list.length) return <p className="ok-text small"><Icon name="check" size={13} /> {w.empty || 'Nothing needs attention.'}</p>;
       return (
         <ul className="attention">

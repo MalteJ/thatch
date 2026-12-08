@@ -146,6 +146,22 @@ function schemaFromProblems(v, at, hasMain, stepAt) {
   return p;
 }
 
+// lookupProblems: an attention rule's lookup (Thatch 0.4; dashboard.js),
+// as the backend's lookup_problems.
+function lookupProblems(v, at) {
+  const list = Array.isArray(v) ? v : [v];
+  const p = [];
+  if (!list.length) p.push(`${at} is not a lookup`);
+  list.forEach((l, i) => {
+    const la = Array.isArray(v) ? `${at}[${i}]` : at;
+    if (!isObj(l) || !isStr(l.kind) || !l.kind || (l.group !== undefined && !isStr(l.group))) { p.push(`${la} is not { group, kind, name, path, as }`); return; }
+    for (const f of ['name', 'namespace']) if ((f === 'name' || l[f] !== undefined) && !shape(l[f])) p.push(`${la}.${f} is not a JSONPath`);
+    if (!(isStr(l.path) && (l.path.includes('{{') || shape(l.path)))) p.push(`${la}.path is not a JSONPath`);
+    if (!(isStr(l.as) && /^[A-Za-z_][A-Za-z0-9_]*$/.test(l.as))) p.push(`${la}.as is not a name`);
+  });
+  return p;
+}
+
 function stepProblems(s, at, hasMain) {
   if (!isObj(s) || !STEPS.includes(s.type)) return [`${at}.type is not one of ${STEPS.join(', ')}`];
   const p = [];
@@ -260,6 +276,7 @@ function widgetProblems(w, at, hasMain) {
       p.push(...predicateProblems(r.when, `${ra}.when`));
       if (r.tone !== undefined && !TONES.includes(r.tone)) p.push(`${ra}.tone is not one of ${TONES.join(', ')}`);
       if (r.query !== undefined) p.push(...queryProblems(r.query, `${ra}.query`));
+      if (r.lookup !== undefined) p.push(...lookupProblems(r.lookup, `${ra}.lookup`));
     });
   }
   if (w.text !== undefined && !isStr(w.text)) p.push(`${at}.text is not a string`);
@@ -289,7 +306,10 @@ function perspectiveProblems(s, at, hasMain, actionIds, flowIds) {
     if (!isObj(n)) p.push(`${at}.namespace is not an object`);
     else {
       for (const f of ['label', 'all']) if (n[f] !== undefined && !isStr(n[f])) p.push(`${at}.namespace.${f} is not a string`);
-      listOf(n.from, `${at}.namespace.from`, p).forEach((q, j) => p.push(...queryProblems(q, `${at}.namespace.from[${j}]`)));
+      listOf(isObj(n.from) ? [n.from] : n.from, `${at}.namespace.from`, p).forEach((q, j) => {
+        p.push(...queryProblems(q, `${at}.namespace.from[${j}]`));
+        if (isObj(q) && q.path !== undefined && !shape(q.path)) p.push(`${at}.namespace.from[${j}].path is not a JSONPath`);
+      });
     }
   }
   const pages = new Set();

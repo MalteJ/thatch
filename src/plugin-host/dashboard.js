@@ -6,7 +6,7 @@
 // meters, what needs attention, recent activity. Data in, data out; the
 // widgets (ui/Dashboard.jsx) draw it.
 
-import { get } from './jsonpath.js';
+import { get, shape } from './jsonpath.js';
 import { holds } from './predicate.js';
 import { renderText } from './template.js';
 
@@ -102,18 +102,50 @@ export function meters(items, w, countItems) {
 
 const SEVERITY = { bad: 0, warn: 1, wait: 2, sleep: 3, off: 4, good: 5 };
 
+const lookupsOf = (r) => (!r.lookup ? [] : Array.isArray(r.lookup) ? r.lookup : [r.lookup]);
+
+// lookedUp is what a rule's lookups (Thatch 0.4) find for an object: by
+// each one's as, the value at its path (a template over object) in the
+// object of its kind whose name is at its name path in this one (and, for
+// one in a namespace, whose namespace is at its namespace path, the
+// object's own by default). objectsOf(j) are the j-th lookup's objects.
+//
+//   "lookup": { "group": "core.gardener.cloud", "kind": "CloudProfile",
+//     "name": ".spec.cloudProfileName", "as": "expires",
+//     "path": ".spec.kubernetes.versions[?(@.version=='{{ object.spec.kubernetes.version }}')].expirationDate" }
+//   "when": { "path": ".lookup.expires", "within": "720h" }
+export function lookedUp(r, o, objectsOf) {
+  const out = {};
+  lookupsOf(r).forEach((l, j) => {
+    const name = get(o, l.name);
+    if (name == null || name === '') return;
+    const ns = l.namespace ? get(o, l.namespace) : o.metadata.namespace;
+    const hit = (objectsOf(j) || []).find((x) => x.metadata.name === name && (!x.metadata.namespace || x.metadata.namespace === ns));
+    if (!hit) return;
+    const path = l.path.includes('{{') ? renderText(l.path, { object: o }) : l.path;
+    if (!shape(path)) return;
+    try { out[l.as] = get(hit, path); } catch { /* a path that cannot be read finds nothing */ }
+  });
+  return out;
+}
+
 // attention are the objects that need attention: of each object, the
 // first rule that holds (rule.query's objects, or the widget's), with its
-// title and tone; the most severe first, then the newest.
-export function attention(w, itemsOf) {
+// title and tone; the most severe first, then the newest. A rule's when
+// and title read what its lookups found as .lookup (and lookup).
+// lookupItems(r, i, j) are the objects of rule i's j-th lookup.
+export function attention(w, itemsOf, lookupItems = () => [], now = new Date().toISOString()) {
   const out = [];
   const seen = new Set();
   w.rules.forEach((r, i) => {
     for (const o of itemsOf(r, i) || []) {
       const id = o.metadata.uid || `${o.kind}/${o.metadata.namespace}/${o.metadata.name}`;
-      if (seen.has(id) || !holds(r.when, o)) continue;
+      if (seen.has(id)) continue;
+      const lookup = r.lookup ? lookedUp(r, o, (j) => lookupItems(r, i, j)) : null;
+      const env = { object: o, lookup, now };
+      if (!holds(r.when, lookup ? { ...o, lookup } : o, env)) continue;
       seen.add(id);
-      out.push({ object: o, title: renderText(r.title, { object: o }), tone: r.tone || 'warn' });
+      out.push({ object: o, title: renderText(r.title, env), tone: r.tone || 'warn' });
     }
   });
   const t = (o) => String(o.metadata.creationTimestamp || '');
@@ -146,6 +178,9 @@ export function queriesOf(w) {
   if (w.of) qs.push(w.of);
   if (w.keys) qs.push(w.keys.query);
   if (w.count) qs.push(w.count.query);
-  for (const r of w.rules || []) if (r.query) qs.push(r.query);
+  for (const r of w.rules || []) {
+    if (r.query) qs.push(r.query);
+    for (const l of lookupsOf(r)) qs.push({ group: l.group || '', kind: l.kind, namespace: 'all' });
+  }
   return qs;
 }

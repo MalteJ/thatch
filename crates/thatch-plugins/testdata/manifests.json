@@ -2448,6 +2448,818 @@
    "problems": []
   },
   {
+   "why": "a perspective whose picker reads Projects and an attention rule that looks up a CloudProfile",
+   "manifest": {
+    "id": "example.shop",
+    "name": "Shop",
+    "version": "0.3.0",
+    "publisher": "example",
+    "description": "A minimal plugin with a perspective of its own (ADR 0011): a sidebar, a home, a page and a flow.",
+    "engines": {
+     "thatch": ">=0.3.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "shop.example.io"
+     ]
+    },
+    "permissions": {
+     "kube": [
+      {
+       "group": "shop.example.io",
+       "resources": [
+        "stores",
+        "orders"
+       ],
+       "verbs": [
+        "get",
+        "list",
+        "watch",
+        "create",
+        "patch"
+       ]
+      },
+      {
+       "group": "",
+       "resources": [
+        "namespaces",
+        "serviceaccounts"
+       ],
+       "verbs": [
+        "get",
+        "list",
+        "watch",
+        "create"
+       ]
+      },
+      {
+       "group": "",
+       "resources": [
+        "events"
+       ],
+       "verbs": [
+        "list",
+        "watch"
+       ]
+      }
+     ],
+     "serviceAccountTokens": [
+      {
+       "audiences": [],
+       "maxSeconds": 86400,
+       "why": "a kubeconfig for the store's robot"
+      }
+     ]
+    },
+    "contributions": {
+     "perspectives": [
+      {
+       "id": "shop",
+       "title": "Shop",
+       "description": "Stores and their orders",
+       "icon": "box",
+       "namespace": {
+        "label": "Project",
+        "from": {
+         "group": "core.gardener.cloud",
+         "kind": "Project",
+         "path": ".spec.namespace"
+        }
+       },
+       "sidebar": [
+        {
+         "items": [
+          {
+           "id": "overview",
+           "label": "Overview",
+           "icon": "home",
+           "home": true
+          },
+          {
+           "id": "orders",
+           "label": "Orders",
+           "icon": "list",
+           "kind": {
+            "group": "shop.example.io",
+            "kind": "Order"
+           }
+          },
+          {
+           "id": "open",
+           "label": "Open orders",
+           "list": {
+            "group": "shop.example.io",
+            "kind": "Order",
+            "where": {
+             "path": ".status.phase",
+             "equals": "Open"
+            }
+           }
+          },
+          {
+           "id": "report",
+           "label": "Report",
+           "page": "report"
+          }
+         ]
+        },
+        {
+         "title": "Do",
+         "items": [
+          {
+           "id": "new-store",
+           "label": "Open a store",
+           "icon": "plus",
+           "flow": "open-store"
+          }
+         ]
+        }
+       ],
+       "home": {
+        "widgets": [
+         {
+          "widget": "stat",
+          "title": "Orders",
+          "query": {
+           "group": "shop.example.io",
+           "kind": "Order"
+          },
+          "link": "orders"
+         },
+         {
+          "widget": "distribution",
+          "title": "Orders by phase",
+          "span": 3,
+          "query": {
+           "group": "shop.example.io",
+           "kind": "Order"
+          },
+          "by": ".status.phase",
+          "order": [
+           "Open",
+           "Shipped",
+           "Failed"
+          ],
+          "tones": {
+           "Open": "wait",
+           "Shipped": "good",
+           "Failed": "bad"
+          }
+         },
+         {
+          "widget": "attention",
+          "title": "Needs attention",
+          "query": {
+           "group": "shop.example.io",
+           "kind": "Order"
+          },
+          "rules": [
+           {
+            "when": {
+             "path": ".status.phase",
+             "equals": "Failed"
+            },
+            "title": "Failed: {{ object.status.message }}",
+            "tone": "bad"
+           }
+          ],
+          "empty": "Nothing needs you."
+         },
+         {
+          "widget": "activity",
+          "title": "Recent activity",
+          "query": {
+           "group": "shop.example.io",
+           "kind": "Order"
+          },
+          "limit": 10
+         },
+         {
+          "widget": "attention",
+          "query": {
+           "group": "core.gardener.cloud",
+           "kind": "Shoot"
+          },
+          "rules": [
+           {
+            "lookup": {
+             "group": "core.gardener.cloud",
+             "kind": "CloudProfile",
+             "name": ".spec.cloudProfileName",
+             "as": "expires",
+             "path": ".spec.kubernetes.versions[?(@.version=='{{ object.spec.kubernetes.version }}')].expirationDate"
+            },
+            "when": {
+             "all": [
+              {
+               "path": ".lookup.expires",
+               "within": "720h"
+              },
+              {
+               "condition": "HibernationPossible",
+               "conditions": ".status.constraints",
+               "status": "False"
+              },
+              {
+               "path": ".status.observedGeneration",
+               "atLeast": "{{ object.metadata.generation }}"
+              }
+             ]
+            },
+            "title": "Kubernetes expires"
+           }
+          ]
+         }
+        ]
+       },
+       "homeAll": {
+        "widgets": [
+         {
+          "widget": "breakdown",
+          "title": "Orders per store",
+          "span": 4,
+          "query": {
+           "group": "shop.example.io",
+           "kind": "Order"
+          },
+          "by": ".metadata.namespace",
+          "keys": {
+           "query": {
+            "group": "shop.example.io",
+            "kind": "Store",
+            "namespace": "all"
+           },
+           "path": ".metadata.namespace"
+          }
+         }
+        ]
+       },
+       "pages": [
+        {
+         "id": "report",
+         "title": "Report",
+         "widgets": [
+          {
+           "widget": "list",
+           "title": "Orders",
+           "span": 4,
+           "filter": true,
+           "query": {
+            "group": "shop.example.io",
+            "kind": "Order"
+           },
+           "columns": [
+            {
+             "name": "Phase",
+             "path": ".status.phase"
+            }
+           ],
+           "sort": {
+            "path": ".metadata.creationTimestamp",
+            "desc": true
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "sidebarSections": [
+      {
+       "id": "shop",
+       "title": "Shop",
+       "entries": [
+        {
+         "id": "orders",
+         "label": "Orders",
+         "kind": {
+          "group": "shop.example.io",
+          "kind": "Order"
+         }
+        }
+       ]
+      }
+     ],
+     "actions": [
+      {
+       "id": "create-store",
+       "title": "Create a store",
+       "on": [
+        "flow"
+       ],
+       "steps": [
+        {
+         "type": "ask",
+         "schema": {
+          "type": "object",
+          "required": [
+           "name"
+          ],
+          "properties": {
+           "name": {
+            "type": "string",
+            "title": "Name"
+           }
+          }
+         }
+        },
+        {
+         "type": "change",
+         "objects": [
+          {
+           "op": "create",
+           "object": {
+            "apiVersion": "shop.example.io/v1",
+            "kind": "Store",
+            "metadata": {
+             "name": "{{ answers.name }}",
+             "namespace": "{{ answers.name }}"
+            }
+           }
+          }
+         ]
+        },
+        {
+         "type": "follow",
+         "until": {
+          "path": ".status.phase",
+          "equals": "Ready"
+         }
+        }
+       ]
+      }
+     ],
+     "flows": [
+      {
+       "id": "open-store",
+       "title": "Open a store",
+       "perspective": "shop",
+       "steps": [
+        {
+         "id": "where",
+         "title": "Its namespace",
+         "choose": {
+          "query": {
+           "group": "",
+           "kind": "Namespace"
+          },
+          "new": "A new namespace"
+         }
+        },
+        {
+         "id": "store",
+         "title": "The store",
+         "action": "create-store",
+         "answers": {
+          "name": "{{ steps.where.object.metadata.name }}"
+         }
+        },
+        {
+         "id": "note",
+         "title": "Done soon",
+         "if": "{{ steps.store.object.metadata.name }}",
+         "explain": "The store *{{ steps.store.object.metadata.name }}* is being made."
+        }
+       ],
+       "end": {
+        "title": "{{ steps.store.object.metadata.name }} is open",
+        "links": [
+         {
+          "label": "The store",
+          "group": "shop.example.io",
+          "kind": "Store",
+          "namespace": "{{ steps.where.object.metadata.name }}",
+          "name": "{{ steps.store.object.metadata.name }}"
+         }
+        ],
+        "results": [
+         {
+          "type": "kubeconfig",
+          "label": "A kubeconfig for its robot",
+          "serviceAccount": {
+           "namespace": "{{ steps.where.object.metadata.name }}",
+           "name": "robot"
+          },
+          "expirationSeconds": 86400
+         },
+         {
+          "type": "text",
+          "label": "Or with kubectl",
+          "value": "kubectl -n {{ steps.where.object.metadata.name }} create token robot"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "problems": []
+  },
+  {
+   "why": "a wrong lookup, picker path and predicates",
+   "manifest": {
+    "id": "example.shop",
+    "name": "Shop",
+    "version": "0.3.0",
+    "publisher": "example",
+    "description": "A minimal plugin with a perspective of its own (ADR 0011): a sidebar, a home, a page and a flow.",
+    "engines": {
+     "thatch": ">=0.3.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "shop.example.io"
+     ]
+    },
+    "permissions": {
+     "kube": [
+      {
+       "group": "shop.example.io",
+       "resources": [
+        "stores",
+        "orders"
+       ],
+       "verbs": [
+        "get",
+        "list",
+        "watch",
+        "create",
+        "patch"
+       ]
+      },
+      {
+       "group": "",
+       "resources": [
+        "namespaces",
+        "serviceaccounts"
+       ],
+       "verbs": [
+        "get",
+        "list",
+        "watch",
+        "create"
+       ]
+      },
+      {
+       "group": "",
+       "resources": [
+        "events"
+       ],
+       "verbs": [
+        "list",
+        "watch"
+       ]
+      }
+     ],
+     "serviceAccountTokens": [
+      {
+       "audiences": [],
+       "maxSeconds": 86400,
+       "why": "a kubeconfig for the store's robot"
+      }
+     ]
+    },
+    "contributions": {
+     "perspectives": [
+      {
+       "id": "shop",
+       "title": "Shop",
+       "description": "Stores and their orders",
+       "icon": "box",
+       "namespace": {
+        "label": "Project",
+        "from": {
+         "group": "core.gardener.cloud",
+         "kind": "Project",
+         "path": "spec.namespace"
+        }
+       },
+       "sidebar": [
+        {
+         "items": [
+          {
+           "id": "overview",
+           "label": "Overview",
+           "icon": "home",
+           "home": true
+          },
+          {
+           "id": "orders",
+           "label": "Orders",
+           "icon": "list",
+           "kind": {
+            "group": "shop.example.io",
+            "kind": "Order"
+           }
+          },
+          {
+           "id": "open",
+           "label": "Open orders",
+           "list": {
+            "group": "shop.example.io",
+            "kind": "Order",
+            "where": {
+             "path": ".status.phase",
+             "equals": "Open"
+            }
+           }
+          },
+          {
+           "id": "report",
+           "label": "Report",
+           "page": "report"
+          }
+         ]
+        },
+        {
+         "title": "Do",
+         "items": [
+          {
+           "id": "new-store",
+           "label": "Open a store",
+           "icon": "plus",
+           "flow": "open-store"
+          }
+         ]
+        }
+       ],
+       "home": {
+        "widgets": [
+         {
+          "widget": "stat",
+          "title": "Orders",
+          "query": {
+           "group": "shop.example.io",
+           "kind": "Order"
+          },
+          "link": "orders"
+         },
+         {
+          "widget": "distribution",
+          "title": "Orders by phase",
+          "span": 3,
+          "query": {
+           "group": "shop.example.io",
+           "kind": "Order"
+          },
+          "by": ".status.phase",
+          "order": [
+           "Open",
+           "Shipped",
+           "Failed"
+          ],
+          "tones": {
+           "Open": "wait",
+           "Shipped": "good",
+           "Failed": "bad"
+          }
+         },
+         {
+          "widget": "attention",
+          "title": "Needs attention",
+          "query": {
+           "group": "shop.example.io",
+           "kind": "Order"
+          },
+          "rules": [
+           {
+            "when": {
+             "path": ".status.phase",
+             "equals": "Failed"
+            },
+            "title": "Failed: {{ object.status.message }}",
+            "tone": "bad"
+           }
+          ],
+          "empty": "Nothing needs you."
+         },
+         {
+          "widget": "activity",
+          "title": "Recent activity",
+          "query": {
+           "group": "shop.example.io",
+           "kind": "Order"
+          },
+          "limit": 10
+         },
+         {
+          "widget": "attention",
+          "query": {
+           "group": "core.gardener.cloud",
+           "kind": "Shoot"
+          },
+          "rules": [
+           {
+            "lookup": {
+             "kind": "CloudProfile",
+             "name": "spec",
+             "path": "x",
+             "as": "a-b"
+            },
+            "when": {
+             "path": ".a",
+             "within": "soon",
+             "conditions": "x",
+             "atLeast": {}
+            },
+            "title": "Kubernetes expires"
+           }
+          ]
+         }
+        ]
+       },
+       "homeAll": {
+        "widgets": [
+         {
+          "widget": "breakdown",
+          "title": "Orders per store",
+          "span": 4,
+          "query": {
+           "group": "shop.example.io",
+           "kind": "Order"
+          },
+          "by": ".metadata.namespace",
+          "keys": {
+           "query": {
+            "group": "shop.example.io",
+            "kind": "Store",
+            "namespace": "all"
+           },
+           "path": ".metadata.namespace"
+          }
+         }
+        ]
+       },
+       "pages": [
+        {
+         "id": "report",
+         "title": "Report",
+         "widgets": [
+          {
+           "widget": "list",
+           "title": "Orders",
+           "span": 4,
+           "filter": true,
+           "query": {
+            "group": "shop.example.io",
+            "kind": "Order"
+           },
+           "columns": [
+            {
+             "name": "Phase",
+             "path": ".status.phase"
+            }
+           ],
+           "sort": {
+            "path": ".metadata.creationTimestamp",
+            "desc": true
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "sidebarSections": [
+      {
+       "id": "shop",
+       "title": "Shop",
+       "entries": [
+        {
+         "id": "orders",
+         "label": "Orders",
+         "kind": {
+          "group": "shop.example.io",
+          "kind": "Order"
+         }
+        }
+       ]
+      }
+     ],
+     "actions": [
+      {
+       "id": "create-store",
+       "title": "Create a store",
+       "on": [
+        "flow"
+       ],
+       "steps": [
+        {
+         "type": "ask",
+         "schema": {
+          "type": "object",
+          "required": [
+           "name"
+          ],
+          "properties": {
+           "name": {
+            "type": "string",
+            "title": "Name"
+           }
+          }
+         }
+        },
+        {
+         "type": "change",
+         "objects": [
+          {
+           "op": "create",
+           "object": {
+            "apiVersion": "shop.example.io/v1",
+            "kind": "Store",
+            "metadata": {
+             "name": "{{ answers.name }}",
+             "namespace": "{{ answers.name }}"
+            }
+           }
+          }
+         ]
+        },
+        {
+         "type": "follow",
+         "until": {
+          "path": ".status.phase",
+          "equals": "Ready"
+         }
+        }
+       ]
+      }
+     ],
+     "flows": [
+      {
+       "id": "open-store",
+       "title": "Open a store",
+       "perspective": "shop",
+       "steps": [
+        {
+         "id": "where",
+         "title": "Its namespace",
+         "choose": {
+          "query": {
+           "group": "",
+           "kind": "Namespace"
+          },
+          "new": "A new namespace"
+         }
+        },
+        {
+         "id": "store",
+         "title": "The store",
+         "action": "create-store",
+         "answers": {
+          "name": "{{ steps.where.object.metadata.name }}"
+         }
+        },
+        {
+         "id": "note",
+         "title": "Done soon",
+         "if": "{{ steps.store.object.metadata.name }}",
+         "explain": "The store *{{ steps.store.object.metadata.name }}* is being made."
+        }
+       ],
+       "end": {
+        "title": "{{ steps.store.object.metadata.name }} is open",
+        "links": [
+         {
+          "label": "The store",
+          "group": "shop.example.io",
+          "kind": "Store",
+          "namespace": "{{ steps.where.object.metadata.name }}",
+          "name": "{{ steps.store.object.metadata.name }}"
+         }
+        ],
+        "results": [
+         {
+          "type": "kubeconfig",
+          "label": "A kubeconfig for its robot",
+          "serviceAccount": {
+           "namespace": "{{ steps.where.object.metadata.name }}",
+           "name": "robot"
+          },
+          "expirationSeconds": 86400
+         },
+         {
+          "type": "text",
+          "label": "Or with kubectl",
+          "value": "kubectl -n {{ steps.where.object.metadata.name }} create token robot"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.perspectives[0].namespace.from[0].path is not a JSONPath",
+    "contributions.perspectives[0].home.widgets[4].rules[0].when.conditions is not a JSONPath",
+    "contributions.perspectives[0].home.widgets[4].rules[0].when.within is not a duration",
+    "contributions.perspectives[0].home.widgets[4].rules[0].when.atLeast is not a number, a time or a template",
+    "contributions.perspectives[0].home.widgets[4].rules[0].lookup.name is not a JSONPath",
+    "contributions.perspectives[0].home.widgets[4].rules[0].lookup.path is not a JSONPath",
+    "contributions.perspectives[0].home.widgets[4].rules[0].lookup.as is not a name"
+   ]
+  },
+  {
    "why": "ADR 0011's fields need Thatch 0.3.0",
    "manifest": {
     "id": "acme.widgets",

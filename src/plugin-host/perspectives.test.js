@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { load } from '../plugins.js';
-import { currentOf, entryOn, innerHash, namespacesOf, parsePerspectiveRoute, perspectivePath, perspectivesOf, remembered,
+import { currentOf, entryOn, fromQueries, innerHash, namespacesOf, parsePerspectiveRoute, perspectivePath, perspectivesOf, remembered,
   sidebarEntries, splitKey, switcherItems, within } from './perspectives.js';
 import { parsePluginRoute } from './routes.js';
 
@@ -101,5 +101,17 @@ describe('the namespace picker', () => {
     expect(namespacesOf(spec, [stores, rbs])).toEqual(['a', 'b', 'c']);
     expect(namespacesOf({ from: [{ group: '', kind: 'Namespace' }] }, [[{ kind: 'Namespace', metadata: { name: 'n' } }]])).toEqual(['n']);
     expect(namespacesOf({ label: 'Store' }, [])).toBe(null);
+  });
+
+  it('reads them from the objects, by a path: Projects and their namespaces', () => {
+    const projects = [
+      { kind: 'Project', metadata: { name: 'dev' }, spec: { namespace: 'garden-dev' }, status: { phase: 'Ready' } },
+      { kind: 'Project', metadata: { name: 'ops' }, spec: { namespace: 'garden-ops' }, status: { phase: 'Ready' } },
+      { kind: 'Project', metadata: { name: 'new' }, spec: {}, status: { phase: 'Pending' } },
+      { kind: 'Project', metadata: { name: 'old' }, spec: { namespace: 'garden-old' }, status: { phase: 'Terminating' } },
+    ];
+    const spec = { label: 'Project', from: { group: 'core.gardener.cloud', kind: 'Project', path: '.spec.namespace', where: { path: '.status.phase', notEquals: 'Terminating' } } };
+    expect(fromQueries(spec)).toHaveLength(1);
+    expect(namespacesOf(spec, [projects])).toEqual(['garden-dev', 'garden-ops']);
   });
 });
