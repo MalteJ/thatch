@@ -117,3 +117,35 @@ export function suggestionOf(entry, groups) {
   const g = entry.groups.filter((x) => has.has(x));
   return `This cluster serves ${g.join(', ')}. The plugin ${entry.name} knows ${g.length === 1 ? 'it' : 'them'} — install it?`;
 }
+
+// pageActions are what a marketplace plugin's page offers, in the
+// dialog's foot (Thatch 0.4.1): { installed } when its newest version is
+// installed; else { main } (Install or Update to the newest released
+// version, disabled with why when it needs another Thatch), { thatch }
+// (how to get a Thatch it fits: restart into the update that is ready,
+// download it, or check for one) and { older } (the newest version that
+// fits this Thatch, when that is not the newest). had is the installed
+// plugin, update the updater's state (ADR 0009).
+export function pageActions(entry, { had = null, version, update = null } = {}) {
+  const out = { installed: null, main: null, thatch: null, older: null, why: '' };
+  const released = ((entry && entry.versions) || []).filter((v) => v.released);
+  if (!released.length) { out.why = 'not released yet'; return out; }
+  const newest = released[0];
+  if (had && compareVersions(newest.version, had.version) <= 0) { out.installed = had.version; return out; }
+  const verb = had ? 'Update to' : 'Install';
+  const needs = version === null || version === undefined ? '' : incompatible(newest.engines, version);
+  out.main = { version: newest, label: `${verb} ${newest.version}`, disabled: !!needs, why: needs ? `It ${needs}.` : '' };
+  if (!needs) return out;
+  // a Thatch that fits: the updater's, when it has one
+  const st = update || {};
+  const fits = st.version && !incompatible(newest.engines, st.version);
+  if (fits && st.status === 'ready') out.thatch = { do: 'restart', label: `Update Thatch to ${st.version}` };
+  else if (fits && st.status === 'downloading') out.thatch = { do: 'wait', label: `Thatch ${st.version} is downloading…`, disabled: true };
+  else if (fits && st.url) out.thatch = { do: 'open', label: `Get Thatch ${st.version}`, url: st.url };
+  else if (st.status === 'checking') out.thatch = { do: 'wait', label: 'Checking for updates…', disabled: true };
+  else if (st.status !== undefined || update) out.thatch = { do: 'check', label: 'Check for updates', note: st.status === 'none' ? 'No newer Thatch yet.' : '' };
+  // an older version that fits this Thatch
+  const to = installable(entry, version);
+  if (to && (!had || compareVersions(to.version, had.version) > 0)) out.older = { version: to, label: `${verb} ${to.version} (for this Thatch)` };
+  return out;
+}
