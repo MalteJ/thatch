@@ -114,3 +114,60 @@ async function release() {
 emphasise(platform());
 showScreenshot();
 release();
+
+// The plugins: the marketplace's index (ADR 0010), which the catalogue's
+// CI builds and Pages serves to any origin. Each plugin is a card; the
+// search filters by name, id, description and activation group.
+
+const INDEX = 'https://maltej.github.io/thatch-plugins/index.json';
+
+function pluginCard(p) {
+  const latest = (p.versions || []).at(-1);
+  const groups = (p.activation && p.activation.apiGroups) || [];
+  const by = (p.publisher && p.publisher.name) || p.publisher || '';
+  return el('article', { className: 'plugin-card' },
+    el('div', { className: 'head' },
+      el('h3', {}, p.name),
+      el('span', { className: 'by' }, by ? `by ${by}` : ''),
+      el('span', { className: 'ver' }, latest ? `v${latest.version}` : 'not released yet')),
+    el('p', {}, p.description || ''),
+    el('div', { className: 'groups', title: 'Active where a cluster serves these API groups' },
+      ...groups.map((g) => el('span', { className: 'chip' }, g))),
+    el('div', { className: 'foot' },
+      el('a', { href: p.repository }, 'Repository'),
+      el('span', { className: 'muted' }, p.license || '')));
+}
+
+function matches(p, q) {
+  if (!q) return true;
+  const hay = [p.name, p.id, p.description, ...((p.activation && p.activation.apiGroups) || [])].join(' ').toLowerCase();
+  return q.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
+}
+
+async function plugins() {
+  const list = $('plugin-list');
+  const state = $('plugin-state');
+  let index;
+  try {
+    const r = await fetch(INDEX, { cache: 'no-cache' });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    index = await r.json();
+  } catch {
+    state.textContent = 'The catalogue cannot be read just now. ';
+    state.append(el('a', { href: 'https://github.com/MalteJ/thatch-plugins' }, 'See it on GitHub.'));
+    return;
+  }
+  const all = (index.plugins || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+  const render = (q) => {
+    const shown = all.filter((p) => matches(p, q));
+    list.replaceChildren(...(shown.length ? shown.map(pluginCard)
+      : [el('p', { className: 'muted' }, all.length ? 'No plugin matches.' : 'No plugins yet.')]));
+  };
+  render('');
+  if (all.length > 3) {
+    $('plugin-search').hidden = false;
+    $('plugin-filter').addEventListener('input', (e) => render(e.target.value.trim()));
+  }
+}
+
+plugins();

@@ -15,7 +15,7 @@ GitHub's API.
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; connect-src https://api.github.com; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+        content="default-src 'self'; connect-src https://api.github.com https://maltej.github.io; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Thatch: a desktop app for Kubernetes</title>
   <meta name="description" content="Thatch is a desktop app for Kubernetes: every kind the API server serves, custom resources too, and each object's life on a timeline. For Windows and macOS.">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -27,6 +27,7 @@ GitHub's API.
     <a class="brand" href="./"><img src="icon.svg" alt="" width="28" height="28"><span>Thatch</span></a>
     <nav>
       <a href="#features">Features</a>
+      <a href="#plugins">Plugins</a>
       <a href="#install">Install</a>
       <a href="https://github.com/MalteJ/thatch">GitHub</a>
     </nav>
@@ -102,6 +103,26 @@ GitHub's API.
             turn the checks off.</p>
         </article>
       </div>
+    </section>
+
+    <section id="plugins" class="plugins">
+      <h2>Plugins</h2>
+      <p class="section-lead">Thatch shows any kind as its definition describes it. A plugin
+        knows an application: what its kinds mean, how they belong together, and
+        the steps of its processes, with guided actions. Plugins live in
+        repositories of their own and are listed in the
+        <a href="https://github.com/MalteJ/thatch-plugins">catalogue</a>; Thatch
+        suggests one when a cluster serves its API groups.</p>
+      <div class="plugin-search" id="plugin-search" hidden>
+        <input type="search" id="plugin-filter" placeholder="Search plugins by name, description or API group…" aria-label="Search plugins">
+      </div>
+      <div class="grid plugin-list" id="plugin-list" aria-live="polite">
+        <p class="muted" id="plugin-state">Loading the catalogue…</p>
+      </div>
+      <p class="muted small">Write one: a plugin is mostly a manifest, <code>thatch-plugin.json</code>
+        (<a href="https://github.com/MalteJ/thatch/blob/main/docs/adr/0008-a-plugin-brings-an-applications-meaning.md">ADR 0008</a>);
+        add it to the catalogue by pull request
+        (<a href="https://github.com/MalteJ/thatch/blob/main/docs/adr/0010-plugins-are-found-in-a-marketplace.md">ADR 0010</a>).</p>
     </section>
 
     <section id="install" class="install">
