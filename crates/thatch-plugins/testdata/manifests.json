@@ -4010,6 +4010,119 @@
     "contributions.perspectives[0].home.widgets[2].columns[1] needs the plugin's code (main)",
     "contributions.perspectives[0].home.widgets[2].columns[2].value is not a name"
    ]
+  },
+  {
+   "why": "a kind's columns that replace or hide the host's",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.4.1"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "kinds": [
+      {
+       "group": "widgets.acme.io",
+       "kind": "Widget",
+       "hideColumns": [
+        "Age"
+       ],
+       "columns": [
+        {
+         "name": "State",
+         "path": ".status.state",
+         "type": "status",
+         "replaces": "status"
+        },
+        {
+         "name": "Size",
+         "path": ".spec.size",
+         "replaces": [
+          "Capacity",
+          "Size"
+         ]
+        },
+        {
+         "name": "Bad",
+         "path": ".x",
+         "replaces": ""
+        }
+       ]
+      },
+      {
+       "group": "widgets.acme.io",
+       "kind": "Gadget",
+       "hideColumns": "Age",
+       "columns": [
+        {
+         "name": "A",
+         "path": ".a"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.kinds[0].columns[2].replaces is not a column's name or a list of them",
+    "contributions.kinds[1].hideColumns is not a list of columns' names"
+   ]
+  },
+  {
+   "why": "a layout lists a tab twice; timeline and events are two",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.4.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "kinds": [
+      {
+       "group": "widgets.acme.io",
+       "kind": "Widget",
+       "layout": {
+        "tabs": [
+         "overview",
+         "timeline",
+         "events",
+         "yaml",
+         "events"
+        ]
+       }
+      },
+      {
+       "group": "widgets.acme.io",
+       "kind": "Gadget",
+       "layout": {
+        "tabs": [
+         "overview",
+         "timeline",
+         "events",
+         "yaml"
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.kinds[0].layout.tabs lists events twice"
+   ]
   }
  ]
 }

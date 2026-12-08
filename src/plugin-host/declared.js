@@ -163,3 +163,31 @@ export function glossTerms(text, glossary) {
   }
   return out.sort((a, b) => a[0] - b[0]);
 }
+
+// listColumns are a kind's list's columns (Thatch 0.4.1): the plugin's
+// columns added to the host's (the server's table, without Name), not in
+// their place. A plugin column with replaces (a host column's name, or a
+// list) takes that column's place; hideColumns leaves host columns out.
+// "status" names the host's status column, whatever it is called
+// (statusCol). Each is { decl } or { host }.
+export function listColumns(decl, hostCols, statusCol = null) {
+  const lower = (v) => [].concat(v || []).map((x) => String(x).toLowerCase());
+  const dcols = (decl && decl.columns) || [];
+  const hidden = new Set(lower(decl && decl.hideColumns));
+  const names = (h) => [h.name.toLowerCase(), ...(statusCol && h.name === statusCol.name ? ['status'] : [])];
+  const by = (h) => dcols.filter((c) => lower(c.replaces).some((r) => names(h).includes(r)));
+  const out = dcols.filter((c) => c.replaces === undefined).map((c) => ({ decl: c }));
+  const placed = new Set();
+  for (const h of hostCols || []) {
+    const rs = by(h).filter((c) => !placed.has(c));
+    if (rs.length || by(h).length) {
+      for (const c of rs) { placed.add(c); out.push({ decl: c }); }
+      continue;
+    }
+    if (names(h).some((n) => hidden.has(n))) continue;
+    out.push({ host: h });
+  }
+  // what replaces a column the server does not have is added still
+  for (const c of dcols) if (c.replaces !== undefined && !placed.has(c)) out.push({ decl: c });
+  return out;
+}

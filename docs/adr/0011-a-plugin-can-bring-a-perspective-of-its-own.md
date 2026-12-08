@@ -291,6 +291,22 @@ take a Thatch before 0.4.0 (as for 0.3.0 above); the rest is read by
   JSONPath template, read by `when` and `title` as `lookup.<as>` (a
   Shoot's Kubernetes version's `expirationDate` in its CloudProfile).
 
+### Contract changes 0.4.1
+
+- **A kind's list columns are added** to the server's (its Table's), after
+  the name, instead of taking their place. A column takes the place of a
+  server column on purpose with `replaces` (its name, or a list; `status`
+  is the server's status column, whatever it is called), and
+  `hideColumns` on the kind leaves server columns out. A plugin that
+  wants its own columns only, as before, hides the others.
+- **Proxy paths:** `pods/proxy` and `services/proxy` (`…/pods/<name>[:port]
+  /proxy/<path>`) are allowed with a grant of that subresource, and only
+  with GET; another subresource has no path after it, and the old
+  `/api/v1/proxy/…` paths are refused. The window and the backend agree
+  (testdata/permissions.json).
+- **A layout's tabs** each appear once; a tab listed twice is a problem.
+  `timeline` and `events` are two tabs (0.4.0).
+
 ## Consequences
 
 - Thatch's top left is a switcher; the brand moves into it.

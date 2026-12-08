@@ -19,9 +19,9 @@ import { Cell, Skeleton } from '../../views/ListView.jsx';
 import { ActionsBar } from '../../views/actions/ActionsBar.jsx';
 import { get } from '../jsonpath.js';
 import { holds } from '../predicate.js';
-import { statusOf } from '../declared.js';
+import { listColumns, statusOf } from '../declared.js';
 import { Gloss, usePluginHost, useValues, ValueText } from './host.jsx';
-import { useObjects, useTableRows } from './objects.js';
+import { useTableRows } from './objects.js';
 
 const show = (v) => (v === undefined || v === null || v === '' ? null : Array.isArray(v) ? v.join(', ') : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
@@ -50,30 +50,31 @@ export function DeclaredList({ kind, entry = null }) {
   const allNs = !!list.allNamespaces;
   const where = allNs ? ALL : ns;
   const full = !!(decl && decl.columns && decl.columns.length);
-  const objs = useObjects(kind, where, { labelSelector: list.labelSelector, fieldSelector: list.fieldSelector, enabled: full });
-  const tab = useTableRows(kind, where, { labelSelector: list.labelSelector, fieldSelector: list.fieldSelector, enabled: !full });
+  // the server's table, with each row's object when the plugin's columns
+  // read it: the plugin's columns are added to the server's
+  const tab = useTableRows(kind, where, { labelSelector: list.labelSelector, fieldSelector: list.fieldSelector, includeObject: full ? 'Object' : 'Metadata' });
   const now = useNow(1000);
   const [q, setQ] = useState('');
   const profile = profileFor(kind.group, kind.kind, plugins);
   const all = kind.namespaced && where === ALL;
 
   const items = useMemo(() => {
-    const raw = full ? objs.items : tab.rows && tab.rows.map((r) => ({ ...r.object, row: r }));
+    const raw = tab.rows && tab.rows.map((r) => ({ ...r.object, row: r }));
     if (!raw) return null;
     let out = list.where ? raw.filter((o) => holds(list.where, o)) : raw;
     const t = q.trim().toLowerCase();
     if (t) out = out.filter((o) => [o.metadata.name, o.metadata.namespace, ...(o.row ? o.row.cells.map(cellText) : [])].some((x) => x && String(x).toLowerCase().includes(t)));
     return out.slice().sort((a, b) => (all ? (a.metadata.namespace || '').localeCompare(b.metadata.namespace || '') : 0) || a.metadata.name.localeCompare(b.metadata.name));
-  }, [full, objs.items, tab.rows, list.where, q, all]);
+  }, [tab.rows, list.where, q, all]);
 
   const valueNames = useMemo(() => (full ? decl.columns.filter((c) => c.value).map((c) => c.value) : []), [full, decl]);
   const vals = useValues(decl && decl.plugin, valueNames, full ? items : null, { ns: where });
-  const cols = full ? decl.columns : [];
+  const tstatus = tab.table ? statusColumn(columns(tab.table)) : null;
+  const merged = useMemo(() => listColumns(full ? decl : null, tab.table ? columns(tab.table).filter((c) => c.i !== 0) : [], tstatus), [full, decl, tab.table]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cols = merged.filter((m) => m.decl).map((m) => m.decl);
   const hasStatus = cols.some((c) => c.type === 'status');
-  const tcols = !full && tab.table ? columns(tab.table).filter((c) => c.i !== 0) : [];
-  const tstatus = !full && tab.table ? statusColumn(columns(tab.table)) : null;
-  const err = full ? objs.err : tab.err;
-  const live = full ? objs.live : tab.live;
+  const err = tab.err;
+  const live = tab.live;
   const rowActions = d.actionsFor(kind, 'row');
   // A kind's list has the actions of the perspectives' entries that are it.
   const kindEntries = entry ? [entry] : d.sections.flatMap((s) => s.entries).filter((e) => e.type === 'kind' && e.kind && e.kind.group === kind.group && e.kind.kind === kind.kind);
@@ -115,8 +116,7 @@ export function DeclaredList({ kind, entry = null }) {
                   <tr>
                     <th className="name-col">Name</th>
                     {all && <th>Namespace</th>}
-                    {cols.map((c) => <th key={c.name} title={c.description}>{c.name}</th>)}
-                    {tcols.map((c) => <th key={c.i} title={c.description}>{c.name}</th>)}
+                    {merged.map((m) => (m.decl ? <th key={'d' + m.decl.name} title={m.decl.description}>{m.decl.name}</th> : <th key={m.host.i} title={m.host.description}>{m.host.name}</th>))}
                     {rowActions.length > 0 && <th className="act-col" aria-label="Actions" />}
                   </tr>
                 </thead>
@@ -129,14 +129,13 @@ export function DeclaredList({ kind, entry = null }) {
                       <tr key={o.row ? rowUid(o.row) : o.metadata.uid} onClick={(e) => { if (!window.getSelection().toString()) navigate(to); e.preventDefault(); }}>
                         <td className="name-cell"><a href={to} onClick={(e) => e.preventDefault()} className="mono">{!hasStatus && (st || tstatus) && <Dot tone={tone || 'off'} title={st && st.text} />}{o.metadata.name}</a></td>
                         {all && <td className="ns-cell">{o.metadata.namespace}</td>}
-                        {cols.map((c) => (
-                          <td key={c.name} className={c.type === 'status' ? 'status-cell nowrap' : 'nowrap'}>
+                        {merged.map(({ decl: c, host: h }) => (h ? <td key={h.i} className="nowrap">{o.row && <Cell col={h} row={o.row} now={now} />}</td> : (
+                          <td key={'d' + c.name} className={c.type === 'status' ? 'status-cell nowrap' : 'nowrap'}>
                             {c.type === 'status'
                               ? <Phase phase={(st && st.label) || show(get(o, c.path)) || '—'} tone={tone || 'off'} title={st ? st.text : undefined} />
                               : <DeclCell c={c} o={o} vals={vals} now={now} />}
                           </td>
-                        ))}
-                        {o.row && tcols.map((c) => <td key={c.i} className="nowrap"><Cell col={c} row={o.row} now={now} /></td>)}
+                        )))}
                         {rowActions.length > 0 && <td className="act-cell"><ActionsBar actions={rowActions} kind={kind} obj={o} compact /></td>}
                       </tr>
                     );

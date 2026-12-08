@@ -478,6 +478,15 @@ fn lookup_problems(v: &Value, at: &str) -> Vec<String> {
     p
 }
 
+/// names_or_name: a nonempty name, or a list of them (columns' names).
+fn names_or_name(v: &Value) -> bool {
+    match v {
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => a.iter().all(|x| x.as_str().is_some_and(|s| !s.is_empty())),
+        _ => false,
+    }
+}
+
 fn needs_code(has_main: bool, at: &str, p: &mut Vec<String>) {
     if !has_main {
         p.push(format!("{at} needs the plugin's code (main)"));
@@ -510,6 +519,12 @@ fn kind_problems(k: &Obj, at: &str, has_main: bool) -> Vec<String> {
                 needs_code(has_main, &ca, &mut p);
             }
         }
+        if c.get("replaces").is_some_and(|r| !names_or_name(r)) {
+            p.push(format!("{ca}.replaces is not a column's name or a list of them"));
+        }
+    }
+    if k.get("hideColumns").is_some_and(|h| !h.is_array() || !names_or_name(h)) {
+        p.push(format!("{at}.hideColumns is not a list of columns' names"));
     }
     for (j, r) in list_of(k.get("status"), &format!("{at}.status"), &mut p).iter().enumerate() {
         let ra = format!("{at}.status[{j}]");
@@ -573,6 +588,13 @@ fn kind_problems(k: &Obj, at: &str, has_main: bool) -> Vec<String> {
                         continue;
                     }
                     p.push(format!("{at}.layout.tabs[{j}] is not a tab"));
+                }
+                // each tab once: its id is its key on the page (timeline and
+                // events are two tabs since Thatch 0.4.0)
+                for (j, id) in ids.iter().enumerate() {
+                    if ids[..j].contains(id) {
+                        p.push(format!("{at}.layout.tabs lists {id} twice"));
+                    }
                 }
                 if l.get("first").is_some() && !str_of(l.get("first")).is_some_and(|f| ids.is_empty() || ids.iter().any(|i| i == f)) {
                     p.push(format!("{at}.layout.first is not one of its tabs"));
