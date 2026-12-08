@@ -9,7 +9,7 @@ import { listable, byResource, kindKey } from '../kinds.js';
 import { listPath } from '../routes.js';
 import { setChoice } from '../theme.js';
 import { ALL, pluralLabel, useCluster } from './cluster.jsx';
-import { listed } from './listed.js';
+import { listed, pageCommands } from './listed.js';
 import { newWindowKey, openContext, openStart } from './open.js';
 
 // The keys that go to a kind: g then the letter (g p → Pods).
@@ -107,7 +107,9 @@ export function CommandPalette({ onClose }) {
         keys: [`Theme ${t}`, `${t} mode appearance`], run: () => setChoice(t),
       })),
     ];
+    const page = pageCommands();
     return [
+      { key: 'page', label: page.label || 'This page', items: page.items },
       { key: 'objects', label: here.kind ? pluralLabel(here.kind) + ' here' : 'Objects', items: objects },
       { key: 'kinds', label: 'Kinds', items: kindItems },
       { key: 'namespaces', label: 'Namespaces', items: nsItems },

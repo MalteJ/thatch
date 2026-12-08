@@ -34,7 +34,7 @@ export function conditionTone(c) {
 
 const EMPTY = [];
 
-export function Timeline({ events, profile = null, conditions = EMPTY, created = null, calls: showCalls, now, selected, onSelect }) {
+export function Timeline({ events, profile = null, conditions = EMPTY, lanes = EMPTY, created = null, calls: showCalls, now, selected, onSelect }) {
   const life = useMemo(() => lifeOf(events, profile), [events, profile]);
   // The phases the line leaves out (profile.quiet): an object that is
   // stored away, or gone, does nothing, and its bar would only stretch to
@@ -64,10 +64,11 @@ export function Timeline({ events, profile = null, conditions = EMPTY, created =
   const hasData = Number.isFinite(life.min);
   // Without events, the conditions' last hour, or since the first of
   // them changed.
-  const condLo = conds.length ? Math.max(now - 3600e3, Math.min(...conds.map((c) => c.start))) : now - 60e3;
+  const starts = [...conds.map((c) => c.start), ...lanes.flatMap((l) => l.bars.map((b) => b.start))];
+  const condLo = starts.length ? Math.max(now - 3600e3, Math.min(...starts)) : now - 60e3;
   const lo = hasData ? life.min : condLo;
   // up to now while the object is up, else up to its last event
-  const busy = phases.some((p) => p.end == null) || life.ops.some((o) => o.end == null) || conds.length > 0;
+  const busy = phases.some((p) => p.end == null) || life.ops.some((o) => o.end == null) || conds.length > 0 || lanes.length > 0;
   // The oldest event: what came before is gone (the server keeps events
   // for an hour by default), unless the object is no older.
   const createdMs = created ? new Date(created).getTime() : NaN;
@@ -287,6 +288,24 @@ export function Timeline({ events, profile = null, conditions = EMPTY, created =
                 {...hover(<CondTip c={c} now={now} />)} onClick={(e) => e.stopPropagation()}>
                 {label(`${c.status}${c.reason ? ' · ' + c.reason : ''}`, now - c.start)}
               </div>
+              {nowLine}
+            </div>
+          </div>
+        ))}
+
+        {lanes.map((l) => (
+          <div key={l.id} className="tl-row tl-cond tl-ctr">
+            <div className="tl-label" title={`${l.label}${l.kind !== 'container' ? ` (${l.kind})` : ''}`}>{l.label}</div>
+            <div className="tl-track">
+              {grid}
+              {l.bars.map((b, i) => (
+                <div key={i} role="button" className={`tl-phase tl-condbar tone-${b.tone}${b.end == null ? ' open' : ''}`} style={bar(b.start, b.end == null ? now : b.end)}
+                  {...hover(<><div className="tl-tip-title">{l.label} · {b.text}</div>
+                    <div className="muted mono">{clock(b.start)} – {b.end == null ? 'now' : clock(b.end)} · {span((b.end == null ? now : b.end) - b.start)}</div>
+                    {b.detail && <div>{b.detail}</div>}</>)} onClick={(e) => e.stopPropagation()}>
+                  {label(b.text, (b.end == null ? now : b.end) - b.start)}
+                </div>
+              ))}
               {nowLine}
             </div>
           </div>

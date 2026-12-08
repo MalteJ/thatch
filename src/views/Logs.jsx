@@ -15,12 +15,12 @@ let seq = 0;
 // Logs is a pod's container's log (ADR 0006): followed as it grows, the
 // previous run's when asked, filtered, wrapped or not. Up to MAX_LINES are
 // kept; unwrapped, only the lines in view are drawn.
-export function Logs({ pod }) {
+export function Logs({ pod, container: wanted = '', previous: wantPrevious = false }) {
   const ns = pod.metadata.namespace;
   const name = pod.metadata.name;
   const containers = useMemo(() => containersOf(pod), [pod]);
-  const [container, setContainer] = useState(() => (containers[0] && containers[0].name) || '');
-  const [previous, setPrevious] = useState(false);
+  const [container, setContainer] = useState(() => ((containers.find((x) => x.name === wanted) || containers[0]) || {}).name || '');
+  const [previous, setPrevious] = useState(!!wantPrevious);
   const [follow, setFollow] = useState(true);
   const [wrap, setWrap] = useState(() => localStorage.getItem('thatch-log-wrap') === '1');
   const [times, setTimes] = useState(() => localStorage.getItem('thatch-log-times') !== '0');

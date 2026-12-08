@@ -193,7 +193,7 @@ function Cluster({ context, info, conn }) {
       : <ListView key={kind.group + '/' + kind.resource + '@' + ns} kind={kind} ns={ns} search={route.search} />;
   }
   else if (route.view === 'object') {
-    page = <ObjectPage key={`${kind.group}/${kind.resource}/${route.ns}/${route.name}`} kind={kind} ns={route.ns} name={route.name} tab={route.tab} />;
+    page = <ObjectPage key={`${kind.group}/${kind.resource}/${route.ns}/${route.name}`} kind={kind} ns={route.ns} name={route.name} tab={route.tab} search={route.search} />;
   }
 
   return (
