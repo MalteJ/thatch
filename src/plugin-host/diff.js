@@ -69,10 +69,25 @@ export function hunks(lines, context = 3) {
   return out;
 }
 
+// SERVER_SET are the fields the server gives a new object itself.
+const SERVER_SET = ['uid', 'creationTimestamp', 'generation', 'resourceVersion', 'managedFields'];
+
+// created is a new object as a create's diff shows it: what the person
+// asked for, without what the server set itself (its uid, its
+// resourceVersion, an empty status). Only the diff leaves them out; what
+// is sent is as it was.
+export function created(obj) {
+  if (obj == null) return null;
+  const c = clean(obj);
+  if (c.metadata) for (const k of SERVER_SET) delete c.metadata[k];
+  if (c.status && typeof c.status === 'object' && !Object.keys(c.status).length) delete c.status;
+  return c;
+}
+
 // diff is the diff of two objects (either may be null: a create, a
 // delete): { lines, added, removed }.
 export function diff(before, after) {
-  const lines = lineDiff(linesOf(before), linesOf(after));
+  const lines = lineDiff(linesOf(before), linesOf(before == null ? created(after) : after));
   return {
     lines,
     added: lines.filter((l) => l.op === '+').length,
