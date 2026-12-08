@@ -221,8 +221,9 @@ export const thatch = {
   dev: true,
   platform: /Win/.test(navigator.userAgent) ? 'windows' : /Mac/.test(navigator.userAgent) ? 'macos' : 'linux',
   ready: async () => {},
-  // ?version=<v> plays another version, for plugins' engines.thatch.
-  version: async () => params.get('version') || `${pkg.version}-dev`,
+  // package.json's version, as the app's; ?version=<v> plays another, for
+  // plugins' engines.thatch.
+  version: async () => params.get('version') || pkg.version,
   openExternal: async (url) => { window.open(url, '_blank', 'noopener'); },
   setTheme: async () => {}, // a browser has no title bar of its own
   // ?start is the list of contexts; ?context=<name> a context (any of them
