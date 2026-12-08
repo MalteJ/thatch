@@ -119,6 +119,9 @@ export function renderAnswers(tmpl, ctx) {
   return out;
 }
 
+// RUNS_CHANGED is the window's event when a run is kept or removed.
+export const RUNS_CHANGED = 'thatch:flow-runs';
+
 // runStore keeps a context's runs in localStorage (thatch:<context>:flows):
 // at most MAX_RUNS, the newest.
 export function runStore(context, storage = globalThis.localStorage) {
@@ -126,7 +129,11 @@ export function runStore(context, storage = globalThis.localStorage) {
   const read = () => {
     try { const v = JSON.parse(storage.getItem(key)); return Array.isArray(v) ? v : []; } catch { return []; }
   };
-  const write = (runs) => { try { storage.setItem(key, JSON.stringify(runs.slice(-MAX_RUNS))); } catch { /* full: kept in memory */ } };
+  const write = (runs) => {
+    try { storage.setItem(key, JSON.stringify(runs.slice(-MAX_RUNS))); } catch { /* full: kept in memory */ }
+    // the sidebar's count of open runs follows
+    if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new Event(RUNS_CHANGED));
+  };
   return {
     all: read,
     get: (id) => read().find((r) => r.id === id) || null,

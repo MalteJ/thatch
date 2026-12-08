@@ -15,7 +15,7 @@ import { useCluster } from '../../views/cluster.jsx';
 import { openStart } from '../../views/open.js';
 import { MOD } from '../../views/CommandPalette.jsx';
 import { entryOn, KUBERNETES, parsePerspectiveRoute, sidebarEntries } from '../perspectives.js';
-import { runStore } from '../flows.js';
+import { RUNS_CHANGED, runStore } from '../flows.js';
 import { DeclaredList } from './DeclaredList.jsx';
 import { Dashboard } from './Dashboard.jsx';
 import { FlowPage } from './FlowPage.jsx';
@@ -87,6 +87,12 @@ export function PerspectiveSidebar({ perspective, current }) {
   const counts = new Map(counted.map((e, i) => [e.id, res[i] && res[i].items ? res[i].items.length : null]));
   const on = entryOn(secs, parsePerspectiveRoute(hash), current ? `${current.group}/${current.resource}` : '');
   const runs = useMemo(() => runStore(context), [context]);
+  const [, bump] = useState(0);
+  useEffect(() => {
+    const on = () => bump((n) => n + 1);
+    window.addEventListener(RUNS_CHANGED, on);
+    return () => window.removeEventListener(RUNS_CHANGED, on);
+  }, []);
   return (
     <aside className="sidebar persp-sidebar">
       <Switcher />
