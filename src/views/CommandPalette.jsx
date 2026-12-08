@@ -67,7 +67,7 @@ export function PaletteButton() {
 // CommandPalette finds kinds, the objects of the list on screen,
 // namespaces, contexts and the window's actions, fuzzily, by keyboard.
 export function CommandPalette({ onClose }) {
-  const { context, kinds, navigate, ns, setNs, nss } = useCluster();
+  const { context, kinds, navigate, ns, setNs, nss, switcher, switchTo, perspective } = useCluster();
   const [q, setQ] = useState('');
   const [at, setAt] = useState(0);
   const [contexts, setContexts] = useState([]);
@@ -107,6 +107,11 @@ export function CommandPalette({ onClose }) {
         keys: [`Theme ${t}`, `${t} mode appearance`], run: () => setChoice(t),
       })),
     ];
+    // ADR 0011: the perspectives, Ctrl/Cmd-1…9.
+    const perspItems = (switcher || []).filter((it) => !it.disabled).map((it) => ({
+      id: 'p:' + it.key, label: `Switch to ${it.title}`, hint: (perspective ? perspective.key : 'kubernetes') === it.key ? 'current' : it.shortcut ? `${MOD}+${it.shortcut}` : 'perspective',
+      icon: it.key === 'kubernetes' ? 'kubernetes' : it.icon, keys: [it.title, `perspective ${it.title}`, `switch ${it.title}`], run: () => switchTo(it.key),
+    }));
     const page = pageCommands();
     return [
       { key: 'page', label: page.label || 'This page', items: page.items },
@@ -114,9 +119,10 @@ export function CommandPalette({ onClose }) {
       { key: 'kinds', label: 'Kinds', items: kindItems },
       { key: 'namespaces', label: 'Namespaces', items: nsItems },
       { key: 'contexts', label: 'Contexts', items: ctxItems },
+      { key: 'perspectives', label: 'Perspectives', items: perspItems.length > 1 ? perspItems : [] },
       { key: 'actions', label: 'Actions', items: actions },
     ];
-  }, [kinds, nss, ns, contexts, context, navigate, setNs]);
+  }, [kinds, nss, ns, contexts, context, navigate, setNs, switcher, switchTo, perspective]);
 
   // Without a query: a few of each; with one, the best of each, the
   // groups in the order of their best match.

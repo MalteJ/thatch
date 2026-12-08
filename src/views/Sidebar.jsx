@@ -3,14 +3,14 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../Icon.jsx';
-import { Brand, Link } from '../components.jsx';
-import { openStart } from './open.js';
+import { Link } from '../components.jsx';
 import { kindKey, listable, sidebar } from '../kinds.js';
 import { kube, pathOf } from '../kube.js';
 import { countKinds, countText, fold } from '../counts.js';
 import { listPath } from '../routes.js';
 import { pluralLabel, stored, useCluster } from './cluster.jsx';
 import { Perspectives } from '../plugin-host/ui/Perspectives.jsx';
+import { Switcher } from '../plugin-host/ui/PerspectiveView.jsx';
 
 const FOLD_OVER = 6; // custom groups folded when there are more than this
 const RECOUNT = 60e3; // counts again this often, while the window is seen
@@ -133,7 +133,7 @@ export function Sidebar({ current }) {
 
   return (
     <aside className="sidebar" ref={asideRef}>
-      <a className="brand" href="#/" title="All clusters" onClick={(e) => { e.preventDefault(); openStart().catch(() => {}); }}><Brand /></a>
+      <Switcher />
       <label className="side-search">
         <Icon name="search" size={13} />
         <input placeholder="Find a kind…" value={q} onChange={(e) => setQ(e.target.value)}

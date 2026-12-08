@@ -41,13 +41,15 @@ function goDuration(s) {
 }
 
 // ActionFlow runs an action on an object (or on none, for one that makes
-// objects), in namespace ns.
-export function ActionFlow({ action, kind, obj, ns, onClose }) {
+// objects), in namespace ns. In a dialog; or, with embed ({ answers,
+// onDone, onCancel }), as a step of a flow's page (ADR 0011): its answers
+// filled from the flow, and onDone({ answers, result }) once it is done.
+export function ActionFlow({ action, kind, obj, ns, onClose, embed = null }) {
   const { kinds, navigate } = useCluster();
   const steps = action.steps;
   const plugin = action.plugin;
   const [idx, setIdx] = useState(0);
-  const [answers, setAnswers] = useState({});
+  const [answers, setAnswers] = useState(() => (embed && embed.answers) || {});
   const [result, setResult] = useState(null); // the first change's answer: what follow watches
   const [stopped, setStopped] = useState(''); // why the flow stopped
   const [done, setDone] = useState(() => new Set());
@@ -76,16 +78,17 @@ export function ActionFlow({ action, kind, obj, ns, onClose }) {
     }
     return fin.current;
   }, [undoes, plugin, action, kinds, started]);
-  const close = useCallback(() => { finish(); onClose(); }, [finish, onClose]);
+  const close = useCallback(() => { finish(); if (embed) { if (embed.onCancel) embed.onCancel(); } else onClose(); }, [finish, onClose, embed]);
   // A flow that goes away otherwise (its window reloads) cannot: the
   // object's page says so then (a kind's notices).
   useEffect(() => () => { if (changed.current && !fin.current) finish(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    if (embed) return undefined;
     const esc = (e) => { if (e.key === 'Escape') close(); };
     document.addEventListener('keydown', esc);
     return () => document.removeEventListener('keydown', esc);
-  }, [close]);
+  }, [close, embed]);
 
   const step = steps[idx];
   const next = useCallback(() => {
@@ -95,13 +98,37 @@ export function ActionFlow({ action, kind, obj, ns, onClose }) {
   const changeSteps = steps.filter((s) => s.type === 'change');
 
   let body = null;
-  if (finished) body = <Finished action={action} obj={obj} finish={finish} close={close} reached={reached.current} />;
+  if (finished) {
+    body = <Finished action={action} obj={obj} finish={finish} close={close} reached={reached.current}
+      onDone={embed ? () => embed.onDone({ answers, result }) : null} />;
+  }
   else if (step.type === 'explain') body = <Explain step={step} ctx={ctx} next={next} />;
   else if (step.type === 'ask') body = <Ask key={idx} step={step} ctx={ctx} plugin={plugin} kinds={kinds} answers={answers} ns={where} next={(a) => { setAnswers(a); next(); }} back={idx > 0 ? () => setIdx(idx - 1) : null} />;
   else if (step.type === 'check') body = <Check key={idx} step={step} ctx={ctx} kinds={kinds} plugin={plugin} changeSteps={changeSteps} next={next} stop={setStopped} />;
   else if (step.type === 'change') body = <Change key={idx} step={step} ctx={ctx} kinds={kinds} plugin={plugin} danger={action.danger} onResult={setResult} onChanged={() => { changed.current = true; }} next={next} stop={setStopped} />;
-  else if (step.type === 'follow') body = <Follow key={idx} step={step} ctx={ctx} kinds={kinds} kind={kind} close={close} navigate={navigate} undoes={undoes && changed.current} next={idx + 1 < steps.length || (undoes && changed.current) ? (s) => { reached.current = s !== 'timeout'; next(); } : null} />;
+  else if (step.type === 'follow') body = <Follow key={idx} step={step} ctx={ctx} kinds={kinds} kind={kind} close={close} navigate={navigate} undoes={undoes && changed.current} next={embed || idx + 1 < steps.length || (undoes && changed.current) ? (s) => { reached.current = s !== 'timeout'; next(); } : null} />;
 
+  const flow = (
+    <div className="flow">
+      <ol className="flow-steps">
+        {steps.map((s, i) => (
+          <li key={i} className={(i === idx && !finished ? 'on' : '') + (done.has(i) ? ' done' : '') + (stopped && i === idx ? ' stopped' : '')}>
+            <span className="flow-mark">{done.has(i) ? <Icon name="check" size={12} /> : stopped && i === idx ? <Icon name="x" size={12} /> : <Icon name={STEP_ICON[s.type]} size={12} />}</span>
+            {s.title || STEP_WORD[s.type]}
+          </li>
+        ))}
+      </ol>
+      <div className="flow-body">
+        {stopped
+          ? <>
+            <div className="errbox" role="alert"><Icon name="alert" size={15} /><span><b>This cannot be done now.</b><br /><Gloss text={stopped} /></span></div>
+            <div className="row flow-foot"><span className="spacer" /><button onClick={close}>{embed ? 'Back' : 'Close'}</button></div>
+          </>
+          : body}
+      </div>
+    </div>
+  );
+  if (embed) return <div className="flow-embedded" aria-label={action.title}>{flow}</div>;
   return (
     <div className="dialog-back" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div className="dialog action-dialog" role="dialog" aria-label={action.title}>
@@ -112,24 +139,7 @@ export function ActionFlow({ action, kind, obj, ns, onClose }) {
           <span className="small muted" title={`Declared by the plugin ${plugin.name}`}><Icon name="plug" size={12} /> {plugin.name}</span>
           <button className="ghost icon-btn" onClick={close} title={undoes && changed.current ? 'Close: what it changed for a while is put back' : 'Close'}><Icon name="x" size={15} /></button>
         </div>
-        <div className="flow">
-          <ol className="flow-steps">
-            {steps.map((s, i) => (
-              <li key={i} className={(i === idx && !finished ? 'on' : '') + (done.has(i) ? ' done' : '') + (stopped && i === idx ? ' stopped' : '')}>
-                <span className="flow-mark">{done.has(i) ? <Icon name="check" size={12} /> : stopped && i === idx ? <Icon name="x" size={12} /> : <Icon name={STEP_ICON[s.type]} size={12} />}</span>
-                {s.title || STEP_WORD[s.type]}
-              </li>
-            ))}
-          </ol>
-          <div className="flow-body">
-            {stopped
-              ? <>
-                <div className="errbox" role="alert"><Icon name="alert" size={15} /><span><b>This cannot be done now.</b><br /><Gloss text={stopped} /></span></div>
-                <div className="row flow-foot"><span className="spacer" /><button onClick={close}>Close</button></div>
-              </>
-              : body}
-          </div>
-        </div>
+        {flow}
       </div>
     </div>
   );
@@ -137,7 +147,7 @@ export function ActionFlow({ action, kind, obj, ns, onClose }) {
 
 // Finished: the last step is done; the finally steps run, and say what
 // they did.
-function Finished({ action, obj, finish, close, reached }) {
+function Finished({ action, obj, finish, close, reached, onDone }) {
   const [res, setRes] = useState(null);
   useEffect(() => {
     let alive = true;
@@ -160,7 +170,10 @@ function Finished({ action, obj, finish, close, reached }) {
         : reached
           ? <p className="ok-text"><Icon name="check" size={14} /> Done: {renderTitle(action, obj)}.</p>
           : <p className="muted">It did not get there in time; what it changed for a while is put back.</p>)}
-      <div className="row flow-foot"><span className="spacer" /><button className="primary" onClick={close} autoFocus disabled={!res}>Close</button></div>
+      <div className="row flow-foot"><span className="spacer" />
+        {onDone
+          ? <button className="primary" onClick={onDone} autoFocus disabled={!res}>Next <Icon name="arrowRight" size={13} /></button>
+          : <button className="primary" onClick={close} autoFocus disabled={!res}>Close</button>}</div>
     </>
   );
 }
