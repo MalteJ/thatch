@@ -6,6 +6,7 @@ import { thatch } from '../bridge.js';
 import { load } from '../plugins.js';
 import { Icon } from '../Icon.jsx';
 import { ArmButton, ErrBox } from '../components.jsx';
+import { Contributes, GrantDialog, Permissions } from '../plugin-host/ui/PluginSettings.jsx';
 
 // usePlugins are the installed plugins, as plugins.js loads them, and
 // follows their changes (in any window). null until they are read.
@@ -20,17 +21,29 @@ export function usePlugins() {
   return useMemo(() => (installed ? load(installed) : null), [installed]);
 }
 
-// PluginsDialog is Settings → Plugins: the installed plugins, each to turn
-// on or off or to remove, and one to install from a file.
+// PluginsDialog is Settings → Plugins: the installed plugins, each with
+// its permissions, granted or pending, and what it brings, to grant, turn
+// on or off or remove; and one to install from a file, after the person
+// grants what it asks for.
 export function PluginsDialog({ onClose }) {
   const plugins = usePlugins();
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(null); // { manifest, granted, fromFile, path, installedVersion }
+  const [open, setOpen] = useState(() => new Set());
+  const install = async () => {
+    if (!thatch.inspectPluginFile) return run(thatch.installPluginFile());
+    const r = await thatch.inspectPluginFile();
+    if (!r) return undefined;
+    if (r.problems && r.problems.length) throw new Error(`${r.id || 'The plugin'} cannot be installed: ${r.problems.join('; ')}.`);
+    setAsking({ manifest: r.manifest, granted: r.granted, fromFile: true, path: r.path, installedVersion: r.installed });
+    return undefined;
+  };
   useEffect(() => {
-    const esc = (e) => { if (e.key === 'Escape') onClose(); };
+    const esc = (e) => { if (e.key === 'Escape' && !asking) onClose(); };
     document.addEventListener('keydown', esc);
     return () => document.removeEventListener('keydown', esc);
-  }, [onClose]);
+  }, [onClose, asking]);
   const run = (p) => { setErr(''); setBusy(true); p.catch((e) => setErr(e.message || String(e))).finally(() => setBusy(false)); };
 
   return (
@@ -60,6 +73,21 @@ export function PluginsDialog({ onClose }) {
                     <div className="plugin-groups small">active with {p.groups.map((g) => <span key={g} className="chip mono">{g}</span>)}</div>
                   )}
                   {p.problems.length > 0 && <div className="small plugin-problem">Skipped: {p.problems.join('; ')}.</div>}
+                  {p.problems.length === 0 && (
+                    <div className="small plugin-grant">
+                      {p.pending.length === 0 && p.granted ? <span className="ok-text"><Icon name="check" size={12} /> granted</span>
+                        : <><span className="warn-text"><Icon name="alert" size={12} /> {p.granted ? 'an update asks for more' : 'not granted yet'}</span>
+                          {' '}<button className="small" disabled={busy} onClick={() => setAsking({ manifest: p.manifest, granted: p.granted, id: p.id })}>Grant…</button></>}
+                      {' '}<button className="ghost small" onClick={() => setOpen((o) => { const n = new Set(o); if (n.has(p.id)) n.delete(p.id); else n.add(p.id); return n; })}>
+                        <Icon name={open.has(p.id) ? 'chevronDown' : 'chevronRight'} size={12} /> Details</button>
+                    </div>
+                  )}
+                  {open.has(p.id) && p.problems.length === 0 && (
+                    <div className="plugin-details">
+                      <Permissions declared={p.permissions} granted={p.granted} />
+                      <Contributes m={p.manifest} />
+                    </div>
+                  )}
                 </div>
                 <label className="plugin-toggle small">
                   <input type="checkbox" checked={p.enabled} disabled={busy}
@@ -75,8 +103,15 @@ export function PluginsDialog({ onClose }) {
         <div className="dialog-foot">
           <span className="small muted"><Icon name="globe" size={13} /> Marketplace: coming.</span>
           <span className="spacer" />
-          <button disabled={busy} onClick={() => run(thatch.installPluginFile())}><Icon name="folder" size={14} /> Install from file…</button>
+          <button disabled={busy} onClick={() => run(install())}><Icon name="folder" size={14} /> Install from file…</button>
         </div>
+        {asking && <GrantDialog manifest={asking.manifest} granted={asking.granted} fromFile={asking.fromFile} installedVersion={asking.installedVersion}
+          onCancel={() => setAsking(null)}
+          onGrant={async () => {
+            if (asking.fromFile) await thatch.installPluginFile(asking.path, { grant: true });
+            else await thatch.grantPlugin(asking.id);
+            setAsking(null);
+          }} />}
       </div>
     </div>
   );
