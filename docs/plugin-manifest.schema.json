@@ -182,7 +182,7 @@
         "type": { "enum": ["text", "age", "date", "status", "link"] },
         "width": { "type": "string" },
         "description": { "type": "string" },
-        "replaces": { "description": "Thatch 0.4.1, a kind's list: the server's column (or columns) this one takes the place of, by name; status is its status column.", "oneOf": [{ "type": "string", "minLength": 1 }, { "type": "array", "items": { "type": "string", "minLength": 1 } }] }
+        "replaces": { "description": "Thatch 0.4.2, a kind's list: the server's column (or columns) this one takes the place of, by name; status is its status column.", "oneOf": [{ "type": "string", "minLength": 1 }, { "type": "array", "items": { "type": "string", "minLength": 1 } }] }
       }
     },
     "statusRule": {
@@ -256,8 +256,8 @@
         "displayName": { "description": "The kind in the plugin's words: sandbox.", "type": "string" },
         "plural": { "description": "Its plural: sandboxes.", "type": "string" },
         "description": { "type": "string" },
-        "columns": { "description": "Its list's columns, added to the server's (Thatch 0.4.1; before, they took their place).", "type": "array", "items": { "$ref": "#/$defs/column" } },
-        "hideColumns": { "description": "Thatch 0.4.1: the server's columns its list leaves out, by name; status is its status column.", "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "columns": { "description": "Its list's columns, added to the server's (Thatch 0.4.2; before, they took their place).", "type": "array", "items": { "$ref": "#/$defs/column" } },
+        "hideColumns": { "description": "Thatch 0.4.2: the server's columns its list leaves out, by name; status is its status column.", "type": "array", "items": { "type": "string", "minLength": 1 } },
         "status": { "description": "The first rule that holds says the object's tone and words.", "type": "array", "items": { "$ref": "#/$defs/statusRule" } },
         "relations": { "type": "array", "items": { "$ref": "#/$defs/relation" } },
         "notices": {
@@ -377,7 +377,7 @@
         },
         "until": { "description": "follow: what to wait for.", "$ref": "#/$defs/predicate" },
         "gone": { "description": "follow: wait until the object is gone.", "type": "boolean" },
-        "timeout": { "description": "follow: a Go duration, 2m by default; from Thatch 0.4.1 also a template that gives one ({{ answers.wait }}), the default when it gives none.", "type": "string" },
+        "timeout": { "description": "follow: a Go duration, 2m by default; from Thatch 0.4.2 also a template that gives one ({{ answers.wait }}), the default when it gives none.", "type": "string" },
         "progress": { "description": "follow: the path whose values are shown as steps.", "$ref": "#/$defs/jsonPath" }
       }
     },

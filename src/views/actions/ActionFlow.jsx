@@ -378,7 +378,7 @@ function Follow({ step, ctx, kinds, kind, close, navigate, next, undoes }) {
   const began = useRef(Date.now());
   const now = useNow(state === 'watching' ? 1000 : 60000);
   const progress = step.progress || '.status.phase';
-  // its timeout may be a template (Thatch 0.4.1); one that gives no
+  // its timeout may be a template (Thatch 0.4.2); one that gives no
   // duration is the default
   const timeout = useMemo(() => followTimeout(step.timeout, ctx), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {

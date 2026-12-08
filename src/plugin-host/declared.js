@@ -164,7 +164,7 @@ export function glossTerms(text, glossary) {
   return out.sort((a, b) => a[0] - b[0]);
 }
 
-// listColumns are a kind's list's columns (Thatch 0.4.1): the plugin's
+// listColumns are a kind's list's columns (Thatch 0.4.2): the plugin's
 // columns added to the host's (the server's table, without Name), not in
 // their place. A plugin column with replaces (a host column's name, or a
 // list) takes that column's place; hideColumns leaves host columns out.

@@ -4019,7 +4019,7 @@
     "version": "1.0.0",
     "publisher": "acme",
     "engines": {
-     "thatch": ">=0.4.1"
+     "thatch": ">=0.4.2"
     },
     "activation": {
      "apiGroups": [
@@ -4132,7 +4132,7 @@
     "version": "1.0.0",
     "publisher": "acme",
     "engines": {
-     "thatch": ">=0.4.1"
+     "thatch": ">=0.4.2"
     },
     "activation": {
      "apiGroups": [
