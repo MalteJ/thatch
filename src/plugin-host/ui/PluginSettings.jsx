@@ -56,9 +56,10 @@ export function Permissions({ declared, granted, marks = true }) {
 }
 
 // GrantDialog asks the person to grant a plugin what it asks for: at
-// install (fromFile: nobody reviewed it), or for an update that asks for
-// more.
-export function GrantDialog({ manifest, granted = null, fromFile = false, installedVersion = null, onGrant, onCancel }) {
+// install (fromFile: nobody reviewed it; fromMarket: its package checked
+// against the index's SHA-256), or for an update that asks for more.
+export function GrantDialog({ manifest, granted = null, fromFile = false, fromMarket = false, sha256 = '', installedVersion = null, onGrant, onCancel }) {
+  const installs = fromFile || fromMarket;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   useEffect(() => {
@@ -77,7 +78,7 @@ export function GrantDialog({ manifest, granted = null, fromFile = false, instal
     <div className="dialog-back grant-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
       <div className="dialog grant-dialog" role="dialog" aria-label={`Grant ${manifest.name}`}>
         <div className="dialog-head">
-          <h2><Icon name="shield" size={16} /> {installedVersion ? `Update ${manifest.name}?` : fromFile ? `Install ${manifest.name}?` : `Grant ${manifest.name}?`}</h2>
+          <h2><Icon name="shield" size={16} /> {installedVersion && installs ? `Update ${manifest.name}?` : installs ? `Install ${manifest.name}?` : `Grant ${manifest.name}?`}</h2>
           <span className="spacer" />
           <button className="ghost icon-btn" onClick={onCancel} title="Close"><Icon name="x" size={15} /></button>
         </div>
@@ -87,6 +88,8 @@ export function GrantDialog({ manifest, granted = null, fromFile = false, instal
           {manifest.description && <p className="small">{manifest.description}</p>}
         </div>
         {fromFile && <p className="small warn-text"><Icon name="alert" size={13} /> From a file: nobody reviewed it. Install it only if you trust where it comes from.</p>}
+        {fromMarket && <p className="small muted grant-source"><Icon name="shield" size={13} /> From the marketplace: its package is the one its entry pins
+          {sha256 ? <> (SHA-256 <span className="mono" title={sha256}>{sha256.slice(0, 16)}…</span>)</> : null}. The index is not signed yet.</p>}
         <h3 className="small">{more && more.length ? 'It asks for more than you granted:' : 'It asks to:'}</h3>
         <Permissions declared={perms} granted={granted} marks={!!granted} />
         <p className="small muted">Thatch holds it to these, on every request it makes; your own rights in each cluster still apply. It is active only
@@ -97,7 +100,7 @@ export function GrantDialog({ manifest, granted = null, fromFile = false, instal
           <span className="small muted">{granted && !(more && more.length) ? 'Granted already.' : 'Until you grant it, its code does not run and its actions change nothing.'}</span>
           <span className="spacer" />
           <button className="ghost" onClick={onCancel} disabled={busy}>Not now</button>
-          <button className="primary" onClick={go} disabled={busy}><Icon name="check" size={14} /> {fromFile ? 'Grant and install' : 'Grant'}</button>
+          <button className="primary" onClick={go} disabled={busy}><Icon name="check" size={14} /> {installedVersion && installs ? 'Grant and update' : installs ? 'Grant and install' : 'Grant'}</button>
         </div>
       </div>
     </div>

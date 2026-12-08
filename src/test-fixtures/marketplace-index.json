@@ -1,0 +1,173 @@
+{
+  "schema": 1,
+  "generated": "2026-12-08T12:00:00.000Z",
+  "signed": false,
+  "plugins": [
+    {
+      "id": "maltej.feos",
+      "name": "FeOS",
+      "publisher": {
+        "id": "maltej",
+        "name": "Malte Janduda",
+        "github": "MalteJ",
+        "keys": []
+      },
+      "description": "FeOS sandboxes as FeOS means them: tenants, sandboxes, templates, credentials and nodes; sandboxes' idle times and life on a timeline; guided actions to make, pause, hibernate and delete them, and to give agents access.",
+      "repository": "https://github.com/MalteJ/thatch-plugin-feos",
+      "license": "Apache-2.0",
+      "activation": {
+        "apiGroups": [
+          "sandbox.feos.neonephos.org",
+          "sandbox.gardener.cloud"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "url": "https://github.com/MalteJ/thatch-plugin-feos/releases/download/v0.2.0/maltej.feos-0.2.0.thatch",
+          "sha256": "3ce4c3baed7825189e8f1b9a1f7e509b56ed042a3fca9bb07bfb17d77db6c250",
+          "engines": {
+            "thatch": ">=0.1.2"
+          },
+          "permissions": {
+            "kube": [
+              {
+                "group": "sandbox.feos.neonephos.org",
+                "resources": [
+                  "sandboxes"
+                ],
+                "verbs": [
+                  "get",
+                  "list",
+                  "watch",
+                  "create",
+                  "patch",
+                  "delete"
+                ]
+              },
+              {
+                "group": "sandbox.feos.neonephos.org",
+                "resources": [
+                  "sandboxtemplates",
+                  "sandboxnodes",
+                  "httpcredentials"
+                ],
+                "verbs": [
+                  "get",
+                  "list",
+                  "watch"
+                ]
+              },
+              {
+                "group": "sandbox.gardener.cloud",
+                "resources": [
+                  "*"
+                ],
+                "verbs": [
+                  "get",
+                  "list",
+                  "watch"
+                ]
+              },
+              {
+                "group": "",
+                "resources": [
+                  "events"
+                ],
+                "verbs": [
+                  "list",
+                  "watch"
+                ]
+              },
+              {
+                "group": "",
+                "resources": [
+                  "secrets"
+                ],
+                "verbs": [
+                  "list",
+                  "watch"
+                ],
+                "metadataOnly": true
+              },
+              {
+                "group": "",
+                "resources": [
+                  "namespaces",
+                  "serviceaccounts"
+                ],
+                "verbs": [
+                  "get",
+                  "list",
+                  "watch",
+                  "create"
+                ]
+              },
+              {
+                "group": "rbac.authorization.k8s.io",
+                "resources": [
+                  "rolebindings"
+                ],
+                "verbs": [
+                  "get",
+                  "list",
+                  "watch",
+                  "create"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "suggestion": "This cluster runs FeOS sandboxes. The FeOS plugin knows them — install it?"
+    },
+    {
+      "id": "acme.widgets",
+      "name": "Widgets",
+      "publisher": {
+        "id": "acme",
+        "name": "Acme",
+        "github": "acme",
+        "keys": []
+      },
+      "description": "Widgets as Acme means them.",
+      "repository": "https://github.com/acme/thatch-plugin-widgets",
+      "license": "MIT",
+      "activation": {
+        "apiGroups": [
+          "widgets.acme.io"
+        ]
+      },
+      "versions": []
+    },
+    {
+      "id": "acme.gadgets",
+      "name": "Gadgets",
+      "publisher": {
+        "id": "acme",
+        "name": "Acme",
+        "github": "acme",
+        "keys": []
+      },
+      "description": "Gadgets, for a later Thatch.",
+      "repository": "https://github.com/acme/thatch-plugin-gadgets",
+      "license": "MIT",
+      "activation": {
+        "apiGroups": [
+          "gadgets.acme.io"
+        ]
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "https://github.com/acme/thatch-plugin-gadgets/releases/download/v1.0.0/acme.gadgets-1.0.0.thatch",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "engines": {
+            "thatch": ">=9.0.0"
+          },
+          "permissions": {}
+        }
+      ]
+    }
+  ]
+}

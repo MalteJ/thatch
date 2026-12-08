@@ -2,14 +2,14 @@
   "$schema": "https://maltej.github.io/thatch/plugin-manifest.schema.json",
   "id": "maltej.feos",
   "name": "FeOS",
-  "version": "0.3.0",
+  "version": "0.2.0",
   "publisher": "maltej",
   "description": "FeOS sandboxes as FeOS means them: tenants, sandboxes, templates, credentials and nodes; sandboxes' idle times and life on a timeline; guided actions to make, pause, hibernate and delete them, and to give agents access.",
   "homepage": "https://github.com/MalteJ/thatch-plugin-feos",
   "repository": "https://github.com/MalteJ/thatch-plugin-feos",
   "license": "Apache-2.0",
   "engines": {
-    "thatch": ">=0.2.0"
+    "thatch": ">=0.1.2"
   },
   "activation": {
     "apiGroups": [

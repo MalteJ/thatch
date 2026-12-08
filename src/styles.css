@@ -810,6 +810,52 @@ h3.gap { margin-top: var(--s5); }
 .plugin-problem { color: var(--danger); }
 .plugin-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; }
 .plugin-none { padding: 18px; border: 1px dashed var(--border); border-radius: var(--r); text-align: center; }
+/* a dialog opened from the top bar (its menu) is inside it: its spacers are its own */
+.topbar .dialog .spacer { display: block; }
+.plugins-dialog { width: min(820px, calc(100vw - 32px)); max-height: 82vh; }
+.plugins-dialog .tabs { margin: 0 calc(-1 * var(--s5)); padding: 0 var(--s5); }
+.plugins-body { display: flex; flex-direction: column; gap: var(--s3); min-height: 280px; }
+.plugin-update { display: flex; align-items: center; gap: var(--s2); color: var(--accent); }
+.plugin-update .icon { flex: none; }
+
+/* the marketplace (ADR 0010) */
+.market-tools { justify-content: space-between; }
+.market-state { display: inline-flex; align-items: center; gap: var(--s2); }
+.market-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--s3); }
+.market-card { display: flex; flex-direction: column; align-items: stretch; gap: var(--s2); padding: var(--s3) var(--s4); text-align: left; white-space: normal;
+  height: auto; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--border-soft); border-radius: var(--r); cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
+.market-card:hover { border-color: rgba(var(--accent-rgb), .5); background: var(--panel2); }
+.market-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.market-card-head { display: flex; align-items: center; gap: var(--s2); }
+.market-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.market-icon { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-sm); color: var(--accent);
+  background: rgba(var(--accent-rgb), .12); }
+.market-icon.big { width: 44px; height: 44px; border-radius: var(--r); }
+.market-desc { margin: 0; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.market-card-foot { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
+.market-card-foot .spacer { flex: 1; }
+.chip.on { color: var(--accent); border-color: rgba(var(--accent-rgb), .45); background: rgba(var(--accent-rgb), .1); }
+.chip.market-state-ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
+.chip.market-state-accent { color: var(--accent); border-color: rgba(var(--accent-rgb), .45); }
+.chip.market-state-muted { color: var(--muted); }
+.market-page { display: flex; flex-direction: column; gap: var(--s3); }
+.market-page > .ghost:first-child { align-self: flex-start; }
+.market-page-head { display: flex; align-items: center; gap: var(--s3); }
+.market-page-head .spacer { flex: 1; }
+.market-page-title h3 { margin: 0; font-size: var(--fs-xl); display: flex; align-items: baseline; gap: var(--s2); }
+.market-page h4 { margin: var(--s2) 0 0; }
+.market-facts { margin: 0; }
+.market-versions { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.market-trust { display: flex; align-items: flex-start; gap: var(--s2); padding: var(--s2) var(--s3); border-radius: var(--r-sm); background: var(--panel2); }
+.market-trust .icon { flex: none; margin-top: 2px; }
+.grant-source .icon { vertical-align: -2px; margin-right: var(--s1); }
+
+/* a recommendation, once, under a cluster's top bar */
+.recommend { display: flex; align-items: center; gap: var(--s3); margin: var(--s3) var(--s6) 0; padding: var(--s2) var(--s3) var(--s2) var(--s4);
+  border: 1px solid rgba(var(--accent-rgb), .35); border-radius: var(--r); background: rgba(var(--accent-rgb), .08); font-size: var(--fs); }
+.recommend > .icon { color: var(--accent); flex: none; }
+.recommend-text { flex: 1; min-width: 0; }
 
 /* ===================================================== 12. command palette */
 .cmdk-back { position: fixed; inset: 0; z-index: 70; background: var(--overlay); display: flex; justify-content: center; align-items: flex-start; padding-top: 14vh;
