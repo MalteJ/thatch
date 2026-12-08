@@ -103,6 +103,8 @@ export function load(installed, warn = (msg) => console.warn(msg), thatch = '') 
   return (installed || []).map((it) => {
     const m = it && it.manifest;
     const p = problems(m);
+    // a dev plugin's skills, checked as an install checks them (vite.config.js)
+    if (it && Array.isArray(it.skillProblems)) p.push(...it.skillProblems);
     if (!p.length && ids.has(m.id)) p.push(`${m.id} is there twice`);
     if (!p.length && it.id && it.id !== m.id) p.push(`it is installed as ${it.id}, but its manifest says ${m.id}`);
     const id = (isObj(m) && isStr(m.id) && m.id) || (it && it.id) || '?';

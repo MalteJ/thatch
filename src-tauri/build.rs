@@ -37,6 +37,7 @@ const COMMANDS: &[&str] = &[
     "plugin_add_kubeconfig",
     "plugin_describe_kubeconfig",
     "plugin_add_linked_context",
+    "plugin_skills",
     "marketplace_index",
     "marketplace_inspect",
     "marketplace_install",

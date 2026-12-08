@@ -19,6 +19,7 @@ pub mod grants;
 pub mod market;
 pub mod permits;
 pub mod protocol;
+pub mod skills;
 pub mod validate;
 
 pub use grants::{Grant, Grants};
@@ -131,6 +132,27 @@ pub fn unpack(zip_bytes: &[u8], dir: &Path) -> Result<Manifest, String> {
         total = total.saturating_add(f.size());
         if total > MAX_UNPACKED {
             return Err(format!("the package is larger than {} MB unpacked", MAX_UNPACKED / 1024 / 1024));
+        }
+    }
+    // Its skills (skills.rs): text only, nothing executable, small; else
+    // the package is refused.
+    let dirs: Vec<String> = skills::declared(&manifest.manifest).into_iter().map(|(_, d)| format!("{d}/")).collect();
+    if !dirs.is_empty() {
+        let mut found: Vec<(String, Option<u32>, Vec<u8>)> = Vec::new();
+        for i in 0..z.len() {
+            let f = z.by_index(i).map_err(|e| format!("the package cannot be read: {e}"))?;
+            let name = f.name().map_err(|e| format!("the package has an entry whose name cannot be read: {e}"))?.into_owned();
+            let name = name.strip_prefix("./").unwrap_or(&name).to_string();
+            if f.is_dir() || !dirs.iter().any(|d| name.starts_with(d)) {
+                continue;
+            }
+            let mode = f.unix_mode();
+            found.push((name.clone(), mode, read_limited(f, skills::MAX_SKILLS, &name)?));
+        }
+        let files: Vec<skills::File> = found.iter().map(|(p, m, d)| skills::File { path: p, mode: *m, data: d }).collect();
+        let p = skills::problems(&manifest.manifest, &files);
+        if !p.is_empty() {
+            return Err(format!("the package's skills are refused: {}", p.join("; ")));
         }
     }
     let mut written: u64 = 0;
@@ -262,6 +284,11 @@ impl Plugins {
                 unpack(&bytes, &staging)?
             } else {
                 let m = parse_manifest(&bytes)?;
+                // A bare manifest has no skill's files.
+                let p = skills::problems(&m.manifest, &[]);
+                if !p.is_empty() {
+                    return Err(format!("{} declares skills, which only a package can bring: {}", m.id, p.join("; ")));
+                }
                 std::fs::write(staging.join(MANIFEST), &bytes).map_err(|e| e.to_string())?;
                 m
             };
@@ -437,5 +464,45 @@ mod tests {
         assert!(Plugins::new(data.path()).for_thatch("0.2.0-dev").install_file(&bare).is_ok());
         std::fs::write(&bare, br#"{"id":"feos.sandboxes","version":"1.5.0","engines":{"thatch":"^0.2"}}"#).unwrap();
         assert!(Plugins::new(data.path()).for_thatch("0.2.7").install_file(&bare).is_ok());
+    }
+
+    fn zip_with_modes(entries: &[(&str, &[u8], u32)]) -> Vec<u8> {
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, data, mode) in entries {
+            w.start_file(*name, zip::write::SimpleFileOptions::default().unix_permissions(*mode)).unwrap();
+            w.write_all(data).unwrap();
+        }
+        w.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn installs_a_skill_and_refuses_one_that_could_run() {
+        let data = tempfile::tempdir().unwrap();
+        let p = Plugins::new(data.path());
+        let m = br#"{"id":"maltej.feos","version":"0.3.1","contributions":{"skills":[{"id":"feos","path":"skills/feos"}]}}"#;
+        let md = b"---\nname: feos\ndescription: Operate FeOS sandboxes.\n---\n# FeOS\n";
+        let pkg = data.path().join("p.thatch");
+        std::fs::write(&pkg, zip_with_modes(&[(MANIFEST, m, 0o644), ("skills/feos/SKILL.md", md, 0o644), ("skills/feos/kubectl.md", b"# kubectl", 0o644)])).unwrap();
+        p.install_file(&pkg).unwrap();
+        assert!(data.path().join("plugins/maltej.feos/skills/feos/SKILL.md").is_file());
+        let s = skills::active(&p, &[], |_| true);
+        assert!(s.is_empty(), "no activation: not for this cluster");
+        let s = skills::read(&p.dir().join("maltej.feos"), "maltej.feos", &p.installed("maltej.feos").unwrap().manifest);
+        assert_eq!(s[0].files.len(), 2);
+
+        for (entries, why) in [
+            (vec![(MANIFEST, &m[..], 0o644), ("skills/feos/SKILL.md", &md[..], 0o644), ("skills/feos/run.sh", &b"#!/bin/sh"[..], 0o644)], "run.sh is not a text file"),
+            (vec![(MANIFEST, &m[..], 0o644), ("skills/feos/SKILL.md", &md[..], 0o755)], "SKILL.md is executable"),
+            (vec![(MANIFEST, &m[..], 0o644), ("skills/feos/x.md", &b"# x"[..], 0o644)], "has no skills/feos/SKILL.md"),
+        ] {
+            std::fs::write(&pkg, zip_with_modes(&entries)).unwrap();
+            let err = p.install_file(&pkg).unwrap_err();
+            assert!(err.contains(why), "{err}");
+        }
+        // the installed one stays as it was
+        assert_eq!(p.installed("maltej.feos").unwrap().version, "0.3.1");
+        let bare = data.path().join("m.json");
+        std::fs::write(&bare, m).unwrap();
+        assert!(p.install_file(&bare).unwrap_err().contains("only a package"));
     }
 }

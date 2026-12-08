@@ -257,6 +257,13 @@ take a Thatch before 0.4.0 (as for 0.3.0 above); the rest is read by
 - **The namespace picker:** `namespace.from` may be one query, and a
   query's `path` reads the namespace in each object (a Project's
   `.spec.namespace`).
+- **Skills for Claude** (ADR 0008, ADR 0012), optional:
+  `contributions.skills: [{ id, path: "skills/<name>" }]`, a folder with
+  a `SKILL.md` (frontmatter `name`, `description`) and reference files,
+  text only, at most 256 KB a skill and 1 MB a plugin, checked at
+  install. A plugin brings a skill when its objects are not general
+  knowledge; its actions and flows reach Claude as tools anyway, with
+  their descriptions.
 - **Attention rules** may have a `lookup` (one or a list): the object
   of a kind whose name is at a path of this one, and a value in it at a
   JSONPath template, read by `when` and `title` as `lookup.<as>` (a

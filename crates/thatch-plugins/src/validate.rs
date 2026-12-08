@@ -773,6 +773,24 @@ pub fn contribution_problems(c: &Obj, has_main: bool) -> Vec<String> {
     for (i, f) in flows.iter().enumerate() {
         p.extend(flow_problems(f, &format!("contributions.flows[{i}]"), &ids, &flow_ids, c, has_main));
     }
+    // Skills for Claude (Thatch 0.4, skills.rs): their files are checked
+    // at install; here their shape.
+    let mut skill_ids: Vec<&str> = Vec::new();
+    for (i, s) in list_of(c.get("skills"), "contributions.skills", &mut p).iter().enumerate() {
+        let at = format!("contributions.skills[{i}]");
+        let Some(id) = str_of(s.get("id")).filter(|x| id_like(x)) else {
+            p.push(format!("{at} has no id"));
+            continue;
+        };
+        if skill_ids.contains(&id) {
+            p.push(format!("{at}.id is there twice"));
+        }
+        skill_ids.push(id);
+        let path_ok = str_of(s.get("path")).and_then(|x| x.strip_prefix("skills/")).map(|x| x.strip_suffix('/').unwrap_or(x)).is_some_and(id_like);
+        if !path_ok {
+            p.push(format!("{at}.path is not a folder skills/<name>"));
+        }
+    }
     // A notice's action is one of the plugin's own.
     for (i, k) in c.get("kinds").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default().iter().enumerate() {
         for (j, n) in k.get("notices").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default().iter().enumerate() {

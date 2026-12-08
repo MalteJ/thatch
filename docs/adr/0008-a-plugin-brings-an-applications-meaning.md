@@ -115,6 +115,29 @@ holds:
 Most plugins need nothing else. A plugin with only a manifest has no
 code that runs.
 
+### Skills for Claude (0.4)
+
+- A plugin may bring **skills for Claude** (ADR 0012), optional:
+  `contributions.skills: [{ id, path }]`, each a folder
+  `skills/<name>` of its package with a `SKILL.md` in Claude Code's
+  skill format (frontmatter `name`, `description`) and reference files.
+- **The rule of thumb:** a plugin brings a skill when its objects are
+  not general knowledge (FeOS, IronCore), not for Istio or Gardener,
+  which a language model knows. Its actions and flows reach Claude as
+  tools anyway, with their descriptions; a skill says what they mean
+  and when to use which.
+- A skill is text: `.md`, `.json`, `.yaml`, UTF-8, nothing executable,
+  at most 256 KB a skill and 1 MB a plugin. A package that breaks this
+  is refused at install, by the backend and alike in the window's dev
+  checks (`skills.rs`, `skills.js`, `testdata/skills.json`). It is
+  installed with the package, in `plugins/<id>/skills/…`.
+- It is not a permission: it reads and changes nothing. The grant
+  dialog and the catalogue note it ("brings a skill for Claude").
+- The backend gives the skills of the plugins that run in a window's
+  context (turned on, valid, granted, activated by the cluster's API
+  groups) as folders to read and as their texts
+  (`skills_of_window`, `plugin_skills`).
+
 ### Its code, isolated
 
 - **A frame of its own.** A plugin's views and its steps' logic run in

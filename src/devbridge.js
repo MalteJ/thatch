@@ -331,6 +331,12 @@ export const thatch = {
     emit(listeners.contexts, s);
     return { contexts: [d.contexts[0].name], state: s };
   },
+  // The dev server reads the skills (vite.config.js, /__dev/skills),
+  // without the activation check: those of every dev plugin.
+  pluginSkills: async () => {
+    const r = await fetch('/__dev/skills');
+    return r.ok ? r.json() : [];
+  },
   pluginAddLinkedContext: async (plugin, { name, badge, path, body, kubeconfigPath, expiresPath }) => {
     const source = CONTEXT;
     const all = linkedDev();

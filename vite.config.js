@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { declared as skillsOf, frontmatter, problems as skillProblems } from './src/plugin-host/skills.js';
 
 const FRAME = path.resolve('crates/thatch-plugins/frame');
 const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json',
@@ -20,6 +21,26 @@ const frameCsp = (o, id) => {
 };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+// skillFiles are the files of a dev plugin's skills, as the backend sees
+// a package's at install (skills.js checks them the same way).
+function skillFiles(dir, manifest) {
+  const out = [];
+  const walk = (abs, rel) => {
+    let es = [];
+    try { es = fs.readdirSync(abs, { withFileTypes: true }); } catch { return; }
+    for (const e of es) {
+      const r = `${rel}/${e.name}`;
+      if (e.isDirectory()) walk(path.join(abs, e.name), r);
+      else if (e.isFile()) {
+        const p = path.join(abs, e.name);
+        out.push({ path: r, mode: fs.statSync(p).mode & 0o777, bytes: [...fs.readFileSync(p)] });
+      }
+    }
+  };
+  for (const s of skillsOf(manifest)) walk(path.resolve(dir, s.path), s.path);
+  return out;
+}
+
 // devPlugins serves, in dev only, GET /__dev/plugins: the Thatch plugins in
 // the directories that THATCH_DEV_PLUGINS names (a path list), as
 // [{ id, version, enabled, manifest }], each its thatch-plugin.json.
@@ -32,7 +53,7 @@ function devPlugins() {
     const file = path.resolve(dir, 'thatch-plugin.json');
     try {
       const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
-      return [{ id: manifest.id, version: manifest.version, enabled: true, manifest, dir: path.resolve(dir) }];
+      return [{ id: manifest.id, version: manifest.version, enabled: true, manifest, dir: path.resolve(dir), skillProblems: skillProblems(manifest, skillFiles(dir, manifest)) }];
     } catch (e) {
       console.warn(`THATCH_DEV_PLUGINS: ${file}: ${e.message}`);
       return [];
@@ -51,6 +72,16 @@ function devPlugins() {
     name: 'thatch-dev-plugins',
     apply: 'serve',
     configureServer(server) {
+      server.middlewares.use('/__dev/skills', (req, res) => {
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify(read().filter((p) => !p.skillProblems.length).flatMap((p) => skillsOf(p.manifest).map((s) => {
+          const files = skillFiles(p.dir, { contributions: { skills: [s] } })
+            .map((f) => ({ path: f.path.slice(s.path.length + 1), text: Buffer.from(f.bytes).toString('utf8') }))
+            .sort((a, b) => (a.path === 'SKILL.md' ? -1 : b.path === 'SKILL.md' ? 1 : a.path < b.path ? -1 : 1));
+          const fm = files[0] && files[0].path === 'SKILL.md' ? frontmatter(files[0].text) : null;
+          return { plugin: p.id, id: s.id, name: fm ? fm.name : s.id, description: fm ? fm.description : '', dir: path.resolve(p.dir, s.path), files };
+        }))));
+      });
       server.middlewares.use('/__dev/plugins', (req, res) => {
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify(read().map(({ dir, ...p }) => p)));

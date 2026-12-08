@@ -42,6 +42,7 @@
     "allow-plugin-add-kubeconfig",
     "allow-plugin-describe-kubeconfig",
     "allow-plugin-add-linked-context",
+    "allow-plugin-skills",
     "allow-marketplace-index",
     "allow-marketplace-inspect",
     "allow-marketplace-install"

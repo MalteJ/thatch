@@ -473,6 +473,86 @@
    "problems": []
   },
   {
+   "why": "a skill for Claude",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.4.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "permissions": {
+     "kubeconfigs": {
+      "add": true,
+      "why": "open a shoot"
+     }
+    },
+    "contributions": {
+     "skills": [
+      {
+       "id": "feos",
+       "path": "skills/feos"
+      }
+     ]
+    }
+   },
+   "problems": []
+  },
+  {
+   "why": "skills that are not { id, path: skills/<name> }",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.4.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "permissions": {
+     "kubeconfigs": {
+      "add": true,
+      "why": "open a shoot"
+     }
+    },
+    "contributions": {
+     "skills": [
+      {
+       "id": "feos",
+       "path": "../feos"
+      },
+      {
+       "id": "feos",
+       "path": "skills/feos/"
+      },
+      {
+       "path": "skills/x"
+      },
+      {
+       "id": "x",
+       "path": "skills/a/b"
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.skills[0].path is not a folder skills/<name>",
+    "contributions.skills[1].id is there twice",
+    "contributions.skills[2] has no id",
+    "contributions.skills[3].path is not a folder skills/<name>"
+   ]
+  },
+  {
    "why": "kubeconfigs: add, but for a Thatch before 0.4.0",
    "manifest": {
     "id": "acme.widgets",
