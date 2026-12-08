@@ -1,0 +1,133 @@
+// SPDX-FileCopyrightText: Malte Janduda
+// SPDX-License-Identifier: Apache-2.0
+
+// Plugins (ADR 0008), declared only: a plugin is its manifest,
+// thatch-plugin.json, and nothing of it runs. The backend keeps the
+// installed ones (thatch.plugins()); Thatch bundles none. For now a
+// plugin contributes only its kinds' timeline profiles (ADR 0005), and is
+// active in a window whose cluster serves one of its activation groups.
+
+const TONES = ['good', 'wait', 'warn', 'sleep', 'bad', 'off'];
+
+const isStr = (v) => typeof v === 'string';
+const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
+const strs = (v) => Array.isArray(v) && v.every(isStr);
+const strMap = (v) => isObj(v) && Object.values(v).every(isStr);
+
+function regex(src) {
+  try { new RegExp(src); return true; } catch { return false; }
+}
+
+// timelineProblems are what is wrong with a timeline profile: its shape,
+// as lifeOf (timeline.js) reads it.
+export function timelineProblems(t, at = 'timeline') {
+  const p = [];
+  if (!isObj(t)) return [`${at} is not an object`];
+  if (t.phases !== undefined && !strs(t.phases) && !strMap(t.phases)) p.push(`${at}.phases is neither a list nor a map of names`);
+  if (t.quiet !== undefined && !strs(t.quiet)) p.push(`${at}.quiet is not a list of names`);
+  if (t.operations !== undefined) {
+    if (!isObj(t.operations)) p.push(`${at}.operations is not an object`);
+    else for (const [k, o] of Object.entries(t.operations)) {
+      if (isStr(o)) continue;
+      if (!isObj(o)
+        || (o.ends !== undefined && !strs(o.ends))
+        || (o.fails !== undefined && !strs(o.fails))
+        || (o.leaves !== undefined && typeof o.leaves !== 'boolean')) p.push(`${at}.operations.${k} is neither a phase nor { ends, fails, leaves }`);
+    }
+  }
+  if (t.calls !== undefined) {
+    for (const [i, c] of (Array.isArray(t.calls) ? t.calls : [t.calls]).entries()) {
+      const ca = `${at}.calls` + (Array.isArray(t.calls) ? `[${i}]` : '');
+      if (!isObj(c) || !isStr(c.reason)) { p.push(`${ca} has no reason`); continue; }
+      if (c.label !== undefined && !isStr(c.label)) p.push(`${ca}.label is not a string`);
+      for (const k of ['name', 'took', 'exit', 'failed']) {
+        if (c[k] !== undefined && !(isStr(c[k]) && regex(c[k]))) p.push(`${ca}.${k} is not a regular expression`);
+      }
+    }
+  }
+  if (t.phaseField !== undefined && !isStr(t.phaseField)) p.push(`${at}.phaseField is not a string`);
+  if (t.tones !== undefined && !(isObj(t.tones) && Object.values(t.tones).every((v) => TONES.includes(v)))) {
+    p.push(`${at}.tones has a tone other than ${TONES.join(', ')}`);
+  }
+  if (t.icons !== undefined && !strMap(t.icons)) p.push(`${at}.icons is not a map of icon names`);
+  if (t.children !== undefined && !(Array.isArray(t.children) && t.children.every((c) => isObj(c) && isStr(c.group) && isStr(c.kind)))) {
+    p.push(`${at}.children is not a list of { group, kind }`);
+  }
+  return p;
+}
+
+// problems are what is wrong with a manifest; none when it is fine.
+export function problems(m) {
+  if (!isObj(m)) return ['the manifest is not an object'];
+  const p = [];
+  for (const k of ['id', 'name', 'version', 'publisher']) if (!isStr(m[k]) || !m[k]) p.push(`${k} is missing`);
+  if (isStr(m.id) && isStr(m.publisher) && !m.id.startsWith(m.publisher + '.')) p.push('id is not publisher.name');
+  if (!isObj(m.engines) || !isStr(m.engines.thatch)) p.push('engines.thatch is missing');
+  if (!isObj(m.activation) || !strs(m.activation.apiGroups) || !m.activation.apiGroups.length) p.push('activation.apiGroups is missing');
+  if (m.permissions !== undefined) {
+    const kube = isObj(m.permissions) ? m.permissions.kube : null;
+    if (kube !== undefined && !(Array.isArray(kube) && kube.every((r) => isObj(r) && isStr(r.group) && strs(r.resources) && strs(r.verbs)))) {
+      p.push('permissions.kube is not a list of { group, resources, verbs }');
+    }
+  }
+  const kinds = isObj(m.contributions) ? m.contributions.kinds : undefined;
+  if (m.contributions !== undefined && !isObj(m.contributions)) p.push('contributions is not an object');
+  if (kinds !== undefined) {
+    if (!Array.isArray(kinds)) p.push('contributions.kinds is not a list');
+    else kinds.forEach((k, i) => {
+      const at = `contributions.kinds[${i}]`;
+      if (!isObj(k) || !isStr(k.group) || !isStr(k.kind) || !k.kind) { p.push(`${at} has no group and kind`); return; }
+      if (k.timeline !== undefined) p.push(...timelineProblems(k.timeline, `${at}.timeline`));
+    });
+  }
+  return p;
+}
+
+// load reads the installed plugins, as thatch.plugins() gives them
+// ([{ id, version, enabled, manifest }]): each with its manifest, its
+// profiles and its problems. A plugin whose manifest is wrong, or whose
+// id came before, is skipped with a warning: it has problems and no
+// profiles, and is never active.
+export function load(installed, warn = (msg) => console.warn(msg)) {
+  const ids = new Set();
+  return (installed || []).map((it) => {
+    const m = it && it.manifest;
+    const p = problems(m);
+    if (!p.length && ids.has(m.id)) p.push(`${m.id} is there twice`);
+    if (!p.length && it.id && it.id !== m.id) p.push(`it is installed as ${it.id}, but its manifest says ${m.id}`);
+    const id = (isObj(m) && isStr(m.id) && m.id) || (it && it.id) || '?';
+    if (p.length) warn(`Thatch skips the plugin ${id}: ${p.join('; ')}.`);
+    else ids.add(m.id);
+    const ok = !p.length;
+    const profiles = ok ? ((m.contributions && m.contributions.kinds) || [])
+      .filter((k) => k.timeline)
+      .map((k) => Object.freeze({ ...k.timeline, group: k.group, kind: k.kind, plugin: m.id })) : [];
+    return Object.freeze({
+      id,
+      name: (ok && m.name) || id,
+      version: (ok && m.version) || (it && it.version) || '',
+      publisher: (ok && m.publisher) || '',
+      enabled: !!(it && it.enabled),
+      groups: ok ? m.activation.apiGroups : [],
+      manifest: m,
+      problems: p,
+      profiles,
+    });
+  });
+}
+
+// active are the plugins that a cluster's groups (its discovery) make
+// useful: those enabled, without problems, that activate on one of them.
+export function active(plugins, groups) {
+  const has = groups instanceof Set ? groups : new Set(groups || []);
+  return (plugins || []).filter((p) => p.enabled && !p.problems.length && p.groups.some((g) => has.has(g)));
+}
+
+// pluginProfile is an active plugin's profile of a group's kind, or null.
+export function pluginProfile(plugins, group, kind) {
+  for (const p of plugins || []) {
+    const f = p.profiles.find((x) => x.group === (group || '') && x.kind === kind);
+    if (f) return f;
+  }
+  return null;
+}

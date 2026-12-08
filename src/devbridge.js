@@ -1,0 +1,196 @@
+// SPDX-FileCopyrightText: Malte Janduda
+// SPDX-License-Identifier: Apache-2.0
+
+// A fake bridge (docs/bridge.md) for a browser on `npm run dev`, where
+// there is no main process: one context, feos-sandboxes, whose cluster is
+// the `kubectl proxy` behind /kube (vite.config.js), which transport.js
+// reaches with fetch. bridge.js exports it outside Tauri.
+//
+// The URL says what to show:
+//   ?start    the start window, which lists the contexts
+//   ?exec     connect() as an exec plugin would: a device code first
+//   ?update   an update that is ready
+//   ?fail     connect() fails as if the server could not be reached
+//   ?demo     more kubeconfigs in the start window: an exec plugin's
+//             context, and a file that cannot be read
+
+const params = new URLSearchParams(location.search);
+const PREFS = 'thatch-dev-prefs';
+const CONTEXT = 'feos-sandboxes';
+
+const listeners = { contexts: new Set(), exec: new Set(), update: new Set(), drop: new Set(), plugins: new Set() };
+const sub = (set) => (cb) => { set.add(cb); return () => set.delete(cb); };
+const emit = (set, v) => set.forEach((cb) => { try { cb(v); } catch { /* theirs */ } });
+const later = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function prefs() {
+  try { return JSON.parse(localStorage.getItem(PREFS) || '{}'); } catch { return {}; }
+}
+
+const extra = []; // sources added in this page
+
+// DEMO are made-up contexts, for the start window only: they connect to
+// nothing.
+const DEMO = params.has('demo') ? {
+  contexts: [
+    { name: 'garden-dev--shoot-a', cluster: 'shoot-a', server: 'https://api.shoot-a.example.org', user: 'shoot-a-oidc', namespace: 'team-a',
+      exec: true, execCommand: 'gardenlogin', source: 'default:/home/dev/.kube/config', readOnly: false, color: null },
+    { name: 'prod-eu', cluster: 'prod-eu', server: 'https://prod-eu.example.org:6443', user: 'admin', namespace: null,
+      exec: true, execCommand: 'kubelogin', source: 'default:/home/dev/.kube/config', readOnly: true, color: '#e5484d' },
+  ],
+  sources: [
+    { id: 'default:/home/dev/.kube/config', kind: 'default', path: '/home/dev/.kube/config', label: '/home/dev/.kube/config', error: null, contexts: 2 },
+    { id: 'file:/home/dev/old.yaml', kind: 'file', path: '/home/dev/old.yaml', label: '/home/dev/old.yaml',
+      error: 'open /home/dev/old.yaml: no such file or directory', contexts: 0 },
+  ],
+} : { contexts: [], sources: [] };
+
+function state() {
+  const p = prefs()[CONTEXT] || {};
+  return {
+    contexts: [{
+      name: CONTEXT, cluster: CONTEXT, server: location.origin + '/kube', user: 'feos-sandboxes-admin', namespace: 'default',
+      exec: false, execCommand: null, source: 'env:/home/dev/.kube/feos-sandboxes.yaml',
+      readOnly: !!p.readOnly, color: p.color || null,
+    }, ...DEMO.contexts.map((c) => ({ ...c, ...(prefs()[c.name] || {}) }))],
+    current: CONTEXT,
+    sources: [
+      { id: 'env:/home/dev/.kube/feos-sandboxes.yaml', kind: 'env', path: '/home/dev/.kube/feos-sandboxes.yaml',
+        label: 'kubectl proxy on :8001 (npm run dev)', error: null, contexts: 1 },
+      ...DEMO.sources,
+      ...extra,
+    ],
+    encryption: !params.has('noencrypt') && !params.has('demo'),
+  };
+}
+
+let update = params.has('update')
+  ? { status: 'ready', auto: true, version: '0.1.1', notes: 'Fixes.' }
+  : { status: 'unsupported', auto: true, version: '0.1.1', url: 'https://github.com/MalteJ/thatch/releases' };
+
+// A file dropped on the page has no path in a browser: the dev bridge
+// makes one of its name.
+if (typeof document !== 'undefined') {
+  document.addEventListener('dragover', (e) => { if (listeners.drop.size) e.preventDefault(); });
+  document.addEventListener('drop', (e) => {
+    if (!listeners.drop.size) return;
+    e.preventDefault();
+    const paths = [...(e.dataTransfer && e.dataTransfer.files || [])].map((f) => '/home/dev/dropped/' + f.name);
+    if (paths.length) emit(listeners.drop, paths);
+  });
+}
+
+const PLUGINS_OFF = 'thatch-dev-plugins-off';
+const readJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+
+async function devPlugins() {
+  if (params.has('noplugins')) return [];
+  let list = [];
+  try {
+    const r = await fetch('/__dev/plugins');
+    if (r.ok) list = await r.json();
+  } catch { /* no dev server: none */ }
+  const off = new Set(readJSON(PLUGINS_OFF, []));
+  return list.map((p) => ({ ...p, enabled: !off.has(p.id) }));
+}
+
+export const thatch = {
+  dev: true,
+  platform: /Win/.test(navigator.userAgent) ? 'windows' : /Mac/.test(navigator.userAgent) ? 'macos' : 'linux',
+  ready: async () => {},
+  version: async () => '0.1.0-dev',
+  openExternal: async (url) => { window.open(url, '_blank', 'noopener'); },
+  setTheme: async () => {}, // a browser has no title bar of its own
+  window: async () => ({ context: params.has('start') ? null : CONTEXT, label: params.has('start') ? 'main' : 'ctx-1' }),
+
+  contexts: async () => state(),
+  // Plugins: those in the directories that THATCH_DEV_PLUGINS names,
+  // which the dev server reads (vite.config.js, /__dev/plugins). ?noplugins
+  // has none. Turning one off is kept in this browser's storage.
+  plugins: devPlugins,
+  onPlugins: sub(listeners.plugins),
+  installPluginFile: async () => {
+    throw new Error('The dev bridge installs no plugins: name the plugin\'s directory in THATCH_DEV_PLUGINS and restart npm run dev.');
+  },
+  removePlugin: async () => {
+    throw new Error('The dev bridge removes no plugins: take the plugin\'s directory out of THATCH_DEV_PLUGINS.');
+  },
+  setPluginEnabled: async (id, on) => {
+    const off = new Set(readJSON(PLUGINS_OFF, []));
+    if (on) off.delete(id); else off.add(id);
+    localStorage.setItem(PLUGINS_OFF, JSON.stringify([...off]));
+    const list = await devPlugins();
+    emit(listeners.plugins, list);
+    return list;
+  },
+  onContexts: sub(listeners.contexts),
+  addKubeconfigFile: async (path) => {
+    const p = path || '/home/dev/picked/kubeconfig';
+    if (!extra.some((s) => s.path === p)) {
+      extra.push({ id: 'file:' + p, kind: 'file', path: p, label: p, error: 'The dev bridge reads no files.', contexts: 0 });
+    }
+    const s = state();
+    emit(listeners.contexts, s);
+    return s;
+  },
+  onFileDrop: sub(listeners.drop),
+  addKubeconfigText: async (text, label) => {
+    if (!/\bclusters\s*:/.test(text) || !/\bcontexts\s*:/.test(text)) throw new Error('This is not a kubeconfig: it has no clusters and contexts.');
+    extra.push({ id: 'pasted:' + crypto.randomUUID(), kind: 'pasted', path: null, label: label || 'pasted', error: null, contexts: 0 });
+    const s = state();
+    emit(listeners.contexts, s);
+    return s;
+  },
+  removeSource: async (id) => {
+    const i = extra.findIndex((s) => s.id === id);
+    if (i >= 0) extra.splice(i, 1);
+    const s = state();
+    emit(listeners.contexts, s);
+    return s;
+  },
+  setContextPrefs: async (name, p) => {
+    const all = prefs();
+    all[name] = { ...(all[name] || {}), ...p };
+    localStorage.setItem(PREFS, JSON.stringify(all));
+    const s = state();
+    emit(listeners.contexts, s);
+    return s;
+  },
+  openContext: async () => { window.open(location.pathname + '#/', '_blank'); },
+
+  connect: async () => {
+    if (params.has('exec')) {
+      emit(listeners.exec, { text: 'To sign in, use a web browser to open the page https://microsoft.com/devicelogin and enter the code DEV-1234 to authenticate.' });
+      await later(2500);
+    }
+    if (params.has('fail')) return { ok: false, kind: 'unreachable', error: 'dial tcp 10.0.0.1:443: i/o timeout' };
+    try {
+      const r = await fetch('/kube/version');
+      if (!r.ok) return { ok: false, kind: r.status === 401 ? 'unauthorized' : 'unreachable', error: `${r.status} ${r.statusText}` };
+      const v = await r.json();
+      return { ok: true, server: location.origin + '/kube', version: v.gitVersion, user: { username: null, groups: [] }, namespace: 'default' };
+    } catch (e) {
+      return { ok: false, kind: 'unreachable', error: 'kubectl proxy on :8001 cannot be reached: ' + e.message };
+    }
+  },
+  onExecOutput: sub(listeners.exec),
+
+  update: {
+    state: async () => update,
+    onState: sub(listeners.update),
+    check: async () => {
+      update = { ...update, status: 'checking' };
+      emit(listeners.update, update);
+      await later(800);
+      update = { ...update, status: update.status === 'ready' ? 'ready' : 'none' };
+      emit(listeners.update, update);
+      return update;
+    },
+    restart: async () => { location.reload(); },
+    setAuto: async (on) => {
+      update = { ...update, auto: !!on };
+      emit(listeners.update, update);
+      return update;
+    },
+  },
+};

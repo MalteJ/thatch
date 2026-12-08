@@ -1,0 +1,37 @@
+{
+  "name": "thatch",
+  "productName": "Thatch",
+  "version": "0.1.0",
+  "description": "A desktop app for Kubernetes: every kind, custom resources too, with its life on a timeline.",
+  "license": "Apache-2.0",
+  "author": "Malte Janduda",
+  "homepage": "https://maltej.github.io/thatch",
+  "repository": "github:MalteJ/thatch",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "vitest run",
+    "tauri": "tauri",
+    "app:dev": "tauri dev",
+    "app:build": "tauri build",
+    "icons": "node scripts/icons.mjs"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "@tauri-apps/cli": "^2.13.0",
+    "@vitejs/plugin-react": "^4.3.1",
+    "playwright": "^1.50.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "vite": "^6.4.5",
+    "vitest": "^4.1.12"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1"
+  }
+}

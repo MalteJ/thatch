@@ -1,0 +1,198 @@
+{
+  "id": "maltej.feos",
+  "name": "FeOS",
+  "version": "0.1.0",
+  "publisher": "maltej",
+  "description": "FeOS sandboxes: their life on a timeline. It grows into ADR 0008's FeOS plugin.",
+  "engines": {
+    "thatch": ">=0.1.0"
+  },
+  "activation": {
+    "apiGroups": [
+      "sandbox.feos.neonephos.org",
+      "sandbox.gardener.cloud"
+    ]
+  },
+  "permissions": {
+    "kube": [
+      {
+        "group": "sandbox.feos.neonephos.org",
+        "resources": [
+          "*"
+        ],
+        "verbs": [
+          "get",
+          "list",
+          "watch"
+        ]
+      },
+      {
+        "group": "sandbox.gardener.cloud",
+        "resources": [
+          "*"
+        ],
+        "verbs": [
+          "get",
+          "list",
+          "watch"
+        ]
+      }
+    ]
+  },
+  "contributions": {
+    "kinds": [
+      {
+        "group": "sandbox.feos.neonephos.org",
+        "kind": "Sandbox",
+        "timeline": {
+          "phases": [
+            "Pending",
+            "Running",
+            "Paused",
+            "Hibernated",
+            "Failed",
+            "Lost",
+            "Expired"
+          ],
+          "quiet": [
+            "Hibernated",
+            "Expired"
+          ],
+          "operations": {
+            "Starting": "Running",
+            "Restoring": "Running",
+            "Resuming": "Running",
+            "Pausing": "Paused",
+            "Hibernating": "Hibernated"
+          },
+          "calls": {
+            "reason": "ToolCall",
+            "label": "tool calls",
+            "name": "^([\\w.-]+)(?:: | (?=→))",
+            "took": "(?:exit -?\\d+|failed) in (\\S+?)(?:[:,]\\s|$)",
+            "exit": "^exit (-?\\d+) in ",
+            "failed": "^failed in "
+          },
+          "phaseField": "status.phase",
+          "tones": {
+            "Running": "good",
+            "Pending": "wait",
+            "Paused": "warn",
+            "Hibernated": "sleep",
+            "Expired": "off",
+            "Failed": "bad",
+            "Lost": "bad",
+            "Starting": "wait",
+            "Restoring": "wait",
+            "Resuming": "good",
+            "Pausing": "warn",
+            "Hibernating": "sleep"
+          },
+          "icons": {
+            "Pending": "refresh",
+            "Running": "play",
+            "Paused": "pause",
+            "Hibernated": "moon",
+            "Expired": "history",
+            "Starting": "play",
+            "Restoring": "undo",
+            "Resuming": "play",
+            "Pausing": "pause",
+            "Hibernating": "moon",
+            "ToolCall": "terminal",
+            "ToolCallsDropped": "alert",
+            "Failed": "alert",
+            "Lost": "alert",
+            "CreateFailed": "alert",
+            "PauseFailed": "pause",
+            "ResumeFailed": "play",
+            "HibernateFailed": "moon",
+            "RestoreFailed": "undo"
+          },
+          "children": [
+            {
+              "group": "",
+              "kind": "Pod"
+            }
+          ]
+        }
+      },
+      {
+        "group": "sandbox.gardener.cloud",
+        "kind": "Sandbox",
+        "timeline": {
+          "phases": [
+            "Pending",
+            "Running",
+            "Paused",
+            "Hibernated",
+            "Failed",
+            "Lost",
+            "Expired"
+          ],
+          "quiet": [
+            "Hibernated",
+            "Expired"
+          ],
+          "operations": {
+            "Starting": "Running",
+            "Restoring": "Running",
+            "Resuming": "Running",
+            "Pausing": "Paused",
+            "Hibernating": "Hibernated"
+          },
+          "calls": {
+            "reason": "ToolCall",
+            "label": "tool calls",
+            "name": "^([\\w.-]+)(?:: | (?=→))",
+            "took": "(?:exit -?\\d+|failed) in (\\S+?)(?:[:,]\\s|$)",
+            "exit": "^exit (-?\\d+) in ",
+            "failed": "^failed in "
+          },
+          "phaseField": "status.phase",
+          "tones": {
+            "Running": "good",
+            "Pending": "wait",
+            "Paused": "warn",
+            "Hibernated": "sleep",
+            "Expired": "off",
+            "Failed": "bad",
+            "Lost": "bad",
+            "Starting": "wait",
+            "Restoring": "wait",
+            "Resuming": "good",
+            "Pausing": "warn",
+            "Hibernating": "sleep"
+          },
+          "icons": {
+            "Pending": "refresh",
+            "Running": "play",
+            "Paused": "pause",
+            "Hibernated": "moon",
+            "Expired": "history",
+            "Starting": "play",
+            "Restoring": "undo",
+            "Resuming": "play",
+            "Pausing": "pause",
+            "Hibernating": "moon",
+            "ToolCall": "terminal",
+            "ToolCallsDropped": "alert",
+            "Failed": "alert",
+            "Lost": "alert",
+            "CreateFailed": "alert",
+            "PauseFailed": "pause",
+            "ResumeFailed": "play",
+            "HibernateFailed": "moon",
+            "RestoreFailed": "undo"
+          },
+          "children": [
+            {
+              "group": "",
+              "kind": "Pod"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

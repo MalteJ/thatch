@@ -1,0 +1,164 @@
+// SPDX-FileCopyrightText: Malte Janduda
+// SPDX-License-Identifier: Apache-2.0
+
+// The bridge inside Tauri (docs/bridge.md, "The bridge"): src-tauri's
+// commands, events and channels, and the dialog and opener plugins.
+// bridge.js exports it as `thatch`; the rest of src/ never imports
+// @tauri-apps/api itself.
+
+import { invoke, Channel } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { open } from '@tauri-apps/plugin-dialog';
+import { openUrl } from '@tauri-apps/plugin-opener';
+
+// unlistening turns a promise of an unlisten function into an unsubscribe
+// function that works at once, even before the promise is settled.
+function unlistening(promise) {
+  let off = false;
+  let un = null;
+  promise.then((u) => (off ? u() : (un = u)), () => {});
+  return () => {
+    off = true;
+    if (un) un();
+  };
+}
+
+const safely = (cb, v) => {
+  try {
+    cb(v);
+  } catch (e) {
+    console.error(e);
+  }
+};
+
+// on subscribes to an event the backend emits to every window.
+const on = (event) => (cb) => unlistening(listen(event, (e) => safely(cb, e.payload)));
+
+// The output of exec plugins comes over a channel this window gives the
+// backend once: unlike an event, a channel reaches this window and no
+// other.
+const execListeners = new Set();
+let execChannel = null;
+function listenExec() {
+  if (execChannel) return;
+  execChannel = new Channel();
+  execChannel.onmessage = (line) => execListeners.forEach((cb) => safely(cb, line));
+  invoke('exec_output_listen', { onEvent: execChannel }).catch((e) => {
+    execChannel = null;
+    console.error('exec output', e);
+  });
+}
+
+let info = null; // app_info: { platform, version }
+let win = null; // window_info: { context, label }
+
+export const thatch = {
+  platform: 'windows',
+
+  ready: async () => {
+    if (!info || !win) {
+      [info, win] = await Promise.all([invoke('app_info'), invoke('window_info')]);
+      thatch.platform = info.platform;
+      // A context window listens before it connects, so that no line of
+      // an exec plugin is missed.
+      if (win.context) listenExec();
+    }
+  },
+
+  version: async () => {
+    await thatch.ready();
+    return info.version;
+  },
+
+  openExternal: async (url) => {
+    if (!/^https:\/\//i.test(String(url))) throw new Error(`Only https: links are opened: ${url}`);
+    await openUrl(String(url));
+  },
+
+  window: async () => {
+    await thatch.ready();
+    return { ...win };
+  },
+
+  openStart: () => invoke('start_open'),
+
+  setTheme: (theme) => getCurrentWindow().setTheme(theme === 'light' || theme === 'dark' ? theme : null),
+
+  // --- Contexts ------------------------------------------------------------
+
+  contexts: () => invoke('contexts_list'),
+  onContexts: on('contexts-changed'),
+
+  // Without a path, a file dialog asks for one; when it is cancelled, the
+  // state is as it was.
+  addKubeconfigFile: async (path) => {
+    let p = path;
+    if (!p) {
+      const picked = await open({ title: 'Add a kubeconfig', multiple: false, directory: false });
+      if (!picked) return invoke('contexts_list');
+      p = Array.isArray(picked) ? picked[0] : picked;
+    }
+    return invoke('contexts_add_file', { path: String(p) });
+  },
+
+  onFileDrop: (cb) =>
+    unlistening(
+      getCurrentWebview().onDragDropEvent((e) => {
+        if (e.payload.type === 'drop' && e.payload.paths?.length) safely(cb, e.payload.paths);
+      }),
+    ),
+
+  addKubeconfigText: (text, label) => invoke('contexts_add_text', { text: String(text ?? ''), label: label ?? null }),
+  removeSource: (id) => invoke('contexts_remove_source', { id }),
+  setContextPrefs: (name, prefs) => invoke('contexts_set_prefs', { name, prefs: prefs || {} }),
+  openContext: async (name) => {
+    await invoke('contexts_open', { name });
+  },
+
+  // --- The window's cluster -------------------------------------------------
+
+  connect: () => invoke('cluster_connect'),
+
+  onExecOutput: (cb) => {
+    execListeners.add(cb);
+    listenExec();
+    return () => execListeners.delete(cb);
+  },
+
+  // --- Plugins (ADR 0008): installed, listed, turned on and off; none of
+  // their code runs. --------------------------------------------------------
+
+  plugins: () => invoke('plugins_list'),
+  onPlugins: on('plugins-changed'),
+
+  // Without a path, a file dialog asks for a .thatch package or a
+  // thatch-plugin.json; when it is cancelled, the plugins are as they were.
+  installPluginFile: async (path) => {
+    let p = path;
+    if (!p) {
+      const picked = await open({
+        title: 'Install a plugin',
+        multiple: false,
+        directory: false,
+        filters: [{ name: 'Thatch plugin', extensions: ['thatch', 'json'] }],
+      });
+      if (!picked) return invoke('plugins_list');
+      p = Array.isArray(picked) ? picked[0] : picked;
+    }
+    return invoke('plugins_install_file', { path: String(p) });
+  },
+  removePlugin: (id) => invoke('plugins_remove', { id }),
+  setPluginEnabled: (id, on) => invoke('plugins_set_enabled', { id, on: !!on }),
+
+  // --- Updates --------------------------------------------------------------
+
+  update: {
+    state: () => invoke('update_state'),
+    onState: on('update-changed'),
+    check: () => invoke('update_check'),
+    restart: () => invoke('update_restart'),
+    setAuto: (on) => invoke('update_set_auto', { on: !!on }),
+  },
+};

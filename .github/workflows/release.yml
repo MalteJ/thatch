@@ -1,0 +1,178 @@
+# SPDX-FileCopyrightText: Malte Janduda
+# SPDX-License-Identifier: Apache-2.0
+#
+# A release is a tag, v<version> (ADR 0009). This
+# 1. checks that the tag is package.json's version and that the updater
+#    key is there, and makes one draft release for the tag;
+# 2. builds Thatch with tauri-action on Windows and macOS, and uploads
+#    into that draft:
+#    - Windows: Thatch_<version>_x64-setup.exe (NSIS, per user) and its
+#      updater signature .exe.sig;
+#    - macOS: Thatch_<version>_universal.dmg, and the updater's
+#      Thatch_<version>_universal.app.tar.gz with its .sig;
+#    - latest.json, the updater's manifest, which each job merges its
+#      platforms into;
+# 3. checks that latest.json has every platform.
+# The draft is published by hand after a look at it. Until then the
+# updater, which reads releases/latest/download/latest.json, does not see
+# it; a pre-release (v0.3.0-beta.1) is not "latest" either.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+
+jobs:
+  # One draft before the builds: tauri-action finds a draft by its tag and
+  # uploads into it, but two jobs that each create one could race.
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: The tag is the app's version
+        id: version
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME is not v$version, package.json's version."
+            exit 1
+          fi
+          # tauri.conf.json's version, unless it is read from package.json.
+          conf=$(node -p "try { require('./src-tauri/tauri.conf.json').version ?? '' } catch { '' }")
+          if [ -n "$conf" ] && [ "${conf%.json}" = "$conf" ] && [ "$conf" != "$version" ]; then
+            echo "::error::src-tauri/tauri.conf.json's version $conf is not package.json's $version."
+            exit 1
+          fi
+          case "$version" in *-*) echo "prerelease=true" ;; *) echo "prerelease=false" ;; esac >> "$GITHUB_OUTPUT"
+      - name: The updater's key is set
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::The secret TAURI_SIGNING_PRIVATE_KEY is missing: updates cannot be signed (ADR 0009)."
+            exit 1
+          fi
+      - name: Create the draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "The release $GITHUB_REF_NAME exists; the builds upload into it."
+            exit 0
+          fi
+          flags=(--draft --verify-tag --generate-notes --title "Thatch $GITHUB_REF_NAME")
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}"
+
+  build:
+    needs: draft
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            rust-targets: x86_64-pc-windows-msvc
+          - os: macos-latest
+            target: universal-apple-darwin
+            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-targets }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - run: npm ci
+      - run: npm test
+      - run: cargo test -p thatch-kube
+
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The updater's signature (minisign, ed25519): independent of the
+          # OS's code signing, and required.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+          # macOS: no Developer ID yet, so the app is signed ad hoc
+          # (signingIdentity "-" in tauri.macos.conf.json). Once there is
+          # one, uncomment these; Tauri then signs with it, overriding "-",
+          # and notarizes. Keep them commented out until the secrets exist:
+          # an empty APPLE_SIGNING_IDENTITY would override "-" as well.
+          #   APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}                   # the Developer ID Application .p12, base64
+          #   APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          #   APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}         # "Developer ID Application: … (TEAMID)"
+          #   APPLE_ID: ${{ secrets.APPLE_ID }}
+          #   APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}                         # an app-specific password
+          #   APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+          # Windows: unsigned for now. With the SignPath Foundation or Azure
+          # Artifact Signing, set bundle.windows.signCommand to a command
+          # that signs "%1" (Tauri calls it for the app's exe and for the
+          # installer, before it makes the updater's .sig), e.g. in a
+          # src-tauri/tauri.windows.conf.json entry or with --config in
+          # args below, and give it its secrets here:
+          #   SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          #   AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          #   AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          #   AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 'Thatch ${{ github.ref_name }}'
+          releaseDraft: true
+          prerelease: ${{ needs.draft.outputs.prerelease }}
+          uploadUpdaterJson: true
+          updaterJsonPreferNsis: true
+          retryAttempts: 2
+          args: --target ${{ matrix.target }}
+
+  # Each build merges its platforms into latest.json; two that finish at
+  # the same moment can lose one's. Then re-run the build job that is
+  # missing.
+  check:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: latest.json has every platform
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir "$RUNNER_TEMP"
+          jq . "$RUNNER_TEMP/latest.json"
+          missing=0
+          for p in windows-x86_64 darwin-aarch64 darwin-x86_64; do
+            if ! jq -e --arg p "$p" '.platforms[$p].signature and .platforms[$p].url' "$RUNNER_TEMP/latest.json" >/dev/null; then
+              echo "::error::latest.json has no $p: re-run the build job of that platform."
+              missing=1
+            fi
+          done
+          exit "$missing"

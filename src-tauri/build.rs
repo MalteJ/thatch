@@ -1,0 +1,36 @@
+// SPDX-FileCopyrightText: Malte Janduda
+// SPDX-License-Identifier: Apache-2.0
+
+// The app's commands are listed here so that tauri-build makes a
+// permission for each (`allow-kube-request`, …). A window may call only
+// the commands its capability in capabilities/ grants it.
+
+const COMMANDS: &[&str] = &[
+    "app_info",
+    "window_info",
+    "start_open",
+    "contexts_list",
+    "contexts_add_file",
+    "contexts_add_text",
+    "contexts_remove_source",
+    "contexts_set_prefs",
+    "contexts_open",
+    "cluster_connect",
+    "kube_request",
+    "kube_stream",
+    "kube_cancel",
+    "exec_output_listen",
+    "update_state",
+    "update_check",
+    "update_restart",
+    "update_set_auto",
+    "plugins_list",
+    "plugins_install_file",
+    "plugins_remove",
+    "plugins_set_enabled",
+];
+
+fn main() {
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)))
+        .expect("tauri-build");
+}
