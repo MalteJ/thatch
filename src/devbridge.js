@@ -12,7 +12,7 @@
 //             without ?start or ?context, feos-sandboxes
 //   ?window   a window opened on request (openStart closes it)
 //   ?exec     connect() as an exec plugin would: a device code first
-//   ?update   an update that is ready
+//   ?update   an update that is ready (?update=0.4.1: of that version)
 //   ?fail     connect() fails as if the server could not be reached
 //   ?demo     more kubeconfigs: an exec plugin's context, a read-only
 //             one, and a file that cannot be read
@@ -116,7 +116,7 @@ function state() {
 }
 
 let update = params.has('update')
-  ? { status: 'ready', auto: true, version: '0.1.1', notes: 'Fixes.' }
+  ? { status: 'ready', auto: true, version: params.get('update') || '0.1.1', notes: 'Fixes.' } // ?update=<version>
   : { status: 'unsupported', auto: true, version: '0.1.1', url: 'https://github.com/MalteJ/thatch/releases' };
 
 // A file dropped on the page has no path in a browser: the dev bridge

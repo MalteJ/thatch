@@ -869,9 +869,18 @@ h3.gap { margin-top: var(--s5); }
 .plugin-none { padding: 18px; border: 1px dashed var(--border); border-radius: var(--r); text-align: center; }
 /* a dialog opened from the top bar (its menu) is inside it: its spacers are its own */
 .topbar .dialog .spacer { display: block; }
-.plugins-dialog { width: min(820px, calc(100vw - 32px)); max-height: 82vh; }
+/* Plugins: only its body scrolls, between the tabs and the foot, so nothing
+   goes under the foot at any height */
+.plugins-dialog { width: min(820px, calc(100vw - 32px)); max-height: 82vh; overflow: hidden; padding-bottom: 0; }
+.plugins-dialog > * { flex: none; }
 .plugins-dialog .tabs { margin: 0 calc(-1 * var(--s5)); padding: 0 var(--s5); }
-.plugins-body { display: flex; flex-direction: column; gap: var(--s3); min-height: 280px; }
+.plugins-dialog > .plugins-body { flex: 1 1 auto; min-height: min(280px, 24vh); overflow: auto; margin: 0 calc(-1 * var(--s5)); padding: 0 var(--s5) var(--s4); }
+.plugins-body { display: flex; flex-direction: column; gap: var(--s3); }
+.plugins-foot { flex-wrap: wrap; row-gap: var(--s2); background: var(--raised); border-top: 1px solid var(--border); padding-bottom: var(--s3); }
+.plugins-trust { flex: 1 1 260px; min-width: 0; }
+.plugins-foot > .spacer { display: none; }
+.page-foot { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); margin-left: auto; }
+.page-why { max-width: 42ch; }
 .plugin-update { display: flex; align-items: center; gap: var(--s2); color: var(--accent); }
 .plugin-update .icon { flex: none; }
 
@@ -904,8 +913,6 @@ h3.gap { margin-top: var(--s5); }
 .market-page h4 { margin: var(--s2) 0 0; }
 .market-facts { margin: 0; }
 .market-versions { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.market-trust { display: flex; align-items: flex-start; gap: var(--s2); padding: var(--s2) var(--s3); border-radius: var(--r-sm); background: var(--panel2); }
-.market-trust .icon { flex: none; margin-top: 2px; }
 .grant-source .icon { vertical-align: -2px; margin-right: var(--s1); }
 
 /* a recommendation, once, under a cluster's top bar */

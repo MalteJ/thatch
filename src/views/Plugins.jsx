@@ -9,9 +9,9 @@ import { Crash } from '../Crash.jsx';
 import { thatch } from '../bridge.js';
 import { load } from '../plugins.js';
 import { incompatible } from '../semver.js';
-import { installable, parseIndex, recommended, search, updates, whyNot } from '../marketplace.js';
+import { pageActions, parseIndex, recommended, search, updates, whyNot } from '../marketplace.js';
 import { Icon } from '../Icon.jsx';
-import { Ago, ArmButton, Empty, ErrBox, Tabs, useNow } from '../components.jsx';
+import { Ago, ArmButton, Empty, ErrBox, Tabs, useNow, useUpdate } from '../components.jsx';
 import { Contributes, GrantDialog, Permissions, skillsOf } from '../plugin-host/ui/PluginSettings.jsx';
 
 // thatchVersion is this Thatch's version, read once: plugins'
@@ -82,6 +82,7 @@ export function PluginsDialog({ onClose, groups = null, tab: firstTab = 'install
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(null);
+  const update = useUpdate();
   const ups = useMemo(() => (plugins && version !== null ? updates(plugins, market.index, version) : new Map()), [plugins, market.index, version]);
   const recs = useMemo(() => recommended(market.index, groups, plugins), [market.index, groups, plugins]);
 
@@ -141,8 +142,7 @@ export function PluginsDialog({ onClose, groups = null, tab: firstTab = 'install
         <ErrBox err={err} onClose={() => setErr('')} />
         <div className="plugins-body">
           {page && entryOf(page)
-            ? <MarketPage entry={entryOf(page)} plugins={plugins} version={version} ups={ups} busy={busy}
-              back={() => setPage(null)} install={(v) => run(installMarket(entryOf(page), v))} />
+            ? <MarketPage entry={entryOf(page)} plugins={plugins} back={() => setPage(null)} />
             : tab === 'installed'
               ? <Installed plugins={plugins} ups={ups} busy={busy} run={run} open={(id) => { setTab('marketplace'); setPage(id); }}
                 update={(p, u) => run(installMarket(entryOf(p.id), u.to, { quiet: true }))} grant={(p) => setAsking({ manifest: p.manifest, granted: p.granted,
@@ -151,10 +151,15 @@ export function PluginsDialog({ onClose, groups = null, tab: firstTab = 'install
                 ? <Market market={market} plugins={plugins} version={version} ups={ups} open={setPage} />
                 : <Recommended market={market} recs={recs} groups={groups} plugins={plugins} version={version} ups={ups} open={setPage} />}
         </div>
-        <div className="dialog-foot">
-          <span className="small muted"><Icon name="shield" size={13} /> Marketplace packages are checked against their SHA-256; the index is not signed yet.</span>
+        <div className="dialog-foot plugins-foot">
+          <span className="small muted plugins-trust" title="A plugin's entry and each of its versions are reviewed by pull request in the marketplace's catalogue.">
+            <Icon name="shield" size={13} /> Marketplace packages are checked against their SHA-256; the index is not signed yet.</span>
           <span className="spacer" />
-          <button disabled={busy} onClick={() => run(installFile())}><Icon name="folder" size={14} /> Install from file…</button>
+          {/* a plugin's page: its own action; the lists: a package from a file */}
+          {page && entryOf(page)
+            ? <PageFoot actions={pageActions(entryOf(page), { had: plugins && plugins.find((p) => p.id === page), version, update })} busy={busy}
+              install={(v) => run(installMarket(entryOf(page), v))} run={run} />
+            : <button disabled={busy} onClick={() => run(installFile())}><Icon name="folder" size={14} /> Install from file…</button>}
         </div>
         {asking && <Crash where="Installing the plugin" onClose={() => setAsking(null)}><GrantDialog manifest={asking.manifest} granted={asking.granted} fromFile={asking.origin === 'file'} fromMarket={asking.origin === 'market'}
           sha256={asking.sha256} installedVersion={asking.installedVersion}
@@ -309,14 +314,41 @@ function Card({ e, plugins, version, ups, open, groups }) {
   );
 }
 
-// MarketPage is a marketplace plugin's page: what it is, its versions,
-// what it asks for, and Install.
-function MarketPage({ entry: e, plugins, version, ups, busy, back, install }) {
+// PageFoot is a marketplace plugin's page's action, in the dialog's foot
+// (pageActions): Install or Update, disabled with why when it needs
+// another Thatch, then how to get that Thatch, and a version that fits
+// this one.
+export function PageFoot({ actions: a, busy, install, run }) {
+  if (a.installed) return <span className="ok-text small"><Icon name="check" size={13} /> Installed: {a.installed}</span>;
+  if (!a.main) return <span className="chip">{a.why}</span>;
+  const t = a.thatch;
+  const thatchDo = t && {
+    restart: () => thatch.update.restart(),
+    open: () => thatch.openExternal(t.url),
+    check: () => run(thatch.update.check()),
+  }[t.do];
+  return (
+    <span className="page-foot">
+      {a.main.why && <span className="small warn-text page-why">{a.main.why}</span>}
+      {t && (
+        <>
+          {t.note && <span className="small muted">{t.note}</span>}
+          <button className={t.do === 'restart' ? 'primary' : ''} disabled={t.disabled} onClick={thatchDo || undefined}>
+            <Icon name="refresh" size={14} /> {t.label}</button>
+        </>
+      )}
+      {a.older && <button disabled={busy} onClick={() => install(a.older.version)}><Icon name="download" size={14} /> {a.older.label}</button>}
+      <button className="primary" disabled={busy || a.main.disabled} title={a.main.why || undefined} onClick={() => install(a.main.version)}>
+        <Icon name="download" size={14} /> {a.main.label}</button>
+    </span>
+  );
+}
+
+// MarketPage is a marketplace plugin's page: what it is, its versions and
+// what its newest asks for; its action is in the dialog's foot (PageFoot).
+function MarketPage({ entry: e, plugins, back }) {
   const had = plugins && plugins.find((p) => p.id === e.id);
-  const to = version === null ? null : installable(e, version);
-  const u = ups.get(e.id);
-  const shown = to || e.versions.find((x) => x.released) || e.versions[0] || null;
-  const why = version === null ? '' : whyNot(e, version);
+  const shown = e.versions.find((x) => x.released) || e.versions[0] || null;
   return (
     <div className="market-page">
       <button className="ghost small" onClick={back}><Icon name="arrowLeft" size={12} /> Marketplace</button>
@@ -327,12 +359,7 @@ function MarketPage({ entry: e, plugins, version, ups, busy, back, install }) {
           <div className="small muted">by {e.publisher.name || e.publisher.id}{e.publisher.github ? ` (github.com/${e.publisher.github})` : ''} · <span className="mono">{e.id}</span></div>
         </div>
         <span className="spacer" />
-        {had && !u && <span className="ok-text small"><Icon name="check" size={13} /> Installed: {had.version}</span>}
-        {to && (!had || u) && (
-          <button className="primary" disabled={busy} onClick={() => install(to)}>
-            <Icon name="download" size={14} /> {had ? `Update to ${to.version}` : `Install ${to.version}`}</button>
-        )}
-        {!to && !had && <span className="chip">{why}</span>}
+        {had && <span className="ok-text small"><Icon name="check" size={13} /> Installed: {had.version}</span>}
       </div>
       {e.description && <p>{e.description}</p>}
       <dl className="kv small market-facts">
@@ -357,8 +384,6 @@ function MarketPage({ entry: e, plugins, version, ups, busy, back, install }) {
       <h4 className="small">{shown ? `${shown.version} asks to:` : 'What it asks for'}</h4>
       {shown && shown.permissions ? <Permissions declared={shown.permissions} granted={had ? had.granted : null} marks={!!(had && had.granted)} skills={skillsOf(shown.manifest || shown)} />
         : <p className="small muted">Its entry names no permissions; the package's are shown before it is installed.</p>}
-      <p className="small muted market-trust"><Icon name="shield" size={13} /> Index not signed yet; packages are checked against their SHA-256.
-        A plugin’s entry and each of its versions are reviewed by pull request in the marketplace’s catalogue.</p>
     </div>
   );
 }
