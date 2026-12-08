@@ -134,6 +134,9 @@ pub fn request_info(req: &PermReq) -> Result<RequestInfo, String> {
     if rest.first() == Some(&"watch") {
         return Err("the old watch paths are not allowed: use ?watch=1".into());
     }
+    if rest.first() == Some(&"proxy") {
+        return Err("the old proxy paths are not allowed: use <resource>/<name>/proxy".into());
+    }
     let mut parts = rest;
     let mut namespace = "";
     if parts[0] == "namespaces" && parts.len() > 1 {
@@ -145,6 +148,16 @@ pub fn request_info(req: &PermReq) -> Result<RequestInfo, String> {
     let resource = parts[0].to_string();
     let name = parts.get(1).copied().unwrap_or("").to_string();
     let subresource = parts.get(2).copied().unwrap_or("").to_string();
+    // a proxy (pods/x/proxy/…, services/x:port/proxy/…) goes on to the path
+    // it asks the pod for, and is only read; no other subresource has more
+    // segments (as the window's permissions.js)
+    if subresource == "proxy" {
+        if method != "GET" {
+            return Err(format!("{p}: a proxy is only read (GET)"));
+        }
+    } else if parts.len() > 3 {
+        return Err(format!("{p} is not a resource's path"));
+    }
     let query: Vec<(String, String)> = req.query.iter().cloned().chain(path_query(req.path)).collect();
     let watch = query.iter().any(|(k, v)| k == "watch" && (v == "1" || v.eq_ignore_ascii_case("true")));
     let verb = match method.as_str() {

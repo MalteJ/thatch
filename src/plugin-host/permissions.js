@@ -62,14 +62,17 @@ export function requestInfo(method, path, query = {}) {
   const resource = rest[0] || '';
   const name = rest.length > 1 ? rest[1] : '';
   const subresource = rest.length > 2 ? rest[2] : '';
-  const extra = rest.length > 3;
+  // a proxy (pods/x/proxy/…, services/x:port/proxy/…) goes on to the
+  // path it asks the pod for; no other subresource has more segments
+  const proxy = subresource === 'proxy';
+  const extra = rest.length > 3 && !proxy;
   const watch = ['1', 'true'].includes(q.get('watch') || '');
   let verb;
   if (m === 'GET') verb = name ? (watch ? 'watch' : 'get') : (watch ? 'watch' : 'list');
   else if (m === 'DELETE') verb = name ? 'delete' : 'deletecollection';
   else verb = VERBS[m] || '';
   return { resource: true, method: m, verb, group, version, namespace: rest[0] === 'namespaces' && namespace === rest[1] ? namespace : namespace,
-    resourceName: resource, name, subresource, extra, query: q };
+    resourceName: resource, name, subresource, extra, proxy, query: q };
 }
 
 const has = (list, v) => Array.isArray(list) && (list.includes('*') || list.includes(v));
@@ -102,6 +105,7 @@ export function check(perms, { method = 'GET', path, query, accept } = {}) {
   if (!info.resource) return info.method === 'GET' ? '' : `${info.method} ${path} is not allowed`;
   if (info.legacy) return `${path}: watch and proxy paths are not allowed; ask with watch=1`;
   if (info.extra) return `${path} is not a resource's path`;
+  if (info.proxy && info.method !== 'GET') return `${path}: a proxy is only read (GET)`;
   if (!info.verb) return `the method ${info.method} is not allowed`;
   if (info.verb === 'create' && !info.name && REVIEWS.has(`${info.group}/${info.resourceName}`)) return '';
   const rules = (isObj(perms) && Array.isArray(perms.kube) ? perms.kube : []).filter((r) => isObj(r)
