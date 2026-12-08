@@ -567,6 +567,59 @@ h3.gap { margin-top: var(--s5); }
 .event.pickable:hover { background: var(--panel2); }
 .event.sel { background: rgba(var(--accent-rgb), .09); box-shadow: inset 2px 0 0 var(--accent); }
 
+/* a pod's containers (and a template's), and its volumes */
+.ctrs .pane-toolbar h3 { margin: 0; }
+.ctr-group-head { font-size: var(--fs-xs); font-weight: 600; color: var(--faint); padding: 10px 16px 2px; }
+.ctr-group + .ctr-group { border-top: 1px solid var(--border-soft); }
+.ctr { padding: 10px 16px 12px; display: grid; gap: 8px; }
+.ctr + .ctr { border-top: 1px solid var(--border-soft); }
+.ctr-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 28px; }
+.ctr-head .chip { margin-left: -4px; }
+.ctr-name { font-size: var(--fs-md); font-weight: 600; }
+.ctr-flags { display: inline-flex; align-items: center; gap: 12px; }
+.ctr-flags > span { display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
+.ctr-logs { display: inline-flex; gap: 4px; }
+.ctr-alarm { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: var(--r-sm); font-size: var(--fs-sm);
+  color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--panel)); border: 1px solid color-mix(in srgb, var(--warn) 28%, transparent); }
+.ctr-alarm.bad { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, var(--panel)); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
+.ctr-alarm b { font-weight: 600; }
+.ctr-facts { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 28px; }
+.ctr-fact { display: grid; gap: 1px; min-width: 0; }
+.ctr-fact > span:first-child { font-size: var(--fs-xs); color: var(--faint); font-weight: 500; }
+.ctr-fact > b { font-weight: 400; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.ctr-fact .chip { margin: 0; }
+.ctr-image { max-width: min(100%, 640px); }
+.ctr-image > b { font-size: var(--fs-sm); flex-wrap: nowrap; gap: 0; }
+.ctr-repo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: var(--muted); }
+.ctr-tag { color: var(--text); font-weight: 600; white-space: nowrap; }
+.ctr-image .icon-btn { min-width: 22px; min-height: 22px; padding: 3px; margin-left: 2px; }
+.ctr-res { gap: 14px !important; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.ctr-more { align-self: center; color: var(--muted); }
+.ctr-details { display: grid; gap: 10px; padding: 10px 12px; background: var(--bg0); border: 1px solid var(--border-soft); border-radius: var(--r); }
+.ctr-part { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; align-items: baseline; }
+.ctr-part-title { font-size: var(--fs-xs); font-weight: 600; color: var(--faint); }
+.ctr-part-body { display: grid; gap: 4px; min-width: 0; }
+.ctr-cmd { display: flex; gap: 10px; align-items: baseline; }
+.ctr-cmd .faint { font-size: var(--fs-xs); width: 60px; flex: none; }
+.ctr-cmd code { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ctr-env { width: auto; }
+.ctr-env td { padding: 2px 14px 2px 0 !important; border: 0 !important; font-size: var(--fs-sm); vertical-align: top; }
+.ctr-env td:first-child { color: var(--y-key); white-space: nowrap; }
+.ctr-ref { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+.ctr-envfrom { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 2px; }
+.ctr-envfrom .chip { margin: 0; }
+.ctr-mount, .ctr-probe { display: flex; align-items: baseline; gap: 8px; font-size: var(--fs-sm); flex-wrap: wrap; }
+.ctr-mount .chip { margin: 0; }
+.ctr-probe-kind { width: 70px; color: var(--muted); flex: none; }
+.vols td { vertical-align: middle; }
+.vols td:first-child { padding-left: 16px; }
+.vols .chip { margin: 0; }
+.vol-ref { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; color: var(--faint); }
+.ctr-cell { white-space: nowrap; }
+.ctr-dots { display: inline-flex; gap: 3px; align-items: center; cursor: default; }
+.ctr-dots .dot { margin: 0; width: 8px; height: 8px; }
+.ctr-dots .dot-busy { animation: none; }
+
 /* ============================================================ 8. timeline */
 .tl { margin-bottom: 14px; }
 .tl-bar { display: flex; align-items: center; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--border-soft); }

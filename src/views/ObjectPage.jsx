@@ -15,6 +15,9 @@ import { Cell } from './ListView.jsx';
 import { Events, EventsTab, useObjectEvents } from './Events.jsx';
 import { Logs } from './Logs.jsx';
 import { useDeclaredPage } from '../plugin-host/ui/page.jsx';
+import { ContainersCard, VolumesCard } from './Containers.jsx';
+import { containerLanes, podContainers, templateOf } from '../containers.js';
+import { setPageCommands } from './listed.js';
 
 // useObject is an object, kept current by a watch on its name, and its
 // row of the server's Table (the list's columns).
@@ -72,7 +75,7 @@ const at = (o, path) => path.split('.').reduce((v, k) => (v == null ? v : v[k]),
 
 // ObjectPage is one object: what it is, its conditions, its events on a
 // timeline, its children, its YAML, and a pod's logs.
-export function ObjectPage({ kind, ns, name, tab: routeTab }) {
+export function ObjectPage({ kind, ns, name, tab: routeTab, search }) {
   const { navigate, kinds, plugins } = useCluster();
   const { obj, row, table, err, gone } = useObject(kind, ns, name);
   // What a plugin says of this kind's page (ADR 0008): its layout, its
@@ -83,6 +86,25 @@ export function ObjectPage({ kind, ns, name, tab: routeTab }) {
   const profile = profileFor(kind.group, kind.kind, plugins);
   const [events, eventsErr] = useObjectEvents(kind, obj);
   const isPod = kind.group === '' && kind.kind === 'Pod';
+  // A container's log: the Logs tab, with that container (and its
+  // previous run's log, when asked).
+  const onLogs = React.useCallback((container, previous = false) => {
+    navigate(objectPath(kind, ns, name, 'logs') + `?container=${encodeURIComponent(container)}${previous ? '&previous=1' : ''}`);
+  }, [navigate, kind, ns, name]);
+  // The palette offers a pod's containers' logs.
+  const ctrNames = isPod && obj ? podContainers(obj).flatMap((g) => g.items).map((c) => `${c.name}\t${c.kind}\t${c.state.restarts}`).join('\n') : '';
+  useEffect(() => {
+    if (!ctrNames) return undefined;
+    setPageCommands(name, ctrNames.split('\n').flatMap((l) => {
+      const [c, k, r] = l.split('\t');
+      const hint = k === 'container' ? 'container' : k;
+      return [
+        { id: 'logs:' + c, label: `Logs: ${c}`, hint, icon: 'terminal', keys: [`Logs: ${c}`, `log ${c}`, c], run: () => onLogs(c) },
+        Number(r) > 0 && { id: 'prev:' + c, label: `Previous logs: ${c}`, hint: `${r} restart${r === '1' ? '' : 's'}`, icon: 'history', keys: [`Previous logs: ${c}`, `log previous ${c}`], run: () => onLogs(c, true) },
+      ].filter(Boolean);
+    }));
+    return () => setPageCommands('', []);
+  }, [ctrNames, name, onLogs]);
 
   // The way back is the breadcrumb above the name (Crumbs).
   const back = null;
@@ -126,12 +148,12 @@ export function ObjectPage({ kind, ns, name, tab: routeTab }) {
       {tab === 'overview' && (dp.overview ? dp.overview({ events, profile, now, onEvents: () => go('events'),
         parts: { children: <Children kind={kind} obj={obj} profile={profile} />, yaml: <Yaml obj={obj} />, logs: isPod && <Logs pod={obj} /> } })
         : <Overview kind={kind} obj={obj} row={row} cols={cols} kinds={kinds} navigate={navigate} now={now}
-          events={events} profile={profile} onEvents={() => go('events')} />)}
+          events={events} profile={profile} onEvents={() => go('events')} onLogs={isPod ? onLogs : null} />)}
       {tab === 'events' && <EventsTab events={events} err={eventsErr} now={now} profile={profile}
-        conditions={(obj.status && obj.status.conditions) || []} created={obj.metadata.creationTimestamp} />}
+        conditions={(obj.status && obj.status.conditions) || []} lanes={isPod ? containerLanes(obj) : undefined} created={obj.metadata.creationTimestamp} />}
       {tab === 'children' && <>{dp.relatedChildren}<Children kind={kind} obj={obj} profile={profile} /></>}
       {dp.tab(tab)}
-      {tab === 'logs' && isPod && <Logs pod={obj} />}
+      {tab === 'logs' && isPod && <Logs key={search ? search.toString() : ''} pod={obj} container={(search && search.get('container')) || ''} previous={!!(search && search.get('previous'))} />}
       {tab === 'yaml' && <Yaml obj={obj} />}
     </div>
   );
@@ -158,7 +180,7 @@ function Chips({ map, long = false }) {
   return <div className="labels">{entries.map(([k, v]) => <span key={k} className="chip label mono" title={`${k}=${v}`}>{k}{v ? '=' + v : ''}</span>)}</div>;
 }
 
-function Overview({ kind, obj, row, cols, kinds, navigate, now, events, profile, onEvents }) {
+function Overview({ kind, obj, row, cols, kinds, navigate, now, events, profile, onEvents, onLogs }) {
   const m = obj.metadata;
   const st = obj.status || {};
   const owners = (m.ownerReferences || []).map((o) => {
@@ -170,8 +192,18 @@ function Overview({ kind, obj, row, cols, kinds, navigate, now, events, profile,
   const nsKind = byResource(kinds, '', 'namespaces');
   const gen = m.generation;
   const seen = st.observedGeneration;
+  const isPod = kind.group === '' && kind.kind === 'Pod';
+  const template = !isPod && templateOf(obj);
   return (
     <div className="grid2">
+      {isPod && obj.spec && <>
+        <ContainersCard pod={obj} now={now} onLogs={onLogs} kinds={kinds} navigate={navigate} ns={m.namespace} />
+        <VolumesCard spec={obj.spec} kinds={kinds} navigate={navigate} ns={m.namespace} />
+      </>}
+      {template && <>
+        <ContainersCard spec={template} template now={now} kinds={kinds} navigate={navigate} ns={m.namespace} />
+        <VolumesCard spec={template} kinds={kinds} navigate={navigate} ns={m.namespace} />
+      </>}
       <section className="pane pad">
         <h3>Details</h3>
         <KV rows={[

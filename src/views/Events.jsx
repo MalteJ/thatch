@@ -148,7 +148,7 @@ export function Events({ events, err, now, profile, limit = 0, compact = false, 
 
 // EventsTab is all events, the calls shown or not: on a time line, and
 // as a list. An event picked on the one is marked on the other.
-export function EventsTab({ events, err, now, profile, conditions, created }) {
+export function EventsTab({ events, err, now, profile, conditions, lanes, created }) {
   const [calls, setCalls] = useState(() => localStorage.getItem('thatch-event-calls') !== '0');
   const [sel, setSel] = useState(null);
   const isCall = useMemo(() => isCallOf(profile), [profile]);
@@ -171,7 +171,7 @@ export function EventsTab({ events, err, now, profile, conditions, created }) {
   return (
     <>
       {((events && events.length > 0) || (conditions && conditions.length > 0)) && (
-        <Timeline events={events || []} profile={profile} conditions={conditions} created={created} calls={calls} now={now}
+        <Timeline events={events || []} profile={profile} conditions={conditions} lanes={lanes} created={created} calls={calls} now={now}
           selected={sel} onSelect={pick} />
       )}
       {n > 0 && (
