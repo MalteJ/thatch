@@ -176,6 +176,10 @@ kbd { font: 500 10.5px/1 var(--sans); color: var(--muted); background: var(--pan
   border-radius: var(--r-xs); padding: 2px 5px; min-width: 18px; text-align: center; display: inline-block; }
 .row { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; margin-top: var(--s3); }
 .check { display: flex; align-items: center; gap: 7px; cursor: pointer; margin: 6px 0; }
+/* a label's words, with glossary terms in them, are one line that wraps */
+.check .check-text { display: inline; min-width: 0; line-height: 1.45; }
+.check:has(.check-text) { align-items: flex-start; }
+.check:has(.check-text) input { margin-top: 3px; flex: none; }
 .chip {
   display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 0 7px; border-radius: var(--r-full);
   font-size: var(--fs-xs); line-height: 18px; background: var(--panel2); color: var(--muted); border: 1px solid var(--border-soft); vertical-align: 1px; white-space: nowrap;

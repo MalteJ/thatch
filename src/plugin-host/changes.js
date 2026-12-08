@@ -57,6 +57,24 @@ export function plan(step, ctx, kinds) {
   });
 }
 
+// changeOf is what a follow step knows of the change it follows: the
+// object's generation after it, and when it was made, by the server's
+// clock (its managedFields entry of Thatch's write), else by this one's.
+export function changeOf(result, now = new Date()) {
+  if (!result || !result.metadata) return null;
+  const mine = (result.metadata.managedFields || []).filter((f) => f.manager === 'thatch' && f.time).map((f) => f.time).sort();
+  return { generation: result.metadata.generation, at: mine.length ? mine[mine.length - 1] : now.toISOString(), resourceVersion: result.metadata.resourceVersion };
+}
+
+// afterChange is a follow step's afterChange as a predicate: "generation"
+// (the controller saw the change: observedGeneration ≥ its generation),
+// or a time's path (it is later than the change).
+export function afterChange(v) {
+  if (!v) return null;
+  if (v === 'generation') return { path: '.status.observedGeneration', atLeast: '{{ change.generation }}' };
+  return { path: v, after: '{{ change.at }}' };
+}
+
 // reviewsOf are the access reviews a planned change needs.
 export function reviewsOf(planned) {
   return planned.map((c) => ({

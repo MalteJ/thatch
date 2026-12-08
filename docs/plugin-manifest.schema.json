@@ -62,11 +62,17 @@
     },
     "tone": { "enum": ["good", "wait", "warn", "sleep", "bad", "off"] },
     "predicate": {
-      "description": "A test of an object. One of path (with equals, in, notIn, matches, exists), condition, all, any, not.",
+      "description": "A test of an object. One of path (with equals, notEquals, in, notIn, matches, exists, atLeast, atMost, after, before), condition (in conditions, .status.conditions by default), all, any, not. The values of equals, notEquals, atLeast, atMost, after and before may be templates, worked out with what the caller gives (a follow step: change.generation, change.at).",
       "type": "object",
       "properties": {
         "path": { "$ref": "#/$defs/jsonPath" },
         "equals": {},
+        "notEquals": {},
+        "atLeast": { "description": "A number (or a template): the path's value is at least it.", "type": ["number", "string"] },
+        "atMost": { "type": ["number", "string"] },
+        "after": { "description": "A time (or a template): the path's time is later.", "type": ["number", "string"] },
+        "before": { "type": ["number", "string"] },
+        "conditions": { "description": "With condition: the path of the list it is looked for in, such as .status.constraints.", "$ref": "#/$defs/jsonPath" },
         "in": { "type": "array" },
         "notIn": { "type": "array" },
         "matches": { "type": "string", "format": "regex" },
@@ -298,7 +304,24 @@
         "title": { "type": "string" },
         "text": { "description": "explain: markdown-ish text, with {{ }}.", "$ref": "#/$defs/template" },
         "schema": { "description": "ask: a JSON Schema of an object; its properties are the form's fields.", "type": "object" },
-        "schemaFrom": { "description": "ask: a step of the plugin's code that gives the schema.", "type": "string" },
+        "schemaFrom": {
+          "description": "ask: a step of the plugin's code that gives the schema (its name), or a source (Thatch 0.4): get (one object) or query (a list), fields whose choices are read by JSONPath (enum, or items with value, label and where; default: first, last or a template), and the plugin's code (function) that gets ctx.source and ctx.schema.",
+          "oneOf": [
+            { "type": "string" },
+            {
+              "type": "object",
+              "properties": {
+                "get": { "$ref": "#/$defs/objectRef" },
+                "query": { "type": "object", "required": ["kind"], "properties": { "group": { "type": "string" }, "kind": { "type": "string" }, "namespace": { "type": "string" }, "labelSelector": { "type": "string" }, "where": { "$ref": "#/$defs/predicate" } } },
+                "fields": { "type": "object", "additionalProperties": { "type": "object", "properties": {
+                  "enum": { "$ref": "#/$defs/jsonPath" }, "items": { "$ref": "#/$defs/jsonPath" }, "value": { "$ref": "#/$defs/jsonPath" },
+                  "label": { "$ref": "#/$defs/template" }, "where": { "$ref": "#/$defs/predicate" }, "default": { "type": "string" } } } },
+                "function": { "type": "string" }
+              }
+            }
+          ]
+        },
+        "afterChange": { "description": "follow: until holds only after the change: \"generation\" (status.observedGeneration ≥ the generation the change made), or a time's path (later than the change, by the server's clock).", "type": "string" },
         "access": {
           "description": "check: access reviews; \"change\" reviews what the flow's change steps do.",
           "oneOf": [
@@ -365,6 +388,8 @@
         "when": { "description": "It is offered for objects of which this holds.", "$ref": "#/$defs/predicate" },
         "danger": { "type": "boolean" },
         "first": { "description": "It comes first among the kind's actions.", "type": "boolean" },
+        "primary": { "description": "A button in a page's head (at most three are); the other actions are in its ⋯ menu, a destructive one (danger) always, apart and red. Without any primary, the first two by order are buttons.", "type": "boolean" },
+        "order": { "description": "Where it comes among the kind's actions: lower first.", "type": "integer" },
         "steps": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/step" } },
         "finally": {
           "description": "Change steps that put back what the steps changed for a while. Once one of its changes was made, they run when the flow ends, however it ends (done, stopped, timed out, failed or closed), without asking: each is a dry run and then the change, on the object as it is then, tried again on a conflict. A window that goes away cannot run them: a kind's notice says what was left.",

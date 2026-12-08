@@ -232,3 +232,7 @@ th.act-col, td.act-cell { width: 44px; text-align: right; }
 .chip.role { text-transform: lowercase; }
 .chip.role-viewer { color: var(--sky); border-color: color-mix(in srgb, var(--sky) 40%, transparent); }
 .chip.role-admin { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.actions-bar { position: relative; }
+.actions-more { position: relative; display: inline-flex; }
+.menu.actions-menu { top: calc(100% + 4px); right: 0; left: auto; width: 260px; z-index: 30; }
+.menu-icon-gap { display: inline-block; width: 13px; }

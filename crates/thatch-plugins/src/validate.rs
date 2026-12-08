@@ -343,6 +343,14 @@ pub fn predicate_problems(v: Option<&Value>, at: &str) -> Vec<String> {
     if q.get("condition").is_some() && !is_str(q.get("condition")) {
         out.push(format!("{at}.condition is not a string"));
     }
+    if q.get("conditions").is_some() && !shape(q.get("conditions")) {
+        out.push(format!("{at}.conditions is not a JSONPath"));
+    }
+    for k in ["atLeast", "atMost", "after", "before"] {
+        if q.get(k).is_some_and(|v| !(v.is_number() || v.is_string())) {
+            out.push(format!("{at}.{k} is not a number, a time or a template"));
+        }
+    }
     for k in ["in", "notIn"] {
         if q.get(k).is_some_and(|v| !v.is_array()) {
             out.push(format!("{at}.{k} is not a list"));
@@ -373,6 +381,64 @@ fn list_of<'a>(v: Option<&'a Value>, at: &str, p: &mut Vec<String>) -> &'a [Valu
             }
         },
     }
+}
+
+/// schema_from_problems: a step of the plugin's code (a name), or a
+/// source (src/plugin-host/schemafrom.js), which may name one too.
+fn schema_from_problems(v: &Value, at: &str, has_main: bool, step_at: &str) -> Vec<String> {
+    let mut p = Vec::new();
+    if v.is_string() {
+        needs_code(has_main, step_at, &mut p);
+        return p;
+    }
+    let Some(s) = v.as_object() else { return vec![format!("{at} is not a name nor a source")] };
+    let (way, r) = match (s.get("get"), s.get("query")) {
+        (Some(g), None) => ("get", Some(g)),
+        (None, Some(q)) => ("query", Some(q)),
+        _ => ("", None),
+    };
+    match r {
+        None => p.push(format!("{at} has not one of get and query")),
+        Some(r) => match r.as_object().filter(|r| nonempty(r.get("kind")) && (r.get("group").is_none() || is_str(r.get("group")))) {
+            None => p.push(format!("{at}.{way} is not {{ group, kind, … }}")),
+            Some(r) if way == "get" && !is_str(r.get("name")) => p.push(format!("{at}.get has no name")),
+            Some(r) if way == "query" && r.get("where").is_some() => p.extend(predicate_problems(r.get("where"), &format!("{at}.query.where"))),
+            Some(_) => {}
+        },
+    }
+    if s.get("function").is_some() && !is_str(s.get("function")) {
+        p.push(format!("{at}.function is not a name"));
+    }
+    if s.get("fields").is_some_and(|f| !f.is_object()) {
+        p.push(format!("{at}.fields is not an object"));
+    }
+    for (k, f) in s.get("fields").and_then(Value::as_object).into_iter().flatten() {
+        let fat = format!("{at}.fields.{k}");
+        let Some(f) = f.as_object().filter(|f| f.get("enum").is_some() != f.get("items").is_some()) else {
+            p.push(format!("{fat} has not one of enum and items"));
+            continue;
+        };
+        for key in ["enum", "items", "value"] {
+            if f.get(key).is_some() && !shape(f.get(key)) {
+                p.push(format!("{fat}.{key} is not a JSONPath"));
+            }
+        }
+        if f.get("where").is_some() {
+            p.extend(predicate_problems(f.get("where"), &format!("{fat}.where")));
+        }
+        if f.get("label").is_some() && !is_str(f.get("label")) {
+            p.push(format!("{fat}.label is not a template"));
+        }
+        if let Some(d) = f.get("default")
+            && !d.is_string()
+        {
+            p.push(format!("{fat}.default is not first, last or a template"));
+        }
+    }
+    if s.get("function").and_then(Value::as_str).is_some() {
+        needs_code(has_main, step_at, &mut p);
+    }
+    p
 }
 
 fn needs_code(has_main: bool, at: &str, p: &mut Vec<String>) {
@@ -524,12 +590,8 @@ fn step_problems(s: &Value, at: &str, has_main: bool) -> Vec<String> {
             if s.get("schema").is_some() && !obj(s.get("schema")).is_some_and(|o| obj(o.get("properties")).is_some()) {
                 p.push(format!("{at}.schema is not an object's schema with properties"));
             }
-            if s.get("schemaFrom").is_some() {
-                if !is_str(s.get("schemaFrom")) {
-                    p.push(format!("{at}.schemaFrom is not a name"));
-                } else {
-                    needs_code(has_main, at, &mut p);
-                }
+            if let Some(v) = s.get("schemaFrom") {
+                p.extend(schema_from_problems(v, &format!("{at}.schemaFrom"), has_main, at));
             }
         }
         "check" => {
@@ -584,6 +646,9 @@ fn step_problems(s: &Value, at: &str, has_main: bool) -> Vec<String> {
             if s.get("progress").is_some() && !shape(s.get("progress")) {
                 p.push(format!("{at}.progress is not a JSONPath"));
             }
+            if s.get("afterChange").is_some() && !(str_of(s.get("afterChange")) == Some("generation") || shape(s.get("afterChange"))) {
+                p.push(format!("{at}.afterChange is not generation nor a JSONPath"));
+            }
         }
         _ => {}
     }
@@ -629,6 +694,12 @@ pub fn contribution_problems(c: &Obj, has_main: bool) -> Vec<String> {
         if a.get("entries").is_some() && !strs(a.get("entries")) {
             p.push(format!("{at}.entries is not a list of perspective entries"));
         }
+        if a.get("primary").is_some_and(|v| !v.is_boolean()) {
+            p.push(format!("{at}.primary is not true or false"));
+        }
+        if a.get("order").is_some_and(|v| !(v.is_i64() || v.is_u64())) {
+            p.push(format!("{at}.order is not a whole number"));
+        }
         if a.get("when").is_some() {
             p.extend(predicate_problems(a.get("when"), &format!("{at}.when")));
         }
@@ -663,7 +734,7 @@ pub fn contribution_problems(c: &Obj, has_main: bool) -> Vec<String> {
         }
     }
     for (i, f) in flows.iter().enumerate() {
-        p.extend(flow_problems(f, &format!("contributions.flows[{i}]"), &ids, &flow_ids, c));
+        p.extend(flow_problems(f, &format!("contributions.flows[{i}]"), &ids, &flow_ids, c, has_main));
     }
     // A notice's action is one of the plugin's own.
     for (i, k) in c.get("kinds").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default().iter().enumerate() {
@@ -1008,7 +1079,7 @@ fn perspective_problems(s: &Value, at: &str, has_main: bool, flow_ids: &[String]
 
 const STEP_WAYS: &[&str] = &["ask", "explain", "action", "choose", "flow"];
 
-fn flow_problems(f: &Value, at: &str, action_ids: &[String], flow_ids: &[String], c: &Obj) -> Vec<String> {
+fn flow_problems(f: &Value, at: &str, action_ids: &[String], flow_ids: &[String], c: &Obj, has_main: bool) -> Vec<String> {
     let Some(f) = f.as_object().filter(|f| str_of(f.get("id")).is_some_and(id_like) && nonempty(f.get("title"))) else {
         return vec![format!("{at} has no id and title")];
     };
@@ -1038,9 +1109,14 @@ fn flow_problems(f: &Value, at: &str, action_ids: &[String], flow_ids: &[String]
                     p.push(format!("{sa}.id is there twice"));
                 }
                 seen.push(id);
-                if STEP_WAYS.iter().filter(|w| s.get(**w).is_some()).count() != 1 {
+                // a step with schemaFrom (and no ask) asks too
+                let ways = STEP_WAYS.iter().filter(|w| s.get(**w).is_some()).count() + usize::from(s.get("schemaFrom").is_some() && s.get("ask").is_none());
+                if ways != 1 {
                     p.push(format!("{sa} is not one of {}", STEP_WAYS.join(", ")));
                     continue;
+                }
+                if let Some(v) = s.get("schemaFrom") {
+                    p.extend(schema_from_problems(v, &format!("{sa}.schemaFrom"), has_main, &sa));
                 }
                 if s.get("if").is_some() && !is_str(s.get("if")) {
                     p.push(format!("{sa}.if is not a template"));

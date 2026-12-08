@@ -10,26 +10,12 @@ import React, { useMemo, useState } from 'react';
 import { Icon } from '../../Icon.jsx';
 import { Ago, Empty, Link, Phase, useNow } from '../../components.jsx';
 import { objectPath } from '../../routes.js';
-import { activity, attention, breakdown, distribution, eventTime, meters, rows, stat } from '../dashboard.js';
+import { activity, attention, breakdown, distribution, eventTime, meters, queriesOf, rows, stat } from '../dashboard.js';
 import { statusOf } from '../declared.js';
 import { renderText } from '../template.js';
 import { useQueries } from './queries.js';
 import { perspectivePath, sidebarEntries } from '../perspectives.js';
 import { Gloss, Markdownish, PluginView, usePluginHost } from './host.jsx';
-
-const EVENTS = { group: '', kind: 'Event' };
-
-// queriesOf are the queries a widget reads: its query first, then those
-// of: of, keys, count, the rules' own, and the events of activity.
-function queriesOf(w) {
-  if (w.widget === 'activity') return [{ ...EVENTS, namespace: (w.query && w.query.namespace) || 'current' }];
-  const qs = [w.query || null];
-  if (w.of) qs.push(w.of);
-  if (w.keys) qs.push(w.keys.query);
-  if (w.count) qs.push(w.count.query);
-  for (const r of w.rules || []) if (r.query) qs.push(r.query);
-  return qs;
-}
 
 export function Dashboard({ perspective, dash, title, description }) {
   const { ns, cluster } = usePluginHost();
@@ -259,7 +245,8 @@ function WidgetBody({ w, res, perspective, ns, cluster, d }) {
     case 'text':
       return <div className="dash-text"><Markdownish text={renderText(w.text, { ns })} /></div>;
     case 'view':
-      return <PluginView plugin={perspective.plugin} view={w.view} props={{ ns }} />;
+      // with a query, the view gets its objects
+      return <PluginView plugin={perspective.plugin} view={w.view} props={w.query && res[0] ? { ns, items: res[0].items } : { ns }} />;
     default:
       return <Empty icon="plug" title="No such widget" />;
   }

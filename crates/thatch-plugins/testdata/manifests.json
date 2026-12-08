@@ -1278,6 +1278,264 @@
    "problems": []
   },
   {
+   "why": "an ask step with a source as schemaFrom",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "actions": [
+      {
+       "id": "poke",
+       "title": "Poke",
+       "kinds": [
+        {
+         "group": "widgets.acme.io",
+         "kind": "Widget"
+        }
+       ],
+       "on": [
+        "page",
+        "row"
+       ],
+       "when": {
+        "path": ".status.phase",
+        "equals": "Ready"
+       },
+       "steps": [
+        {
+         "type": "ask",
+         "schema": {
+          "properties": {
+           "version": {
+            "type": "string"
+           }
+          }
+         },
+         "schemaFrom": {
+          "get": {
+           "group": "core.gardener.cloud",
+           "kind": "CloudProfile",
+           "name": "{{ object.spec.cloudProfileName }}"
+          },
+          "fields": {
+           "version": {
+            "items": ".spec.kubernetes.versions[*]",
+            "value": ".version",
+            "label": "{{ item.version }} ({{ item.classification }})",
+            "where": {
+             "path": ".classification",
+             "notEquals": "deprecated"
+            },
+            "default": "first"
+           },
+           "machineType": {
+            "enum": ".spec.machineTypes[*].name"
+           }
+          }
+         }
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "problems": []
+  },
+  {
+   "why": "a source schemaFrom that is wrong",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "actions": [
+      {
+       "id": "poke",
+       "title": "Poke",
+       "kinds": [
+        {
+         "group": "widgets.acme.io",
+         "kind": "Widget"
+        }
+       ],
+       "on": [
+        "page",
+        "row"
+       ],
+       "when": {
+        "path": ".status.phase",
+        "equals": "Ready"
+       },
+       "steps": [
+        {
+         "type": "ask",
+         "schema": {
+          "properties": {
+           "version": {
+            "type": "string"
+           }
+          }
+         },
+         "schemaFrom": {
+          "get": {
+           "kind": "CloudProfile"
+          },
+          "query": {
+           "kind": "X"
+          },
+          "function": 3,
+          "fields": {
+           "a": {
+            "enum": "spec.x",
+            "items": ".y"
+           },
+           "b": {
+            "items": "spec"
+           },
+           "c": {
+            "items": ".x",
+            "default": 1
+           }
+          }
+         }
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.actions[0].steps[0].schemaFrom has not one of get and query",
+    "contributions.actions[0].steps[0].schemaFrom.function is not a name",
+    "contributions.actions[0].steps[0].schemaFrom.fields.a has not one of enum and items",
+    "contributions.actions[0].steps[0].schemaFrom.fields.b.items is not a JSONPath",
+    "contributions.actions[0].steps[0].schemaFrom.fields.c.default is not first, last or a template"
+   ]
+  },
+  {
+   "why": "action primary and order of wrong types",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "actions": [
+      {
+       "id": "poke",
+       "title": "Poke",
+       "kinds": [
+        {
+         "group": "widgets.acme.io",
+         "kind": "Widget"
+        }
+       ],
+       "on": [
+        "page",
+        "row"
+       ],
+       "when": {
+        "path": ".status.phase",
+        "equals": "Ready"
+       },
+       "steps": [
+        {
+         "type": "explain",
+         "text": "Pokes {{ object.metadata.name }}."
+        },
+        {
+         "type": "ask",
+         "schema": {
+          "type": "object",
+          "properties": {
+           "why": {
+            "type": "string"
+           }
+          }
+         }
+        },
+        {
+         "type": "check",
+         "access": "change",
+         "predicates": [
+          {
+           "path": ".status.phase",
+           "equals": "Ready",
+           "message": "not ready"
+          }
+         ]
+        },
+        {
+         "type": "change",
+         "objects": [
+          {
+           "op": "patch",
+           "patch": {
+            "spec": {
+             "poked": true
+            }
+           }
+          },
+          {
+           "op": "create",
+           "object": {
+            "kind": "X"
+           }
+          },
+          {
+           "op": "delete"
+          }
+         ]
+        },
+        {
+         "type": "follow",
+         "until": {
+          "path": ".status.phase",
+          "equals": "Poked"
+         },
+         "timeout": "2m",
+         "progress": ".status.phase"
+        }
+       ],
+       "primary": "yes",
+       "order": 1.5
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.actions[0].primary is not true or false",
+    "contributions.actions[0].order is not a whole number"
+   ]
+  },
+  {
    "why": "actions of the wrong shape",
    "manifest": {
     "id": "acme.widgets",

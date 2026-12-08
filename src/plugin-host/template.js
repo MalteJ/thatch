@@ -15,7 +15,13 @@
 //                                   upper, trim, json, bool, orNull (null
 //                                   when empty: a merge patch removes the
 //                                   field), fromJson (a JSON text's value),
-//                                   get:'.a.b' (a path into the value)
+//                                   get:'.a.b' (a path into the value);
+//                                   Thatch 0.4: eq:x, ne:x (true or false:
+//                                   the value is x, is not x), not (true
+//                                   for an empty or false value), omitIf:x
+//                                   (left out when the value is x, so a
+//                                   field set to false that is not set
+//                                   stays out of the object: omitIf:false)
 //   {{ 'text' }}                    a string
 //
 // renderText makes text: a value that is missing is empty. renderObject
@@ -58,6 +64,9 @@ function lookup(expr, ctx) {
   return get(root, m[2].startsWith('.') || m[2].startsWith('[') ? m[2] : '.' + m[2]);
 }
 
+// same: equal, or equal as text (false and 'false', 3 and '3').
+const same = (a, b) => a === b || (a != null && b != null && typeof a !== 'object' && typeof b !== 'object' && String(a) === String(b));
+
 const empty = (v) => v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
 
 const FILTERS = {
@@ -93,6 +102,10 @@ const FILTERS = {
     return get(v, path);
   },
   bool: (v) => (empty(v) ? undefined : v === true || v === 'true' || v === 'on' || v === 1),
+  eq: (v, arg) => same(v, arg),
+  ne: (v, arg) => !same(v, arg),
+  not: (v) => empty(v) || v === false || v === 'false' || v === 0,
+  omitIf: (v, arg) => (same(v, arg) ? undefined : v),
 };
 
 // evaluate is the value of one {{ }}'s inside.

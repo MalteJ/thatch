@@ -11,7 +11,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { kube } from '../../kube.js';
 import { Icon } from '../../Icon.jsx';
-import { offered } from '../../plugin-host/declared.js';
+import { offered, splitActions } from '../../plugin-host/declared.js';
 import { plan, reviewsOf } from '../../plugin-host/changes.js';
 import { answersUsed } from '../../plugin-host/template.js';
 import { usePluginHost } from '../../plugin-host/ui/host.jsx';
@@ -109,13 +109,35 @@ export function ActionsBar({ actions, kind, obj, ns, compact = false }) {
       </span>
     );
   }
+  // A page's head: a few buttons, the rest in ⋯, the destructive ones
+  // there, apart and red (splitActions).
+  const { buttons, menu, danger } = splitActions(list);
+  const item = (a) => (
+    <button key={a.key} className={'menu-item' + (a.danger ? ' danger-item' : '')} title={a.description || a.title} onClick={() => { setOpen(false); run(a); }}>
+      {a.icon ? <Icon name={a.icon} size={13} /> : <span className="menu-icon-gap" />} {a.title}
+    </button>
+  );
   return (
-    <span className="actions-bar">
-      {list.map((a, i) => (
-        <button key={a.key} className={a.danger ? 'ghost danger-text' : i === 0 && a.first ? 'primary' : ''} onClick={() => run(a)} title={a.description || a.title}>
+    <span className="actions-bar" ref={ref}>
+      {buttons.map((a, i) => (
+        <button key={a.key} className={i === 0 && (a.primary || a.first) ? 'primary' : ''} onClick={() => run(a)} title={a.description || a.title}>
           {a.icon && <Icon name={a.icon} size={14} />} {a.title}
         </button>
       ))}
+      {(menu.length > 0 || danger.length > 0) && (
+        <span className="actions-more">
+          <button className={'icon-btn' + (open ? ' on' : '')} title="More actions" aria-label="More actions" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <span className="kebab">⋯</span>
+          </button>
+          {open && (
+            <div className="menu row-menu actions-menu" role="menu">
+              {menu.map(item)}
+              {menu.length > 0 && danger.length > 0 && <div className="menu-sep" />}
+              {danger.map(item)}
+            </div>
+          )}
+        </span>
+      )}
     </span>
   );
 }

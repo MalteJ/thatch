@@ -8,6 +8,7 @@
 // manifests.json; regular expressions only the window checks.
 
 import { shape } from './jsonpath.js';
+import { sourceProblems } from './schemafrom.js';
 import { problems as predicateProblems } from './predicate.js';
 
 const isStr = (v) => typeof v === 'string';
@@ -133,6 +134,18 @@ function kindProblems(k, at, hasMain) {
   return p;
 }
 
+// schemaFromProblems: a step of the plugin's code (a name), or a source
+// (schemafrom.js), which may name one too.
+function schemaFromProblems(v, at, hasMain, stepAt) {
+  const p = [];
+  if (isStr(v)) needsCode(hasMain, stepAt, p);
+  else {
+    p.push(...sourceProblems(v, at));
+    if (isObj(v) && isStr(v.function)) needsCode(hasMain, stepAt, p);
+  }
+  return p;
+}
+
 function stepProblems(s, at, hasMain) {
   if (!isObj(s) || !STEPS.includes(s.type)) return [`${at}.type is not one of ${STEPS.join(', ')}`];
   const p = [];
@@ -140,7 +153,7 @@ function stepProblems(s, at, hasMain) {
   if (s.type === 'ask') {
     if (s.schema === undefined && s.schemaFrom === undefined) p.push(`${at} has neither schema nor schemaFrom`);
     if (s.schema !== undefined && !(isObj(s.schema) && isObj(s.schema.properties))) p.push(`${at}.schema is not an object's schema with properties`);
-    if (s.schemaFrom !== undefined) { if (!isStr(s.schemaFrom)) p.push(`${at}.schemaFrom is not a name`); else needsCode(hasMain, at, p); }
+    if (s.schemaFrom !== undefined) p.push(...schemaFromProblems(s.schemaFrom, `${at}.schemaFrom`, hasMain, at));
   }
   if (s.type === 'check') {
     if (s.access === undefined && s.predicates === undefined) p.push(`${at} has neither access nor predicates`);
@@ -165,6 +178,7 @@ function stepProblems(s, at, hasMain) {
     if (s.until !== undefined) p.push(...predicateProblems(s.until, `${at}.until`));
     if (s.timeout !== undefined && !(isStr(s.timeout) && /^(\d+(\.\d+)?(ms|s|m|h))+$/.test(s.timeout))) p.push(`${at}.timeout is not a duration`);
     if (s.progress !== undefined && !shape(s.progress)) p.push(`${at}.progress is not a JSONPath`);
+    if (s.afterChange !== undefined && !(s.afterChange === 'generation' || shape(s.afterChange))) p.push(`${at}.afterChange is not generation nor a JSONPath`);
   }
   return p;
 }
@@ -317,7 +331,7 @@ function perspectiveProblems(s, at, hasMain, actionIds, flowIds) {
 
 const STEP_WAYS = ['ask', 'explain', 'action', 'choose', 'flow'];
 
-function flowProblems(f, at, actionIds, flowIds, c) {
+function flowProblems(f, at, actionIds, flowIds, c, hasMain) {
   if (!isObj(f) || !isStr(f.id) || !ID.test(f.id) || !isStr(f.title) || !f.title) return [`${at} has no id and title`];
   const p = [];
   if (f.perspective !== undefined && !(Array.isArray(c.perspectives) && c.perspectives.some((s) => isObj(s) && !isLegacySection(s) && s.id === f.perspective))) {
@@ -331,7 +345,12 @@ function flowProblems(f, at, actionIds, flowIds, c) {
       if (!isObj(s) || !isStr(s.id) || !ID.test(s.id) || !isStr(s.title)) { p.push(`${sa} has no id and title`); return; }
       if (seen.has(s.id)) p.push(`${sa}.id is there twice`);
       seen.add(s.id);
-      if (STEP_WAYS.filter((w) => s[w] !== undefined).length !== 1) { p.push(`${sa} is not one of ${STEP_WAYS.join(', ')}`); return; }
+      // a step with schemaFrom (and no ask) asks too
+      if (STEP_WAYS.filter((w) => s[w] !== undefined).length + (s.schemaFrom !== undefined && s.ask === undefined ? 1 : 0) !== 1) {
+        p.push(`${sa} is not one of ${STEP_WAYS.join(', ')}`);
+        return;
+      }
+      if (s.schemaFrom !== undefined) p.push(...schemaFromProblems(s.schemaFrom, `${sa}.schemaFrom`, hasMain, sa));
       if (s.if !== undefined && !isStr(s.if)) p.push(`${sa}.if is not a template`);
       if (s.ask !== undefined && !(isObj(s.ask) && isObj(s.ask.properties))) p.push(`${sa}.ask is not an object's schema with properties`);
       if (s.explain !== undefined && !isStr(s.explain)) p.push(`${sa}.explain is not a text`);
@@ -388,6 +407,8 @@ export function contributionProblems(c, hasMain) {
     if (a.kinds !== undefined && !(Array.isArray(a.kinds) && a.kinds.every(gk))) p.push(`${at}.kinds is not a list of { group, kind }`);
     if (a.on !== undefined && !(Array.isArray(a.on) && a.on.every((x) => PLACES.includes(x)))) p.push(`${at}.on is not a list of ${PLACES.join(', ')}`);
     if (a.entries !== undefined && !strs(a.entries)) p.push(`${at}.entries is not a list of perspective entries`);
+    if (a.primary !== undefined && typeof a.primary !== 'boolean') p.push(`${at}.primary is not true or false`);
+    if (a.order !== undefined && !Number.isInteger(a.order)) p.push(`${at}.order is not a whole number`);
     if (a.when !== undefined) p.push(...predicateProblems(a.when, `${at}.when`));
     if (!Array.isArray(a.steps) || !a.steps.length) { p.push(`${at}.steps is not a list of steps`); return; }
     a.steps.forEach((s, j) => p.push(...stepProblems(s, `${at}.steps[${j}]`, hasMain)));
@@ -402,7 +423,7 @@ export function contributionProblems(c, hasMain) {
   listOf(c.perspectives, 'contributions.perspectives', p).forEach((s, i) => {
     if (!isLegacySection(s)) p.push(...perspectiveProblems(s, `contributions.perspectives[${i}]`, hasMain, ids, flowIds));
   });
-  flows.forEach((f, i) => p.push(...flowProblems(f, `contributions.flows[${i}]`, ids, flowIds, c)));
+  flows.forEach((f, i) => p.push(...flowProblems(f, `contributions.flows[${i}]`, ids, flowIds, c, hasMain)));
   // A notice's action is one of the plugin's own.
   (Array.isArray(c.kinds) ? c.kinds : []).forEach((k, i) => {
     if (!isObj(k) || !Array.isArray(k.notices)) return;

@@ -16,6 +16,8 @@ import { Ago, CopyBtn, Empty, ErrBox, Link, useNow } from '../../components.jsx'
 import { useCluster } from '../../views/cluster.jsx';
 import { ActionFlow } from '../../views/actions/ActionFlow.jsx';
 import { initial, SchemaForm, validate } from '../../views/actions/SchemaForm.jsx';
+import { useAskSchema } from '../../views/actions/askSchema.js';
+import { derive } from '../schemafrom.js';
 import { advance, applied, back, ctxOf, kubeconfig, newRun, renderAnswers, runStore, skipFrom } from '../flows.js';
 import { perspectivePath } from '../perspectives.js';
 import { renderText } from '../template.js';
@@ -24,7 +26,7 @@ import { Gloss, Markdownish, usePluginHost } from './host.jsx';
 import { useQuery } from './queries.js';
 
 const STEP_ICON = { ask: 'file', explain: 'book', action: 'layers', choose: 'list', flow: 'activity' };
-const typeOf = (s) => ['ask', 'explain', 'action', 'choose', 'flow'].find((t) => s[t] !== undefined);
+const typeOf = (s) => (s.schemaFrom !== undefined ? 'ask' : ['ask', 'explain', 'action', 'choose', 'flow'].find((t) => s[t] !== undefined));
 const text = (t, ctx) => { try { return renderText(t || '', ctx); } catch { return t || ''; } };
 
 // FlowPage is a flow's start (with the runs not finished) or a run.
@@ -136,7 +138,7 @@ function StepBody({ perspective, flow, step, run, setRun, ctx, go, back: goBack 
         <Foot back={goBack}><button className="primary" onClick={() => go({})} autoFocus>Next <Icon name="arrowRight" size={13} /></button></Foot>
       </>
     );
-  } else if (t === 'ask') body = <AskStep step={step} run={run} ctx={ctx} go={go} back={goBack} />;
+  } else if (t === 'ask') body = <AskStep perspective={perspective} step={step} run={run} ctx={ctx} go={go} back={goBack} />;
   else if (t === 'choose') body = <ChooseStep perspective={perspective} step={step} ctx={ctx} go={go} back={goBack} />;
   else if (t === 'action') body = <ActionStep perspective={perspective} step={step} run={run} setRun={setRun} ctx={ctx} go={go} />;
   else if (t === 'flow') body = <SubFlow perspective={perspective} step={step} run={run} setRun={setRun} ctx={ctx} go={go} />;
@@ -151,20 +153,28 @@ const Foot = ({ back: goBack, children }) => (
   </div>
 );
 
-function AskStep({ step, ctx, go, back: goBack }) {
+function AskStep({ perspective, step, ctx, go, back: goBack }) {
   const { kinds, ns } = useCluster();
-  const [values, setValues] = useState(() => initial(step.ask, ctx.flow.answers));
+  const dctx = useMemo(() => ({ ...ctx, ns: ctx.ns || ns, answers: ctx.flow.answers }), [ctx, ns]);
+  const { schema, err } = useAskSchema(perspective.plugin, step.ask || null, step.schemaFrom || null, dctx, kinds);
+  const [values, setValues] = useState(null);
   const [errors, setErrors] = useState({});
+  // Made anew with the form: hidden fields take their default, derived
+  // ones are worked out from the values (schemafrom.js).
+  useEffect(() => { setValues(schema ? derive(schema, initial(schema, ctx.flow.answers), dctx) : null); }, [schema]); // eslint-disable-line react-hooks/exhaustive-deps
   const submit = (e) => {
     e.preventDefault();
-    const errs = validate(step.ask, values);
+    const v = derive(schema, values, dctx);
+    const errs = validate(schema, v);
     setErrors(errs);
-    if (!Object.keys(errs).length) go({ answers: values });
+    if (!Object.keys(errs).length) go({ answers: v });
   };
   return (
     <form onSubmit={submit}>
-      <SchemaForm schema={step.ask} values={values} onChange={setValues} errors={errors} ns={ns} kinds={kinds} />
-      <Foot back={goBack}><button className="primary" type="submit">Next <Icon name="arrowRight" size={13} /></button></Foot>
+      <ErrBox err={err} />
+      {schema && values ? <SchemaForm schema={schema} values={values} onChange={(v) => setValues(derive(schema, v, dctx))} errors={errors} ns={ns} kinds={kinds} />
+        : !err && <p className="muted small"><span className="spinner small" /> The form is made…</p>}
+      <Foot back={goBack}><button className="primary" type="submit" disabled={!values}>Next <Icon name="arrowRight" size={13} /></button></Foot>
     </form>
   );
 }

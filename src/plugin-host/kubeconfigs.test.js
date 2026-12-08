@@ -99,3 +99,20 @@ describe('a frame\'s clipboard', () => {
     expect(mayCopy({ frameEl: null, doc: {} })).toMatch(/view/);
   });
 });
+
+describe('a page\'s actions', async () => {
+  const { splitActions } = await import('./declared.js');
+  const a = (id, more = {}) => ({ key: id, id, title: id, ...more });
+  it('shows the primary ones as buttons, the rest in ⋯, the destructive ones apart', () => {
+    const r = splitActions([a('reconcile'), a('hibernate', { primary: true }), a('delete', { danger: true }), a('retry'), a('wake', { primary: true, order: 1 }),
+      a('maintain', { order: 2 }), a('rotate')]);
+    expect(r.buttons.map((x) => x.id)).toEqual(['wake', 'hibernate']);
+    expect(r.menu.map((x) => x.id)).toEqual(['maintain', 'reconcile', 'retry', 'rotate']);
+    expect(r.danger.map((x) => x.id)).toEqual(['delete']);
+  });
+  it('without a primary one, the first two by order; all of a few', () => {
+    expect(splitActions([a('x'), a('y', { order: 1 }), a('z'), a('w')]).buttons.map((x) => x.id)).toEqual(['y', 'x']);
+    expect(splitActions([a('x'), a('y'), a('d', { danger: true })]).buttons.map((x) => x.id)).toEqual(['x', 'y']);
+    expect(splitActions([a('p1', { primary: true }), a('p2', { primary: true }), a('p3', { primary: true }), a('p4', { primary: true })]).buttons).toHaveLength(3);
+  });
+});
