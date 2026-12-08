@@ -4,21 +4,30 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { thatch } from '../bridge.js';
 import { load } from '../plugins.js';
+import { incompatible } from '../semver.js';
 import { Icon } from '../Icon.jsx';
 import { ArmButton, ErrBox } from '../components.jsx';
 import { Contributes, GrantDialog, Permissions } from '../plugin-host/ui/PluginSettings.jsx';
 
+// thatchVersion is this Thatch's version, read once: plugins'
+// engines.thatch are held to it.
+let versionP = null;
+export const thatchVersion = () => (versionP ||= thatch.version().then((v) => String(v || ''), () => ''));
+
 // usePlugins are the installed plugins, as plugins.js loads them, and
-// follows their changes (in any window). null until they are read.
+// follows their changes (in any window). null until they and Thatch's
+// version are read.
 export function usePlugins() {
   const [installed, setInstalled] = useState(null);
+  const [version, setVersion] = useState(null);
   useEffect(() => {
     let alive = true;
+    thatchVersion().then((v) => alive && setVersion(v));
     thatch.plugins().then((l) => alive && setInstalled(l), () => alive && setInstalled([]));
     const off = thatch.onPlugins((l) => alive && setInstalled(l));
     return () => { alive = false; if (typeof off === 'function') off(); };
   }, []);
-  return useMemo(() => (installed ? load(installed) : null), [installed]);
+  return useMemo(() => (installed && version !== null ? load(installed, undefined, version) : null), [installed, version]);
 }
 
 // PluginsDialog is Settings → Plugins: the installed plugins, each with
@@ -36,6 +45,8 @@ export function PluginsDialog({ onClose }) {
     const r = await thatch.inspectPluginFile();
     if (!r) return undefined;
     if (r.problems && r.problems.length) throw new Error(`${r.id || 'The plugin'} cannot be installed: ${r.problems.join('; ')}.`);
+    const needs = incompatible(r.manifest && r.manifest.engines && r.manifest.engines.thatch, await thatchVersion());
+    if (needs) throw new Error(`${r.id || 'The plugin'} ${r.version || ''} cannot be installed: it ${needs}.`);
     setAsking({ manifest: r.manifest, granted: r.granted, fromFile: true, path: r.path, installedVersion: r.installed });
     return undefined;
   };
@@ -73,6 +84,7 @@ export function PluginsDialog({ onClose }) {
                     <div className="plugin-groups small">active with {p.groups.map((g) => <span key={g} className="chip mono">{g}</span>)}</div>
                   )}
                   {p.problems.length > 0 && <div className="small plugin-problem">Skipped: {p.problems.join('; ')}.</div>}
+                  {p.problems.length === 0 && p.needs && <div className="small plugin-problem"><Icon name="alert" size={12} /> Not active: it {p.needs}.</div>}
                   {p.problems.length === 0 && (
                     <div className="small plugin-grant">
                       {p.pending.length === 0 && p.granted ? <span className="ok-text"><Icon name="check" size={12} /> granted</span>

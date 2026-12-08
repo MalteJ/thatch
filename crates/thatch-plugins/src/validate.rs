@@ -216,6 +216,8 @@ pub fn problems(manifest: &Value) -> Vec<String> {
     }
     if !obj(m.get("engines")).is_some_and(|e| is_str(e.get("thatch"))) {
         p.push("engines.thatch is missing".into());
+    } else if !str_of(m.get("engines").and_then(|e| e.get("thatch"))).is_some_and(crate::engines::is_range) {
+        p.push("engines.thatch is not a version range".into());
     }
     let groups = obj(m.get("activation")).and_then(|a| a.get("apiGroups"));
     if !strs(groups) || groups.and_then(Value::as_array).is_none_or(Vec::is_empty) {

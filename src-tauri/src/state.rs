@@ -30,6 +30,7 @@ type ExecChannels = HashMap<String, (u64, Channel<ExecLine>)>;
 pub struct AppState {
     data_dir: OnceLock<PathBuf>,
     identifier: OnceLock<String>,
+    version: OnceLock<String>,
     kube: tokio::sync::OnceCell<Kube>,
     bindings: Arc<Mutex<Bindings>>,
     exec_channels: Arc<Mutex<ExecChannels>>,
@@ -44,6 +45,7 @@ impl Default for AppState {
         Self {
             data_dir: OnceLock::new(),
             identifier: OnceLock::new(),
+            version: OnceLock::new(),
             kube: tokio::sync::OnceCell::new(),
             bindings: Arc::default(),
             exec_channels: Arc::default(),
@@ -55,7 +57,8 @@ impl Default for AppState {
 
 impl AppState {
     /// init sets what [`AppState::kube`] needs, from the app's setup.
-    pub fn init(&self, data_dir: PathBuf, identifier: String) {
+    pub fn init(&self, data_dir: PathBuf, identifier: String, version: String) {
+        let _ = self.version.set(version);
         let _ = self.data_dir.set(data_dir);
         let _ = self.identifier.set(identifier);
     }
@@ -63,7 +66,12 @@ impl AppState {
     /// plugins are the plugins installed in the app's data directory.
     pub fn plugins(&self) -> thatch_plugins::Plugins {
         let dir = self.data_dir.get().cloned().unwrap_or_else(|| std::env::temp_dir().join("thatch"));
-        thatch_plugins::Plugins::new(&dir)
+        let plugins = thatch_plugins::Plugins::new(&dir);
+        // Installing holds a plugin's engines.thatch to this version.
+        match self.version.get() {
+            Some(v) => plugins.for_thatch(v),
+            None => plugins,
+        }
     }
 
     /// kube is the app's `Kube`, made on first use. Making it reads the
