@@ -80,7 +80,9 @@ async function fetchStream({ method = 'GET', path, query, headers, signal }, onC
   return head;
 }
 
-// request makes one request: { status, contentType, text }.
+// request makes one request: { status, contentType, text }. A request
+// made for a plugin (ADR 0008) names it: req.plugin is its id, and inside
+// Tauri the backend checks its grant again (plugin_kube_request).
 export async function request(req) {
   if (inTauri()) return (await tauriTransport()).request(req);
   return fetchRequest(req);
@@ -90,7 +92,7 @@ export async function request(req) {
 // follows): onChunk gets it as text, in pieces that need not end at a
 // line. It resolves when the body ends, or when signal aborts it.
 // onStart, optional, gets { status, contentType } before the first chunk,
-// so that an error's body is known as one.
+// so that an error's body is known as one. req.plugin as for request.
 export async function stream(req, onChunk, onStart) {
   if (inTauri()) return (await tauriTransport()).stream(req, onChunk, onStart);
   return fetchStream(req, onChunk, onStart);

@@ -29,6 +29,10 @@ const COMMANDS: &[&str] = &[
     "plugins_install_file",
     "plugins_remove",
     "plugins_set_enabled",
+    "plugins_inspect_file",
+    "plugins_grant",
+    "plugin_kube_request",
+    "plugin_kube_stream",
 ];
 
 fn main() {

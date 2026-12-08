@@ -40,6 +40,15 @@ function text(body) {
 
 const toReq = ({ method = 'GET', path, query, headers, body }) => ({ method, path, query: pairs(query), headers: pass(headers), body: text(body) });
 
+// A request made for a plugin goes to the commands that check its grant
+// again in the backend (ADR 0008); others to kube_request and kube_stream.
+const requestCall = (req) => (req.plugin
+  ? invoke('plugin_kube_request', { plugin: req.plugin, req: toReq(req) })
+  : invoke('kube_request', { req: toReq(req) }));
+const streamCall = (req, channel) => (req.plugin
+  ? invoke('plugin_kube_stream', { plugin: req.plugin, req: toReq(req), onEvent: channel })
+  : invoke('kube_stream', { req: toReq(req), onEvent: channel }));
+
 const abortError = () => new DOMException('The request was aborted.', 'AbortError');
 const asError = (e) => (e instanceof Error ? e : new Error(String(e)));
 
@@ -48,7 +57,7 @@ const asError = (e) => (e instanceof Error ? e : new Error(String(e)));
 export async function request(req) {
   const { signal } = req;
   if (signal?.aborted) throw abortError();
-  const call = invoke('kube_request', { req: toReq(req) });
+  const call = requestCall(req);
   if (!signal) return call;
   return new Promise((resolve, reject) => {
     const onAbort = () => reject(abortError());
@@ -109,7 +118,7 @@ export function stream(req, onChunk, onStart) {
       }
     };
     signal?.addEventListener('abort', onAbort, { once: true });
-    invoke('kube_stream', { req: toReq(req), onEvent: channel }).then(
+    streamCall(req, channel).then(
       (i) => {
         id = i;
         // Aborted before the id came back.

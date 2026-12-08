@@ -1,0 +1,45 @@
+/*
+ * SPDX-FileCopyrightText: Malte Janduda
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * The page of a plugin's frame, served at /_host/frame.css: Thatch's look
+ * for a plugin's views. The window sends its theme's CSS variables
+ * (plugin-api.js sets them on :root); these classes use them, so that a
+ * view that uses them looks like Thatch in light and dark.
+ */
+:root {
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --text: #18202b; --muted: #5b6676; --faint: #5f6a7a;
+  --panel: #fff; --panel2: #f0f2f6; --border: #c9d0da; --border-soft: #dde2e9;
+  --accent: #4b57d6; --ok: #167540; --warn: #7d5e00; --danger: #b8352a; --sleep: #3d6ea5;
+  --radius: 10px; --radius-sm: 6px;
+  color-scheme: light;
+}
+:root[data-theme="dark"] { color-scheme: dark; }
+html, body { margin: 0; padding: 0; background: transparent; }
+body { font: 13.5px/1.5 var(--sans); color: var(--text); overflow: hidden; }
+#thatch-root { display: flow-root; }
+.t-muted { color: var(--muted); }
+.t-small { font-size: 12px; }
+.t-mono { font-family: var(--mono); font-size: 12.5px; }
+.t-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.t-kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+.t-kv dt { color: var(--muted); }
+.t-kv dd { margin: 0; }
+.t-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+.t-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); margin-right: 6px; vertical-align: 1px; }
+.t-dot.good { background: var(--ok); } .t-dot.warn { background: var(--warn); } .t-dot.bad { background: var(--danger); }
+.t-dot.sleep { background: var(--sleep); } .t-dot.wait { background: var(--accent); }
+.t-bar { height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; }
+.t-bar > span { display: block; height: 100%; background: var(--accent); }
+.t-bar.warn > span { background: var(--warn); } .t-bar.sleep > span { background: var(--sleep); } .t-bar.bad > span { background: var(--danger); }
+.t-timers { display: grid; gap: 12px; }
+.t-timer { display: grid; gap: 6px; }
+p { margin: 0; }
+button, .t-button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 4px 10px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+pre, code { font-family: var(--mono); font-size: 12.5px; }
+pre { background: var(--panel2); border: 1px solid var(--border-soft); border-radius: var(--radius-sm); padding: 8px 10px; overflow: auto; margin: 0; }
+input, select, textarea { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 4px 8px; }
+a { color: var(--accent); }

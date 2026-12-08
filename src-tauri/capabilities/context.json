@@ -26,6 +26,9 @@
     "allow-update-check",
     "allow-update-restart",
     "allow-update-set-auto",
-    "allow-plugins-list"
+    "allow-plugins-list",
+    "allow-plugins-grant",
+    "allow-plugin-kube-request",
+    "allow-plugin-kube-stream"
   ]
 }

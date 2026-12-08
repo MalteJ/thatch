@@ -17,7 +17,8 @@
 //   ?demo     more kubeconfigs: an exec plugin's context, a read-only
 //             one, and a file that cannot be read
 //   ?noplugins  no plugins (else those that THATCH_DEV_PLUGINS names)
-// openContext and openStart keep ?demo, ?noplugins, ?noencrypt, ?update.
+//   ?grant    the dev plugins are granted what they declare
+// openContext and openStart keep ?demo, ?noplugins, ?noencrypt, ?update, ?grant.
 
 const params = new URLSearchParams(location.search);
 const PREFS = 'thatch-dev-prefs';
@@ -86,6 +87,7 @@ if (typeof document !== 'undefined') {
 }
 
 const PLUGINS_OFF = 'thatch-dev-plugins-off';
+const PLUGINS_GRANTED = 'thatch-dev-plugins-granted'; // id → { version, permissions }
 const readJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 
 async function devPlugins() {
@@ -96,11 +98,14 @@ async function devPlugins() {
     if (r.ok) list = await r.json();
   } catch { /* no dev server: none */ }
   const off = new Set(readJSON(PLUGINS_OFF, []));
-  return list.map((p) => ({ ...p, enabled: !off.has(p.id) }));
+  const granted = readJSON(PLUGINS_GRANTED, {});
+  // ?grant: every dev plugin is granted what it declares.
+  return list.map((p) => ({ ...p, enabled: !off.has(p.id),
+    granted: params.has('grant') ? p.manifest.permissions || {} : (granted[p.id] && granted[p.id].permissions) || null }));
 }
 
 // devURL is this page's URL for another view, with the dev flags kept.
-const FLAGS = ['demo', 'noplugins', 'noencrypt', 'update'];
+const FLAGS = ['demo', 'noplugins', 'noencrypt', 'update', 'grant'];
 function devURL(set) {
   const q = new URLSearchParams();
   for (const f of FLAGS) if (params.has(f)) q.set(f, params.get(f));
@@ -130,6 +135,21 @@ export const thatch = {
   onPlugins: sub(listeners.plugins),
   installPluginFile: async () => {
     throw new Error('The dev bridge installs no plugins: name the plugin\'s directory in THATCH_DEV_PLUGINS and restart npm run dev.');
+  },
+  inspectPluginFile: async () => {
+    throw new Error('The dev bridge reads no packages: name the plugin\'s directory in THATCH_DEV_PLUGINS and restart npm run dev.');
+  },
+  // Granting is kept in this browser's storage.
+  grantPlugin: async (id) => {
+    const list = await devPlugins();
+    const p = list.find((x) => x.id === id);
+    if (!p) throw new Error(`There is no plugin ${id}.`);
+    const all = readJSON(PLUGINS_GRANTED, {});
+    all[id] = { version: p.version, permissions: p.manifest.permissions || {} };
+    localStorage.setItem(PLUGINS_GRANTED, JSON.stringify(all));
+    const after = await devPlugins();
+    emit(listeners.plugins, after);
+    return after;
   },
   removePlugin: async () => {
     throw new Error('The dev bridge removes no plugins: take the plugin\'s directory out of THATCH_DEV_PLUGINS.');
