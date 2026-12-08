@@ -35,6 +35,8 @@
     "allow-plugins-remove",
     "allow-plugins-set-enabled",
     "allow-plugins-inspect-file",
-    "allow-plugins-grant"
+    "allow-plugins-grant",
+    "allow-plugin-kube-request",
+    "allow-plugin-kube-stream"
   ]
 }
