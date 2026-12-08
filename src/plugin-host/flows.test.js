@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { advance, back, ctxOf, kubeconfig, newRun, renderAnswers, runStore, skipFrom, slim } from './flows.js';
+import { advance, applied, back, ctxOf, kubeconfig, newRun, renderAnswers, runStore, skipFrom, slim } from './flows.js';
 import { renderText } from './template.js';
 
 const EX = JSON.parse(readFileSync(new URL('../test-fixtures/perspective-example.json', import.meta.url), 'utf8'));
@@ -60,6 +60,19 @@ describe('a flow\'s run', () => {
     expect(runStore('ctx-b', storage).all()).toEqual([]);
     again.put(advance(FLOW, advance(FLOW, again.get('r4'), {}), {}));
     expect(again.open('example.shop', 'open-store')).toEqual([]);
+  });
+  it('keeps that an action made its change, so that a reload does not make it again', () => {
+    const storage = memory();
+    let r = newRun('example.shop', FLOW, { id: 'r5' });
+    r = advance(FLOW, r, { object: { kind: 'Namespace', metadata: { name: 'n' } } });
+    r = applied(r, 'store', { apiVersion: 'shop.example.io/v1', kind: 'Store', metadata: { name: 'n', namespace: 'n', managedFields: [1] } }, { name: 'n' });
+    runStore('ctx-a', storage).put(r);
+    const again = runStore('ctx-a', storage).get('r5');
+    expect(again.at).toBe(1);
+    expect(again.steps.store).toEqual({ applied: { apiVersion: 'shop.example.io/v1', kind: 'Store', metadata: { name: 'n', namespace: 'n' } }, answers: { name: 'n' } });
+    const done = advance(FLOW, again, { object: again.steps.store.applied, answers: again.steps.store.answers });
+    expect(done.steps.store).toMatchObject({ done: true, object: { metadata: { name: 'n' } } });
+    expect(done.steps.store.applied).toBeUndefined();
   });
   it('never keeps a Secret\'s data', () => {
     expect(slim({ apiVersion: 'v1', kind: 'Secret', metadata: { name: 's' }, data: { token: 'x' } })).toEqual({ apiVersion: 'v1', kind: 'Secret', metadata: { name: 's' } });

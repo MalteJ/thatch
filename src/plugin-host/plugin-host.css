@@ -115,9 +115,9 @@ th.act-col, td.act-cell { width: 44px; text-align: right; }
 .pswitch-btn:hover:not(:disabled), .pswitch-btn.open { background: var(--panel2); border-color: transparent; }
 .pswitch-btn > .icon { color: var(--muted); margin-left: auto; flex: none; }
 .pswitch-name { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.15; }
-.pswitch-name .brand-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
+.pswitch-name .brand-name { font-family: inherit; letter-spacing: 0; font-size: var(--fs-md); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
 .pswitch-by { font-size: var(--fs-xs); color: var(--faint); letter-spacing: .02em; }
-.pswitch-menu { position: absolute; z-index: 45; top: calc(100% - 2px); left: var(--s2); width: 320px; background: var(--raised); border: 1px solid var(--border);
+.pswitch-menu { position: fixed; z-index: 45; top: calc(var(--headh) - 2px); left: var(--s2); width: 320px; background: var(--raised); border: 1px solid var(--border);
   border-radius: var(--r); box-shadow: var(--shadow-lg); padding: 6px; display: grid; gap: 1px; transform-origin: top left; animation: pop-in var(--t) var(--ease); }
 .pswitch-item { display: flex; align-items: center; gap: var(--s3); justify-content: flex-start; width: 100%; padding: var(--s2) 10px; text-align: left;
   background: none; border-color: transparent; box-shadow: none; font-weight: 400; height: auto; white-space: normal; }
@@ -217,3 +217,5 @@ th.act-col, td.act-cell { width: 44px; text-align: right; }
 .flow-result { display: grid; gap: var(--s2); padding: var(--s3) var(--s4); border: 1px solid var(--border-soft); border-radius: var(--r); background: var(--bg0); }
 .flow-result pre { margin: 0; }
 .kubeconfig-make { gap: var(--s2); flex-wrap: wrap; }
+.dash-head { flex-wrap: wrap; }
+.dash-head > .muted { order: 3; flex-basis: 100%; }
