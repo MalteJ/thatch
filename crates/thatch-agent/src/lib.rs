@@ -32,6 +32,7 @@ pub mod propose;
 pub mod session;
 pub mod shrink;
 pub mod skills;
+pub mod store;
 pub mod timeline;
 pub mod tools;
 

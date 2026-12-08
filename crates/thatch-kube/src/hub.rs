@@ -713,6 +713,29 @@ impl Kube {
         self.save_settings()
     }
 
+    // --- Other secrets of the app ------------------------------------------
+    //
+    // The vault keeps the app's other secrets the same way, by a UUID of
+    // their own: the Anthropic API key of "Hook up Claude" (ADR 0012).
+
+    /// seal_secret keeps a secret in the vault; without a keychain, it
+    /// cannot be kept.
+    pub fn seal_secret(&self, id: &str, text: &str) -> Result<(), String> {
+        self.inner.vault.as_ref().ok_or("there is no keychain to keep it in")?.seal(id, text)
+    }
+
+    /// unseal_secret reads a secret from the vault, if it is there.
+    pub fn unseal_secret(&self, id: &str) -> Option<String> {
+        self.inner.vault.as_ref()?.unseal(id).ok()
+    }
+
+    pub fn remove_secret(&self, id: &str) -> Result<(), String> {
+        match &self.inner.vault {
+            Some(v) => v.remove(id),
+            None => Ok(()),
+        }
+    }
+
     /// has_context says whether a context of this name is known.
     pub fn has_context(&self, name: &str) -> bool {
         self.inner.merged.lock().unwrap().contexts.iter().any(|c| c.name == name)
@@ -1281,6 +1304,21 @@ contexts: [{name: b, context: {cluster: c, user: u, namespace: nb}}]
         })
         .await
         .expect("a second change is seen");
+    }
+
+    #[tokio::test]
+    async fn keeps_other_secrets_in_the_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let k = kube(dir.path(), None, Arc::new(FixedKeyStore([3; 32])), false).await;
+        let id = "c1a0de00-7ea7-4c00-8000-000000000012";
+        assert_eq!(k.unseal_secret(id), None);
+        k.seal_secret(id, "sk-ant-secret").unwrap();
+        assert_eq!(k.unseal_secret(id).as_deref(), Some("sk-ant-secret"));
+        assert!(k.state().sources.iter().all(|s| s.kind != SourceKind::Pasted), "not a kubeconfig");
+        k.remove_secret(id).unwrap();
+        assert_eq!(k.unseal_secret(id), None);
+        let none = kube(dir.path(), None, Arc::new(NoKeyStore), false).await;
+        assert!(none.seal_secret(id, "x").is_err());
     }
 
     #[tokio::test]

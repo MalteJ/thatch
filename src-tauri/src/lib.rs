@@ -6,6 +6,7 @@
 //! ask for what they show through the commands in `commands`, and hold no
 //! credential.
 
+mod agent;
 mod bindings;
 mod commands;
 mod marketplace;
@@ -32,6 +33,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(AppState::default())
+        .manage(agent::Agents::default())
         .register_asynchronous_uri_scheme_protocol(plugin_host::SCHEME, plugin_host::protocol)
         // No command runs for an invoke from a plugin's origin (plugin_host.rs).
         .invoke_handler(plugin_host::guard(tauri::generate_handler![
@@ -66,6 +68,19 @@ pub fn run() {
             plugin_host::plugin_describe_kubeconfig,
             plugin_host::plugin_add_linked_context,
             plugin_host::plugin_skills,
+            agent::agent_status,
+            agent::agent_set_key,
+            agent::agent_forget_key,
+            agent::agent_settings_set,
+            agent::agent_check,
+            agent::agent_start,
+            agent::agent_send,
+            agent::agent_decide,
+            agent::agent_stop,
+            agent::agent_terminal,
+            agent::agent_terminal_revoke,
+            agent::agent_skills,
+            agent::agent_skills_write,
             plugin_host::plugin_kube_stream,
             marketplace::marketplace_index,
             marketplace::marketplace_inspect,
@@ -108,6 +123,7 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let WindowEvent::Destroyed = event {
                 window.state::<AppState>().forget(window.label());
+                agent::forget(window.app_handle(), window.label());
             }
         })
         .build(tauri::generate_context!())

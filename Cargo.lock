@@ -4781,6 +4781,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tempfile",
+ "thatch-agent",
  "thatch-kube",
  "thatch-plugins",
  "tokio",
