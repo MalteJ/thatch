@@ -78,10 +78,11 @@ pub enum QueueEvent {
 }
 
 type Sink = Arc<dyn Fn(QueueEvent) + Send + Sync>;
+type Waiting = Arc<Mutex<HashMap<String, (Pending, oneshot::Sender<Decision>)>>>;
 
 #[derive(Clone)]
 pub struct Approvals {
-    waiting: Arc<Mutex<HashMap<String, (Pending, oneshot::Sender<Decision>)>>>,
+    waiting: Waiting,
     sink: Sink,
     timeout: Duration,
 }

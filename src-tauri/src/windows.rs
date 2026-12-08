@@ -103,6 +103,8 @@ pub fn open_context<R: Runtime>(app: &AppHandle<R>, state: &AppState, context: &
 /// streams end, it is bound anew, and its page loads again.
 pub fn switch<R: Runtime>(webview: &Webview<R>, state: &AppState, context: Option<&str>) -> Result<(), String> {
     state.switch(webview.label(), context);
+    // A Claude session is bound to the context it was started in (ADR 0012).
+    crate::agent::forget(webview.app_handle(), webview.label());
     let _ = webview.window().set_title(&bindings::title(context));
     webview.reload().map_err(|e| format!("The window cannot be loaded again: {e}"))
 }

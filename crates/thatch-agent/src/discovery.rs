@@ -123,7 +123,7 @@ pub fn resolve<'a>(kinds: &'a [Kind], name: &str) -> Result<&'a Kind, String> {
     let hits: Vec<&Kind> = kinds
         .iter()
         .filter(|k| group.is_none_or(|g| k.group == g))
-        .filter(|k| k.kind.to_lowercase() == w || k.plural == w || k.singular == w || k.short_names.iter().any(|s| *s == w))
+        .filter(|k| k.kind.to_lowercase() == w || k.plural == w || k.singular == w || k.short_names.contains(&w))
         .collect();
     match hits.as_slice() {
         [] => Err(format!("the cluster serves no kind {name:?}; list_kinds shows what it serves")),
