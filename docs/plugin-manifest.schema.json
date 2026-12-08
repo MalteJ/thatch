@@ -131,7 +131,7 @@
           "items": {
             "type": "object", "required": ["audiences"],
             "properties": {
-              "audiences": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+              "audiences": { "description": "The tokens' audiences; an empty list is the API server's own (a kubeconfig's token, ADR 0011).", "type": "array", "items": { "type": "string", "minLength": 1 } },
               "maxSeconds": { "type": "integer", "minimum": 600 },
               "why": { "type": "string" }
             }

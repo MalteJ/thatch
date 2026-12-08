@@ -204,6 +204,34 @@ pub fn satisfies(version: &str, range: &str) -> bool {
     })
 }
 
+/// takes_before says whether a range takes a version before `v`: whether
+/// one of its sets holds of a version lower than it (ADR 0011: a manifest
+/// with perspectives must not be taken by a Thatch before 0.3.0).
+pub fn takes_before(range: &str, v: &str) -> bool {
+    let (Some(sets), Some(top)) = (parse_range(range), parse_version(v)) else { return false };
+    sets.iter().any(|set| {
+        // the lowest version its lower bounds allow
+        let mut low: Version = [0, 0, 0];
+        for c in set {
+            let at = if c.op == Op::Gt { [c.v[0], c.v[1], c.v[2] + 1] } else { c.v };
+            if matches!(c.op, Op::Ge | Op::Gt | Op::Eq) && at > low {
+                low = at;
+            }
+        }
+        low < top
+            && set.iter().all(|c| {
+                let o = low.cmp(&c.v);
+                match c.op {
+                    Op::Ge => o.is_ge(),
+                    Op::Gt => o.is_gt(),
+                    Op::Lt => o.is_lt(),
+                    Op::Le => o.is_le(),
+                    Op::Eq => o.is_eq(),
+                }
+            })
+    })
+}
+
 /// needs says a range in words: "Thatch ≥ 0.2.0", "Thatch ≥ 0.2.0 and <
 /// 0.3.0"; one of several sets as it is written.
 pub fn needs(range: &str) -> String {
@@ -274,6 +302,14 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn says_whether_a_range_takes_a_version_before_another() {
+        let t = |r| takes_before(r, "0.3.0");
+        assert_eq!([t(">=0.3.0"), t("^0.3.1"), t("0.3.x"), t(">0.2.99"), t(">=1.0.0 || ^0.3"), t(">=0.2.0 <0.2.5")], [false, false, false, true, false, true]);
+        assert_eq!([t(">=0.2.0"), t("*"), t("<1.0.0"), t(">=0.2.0 <0.3.0 || >=0.4.0"), t("=0.2.1")], [true; 5]);
+        assert_eq!([t(">=0.4.0 <0.3.0"), t("nonsense")], [false, false]);
     }
 
     #[test]

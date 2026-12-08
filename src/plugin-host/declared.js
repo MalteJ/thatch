@@ -31,7 +31,7 @@ function build(plugins, kinds) {
   const served = (gk) => gk && kinds.find((k) => k.group === (gk.group || '') && k.kind === gk.kind && !k.resource.includes('/')) || null;
   const kindDecls = new Map();
   const actions = [];
-  const perspectives = [];
+  const sections = [];
   const glossary = {};
   for (const p of plugins) {
     for (const k of p.kinds) {
@@ -39,19 +39,20 @@ function build(plugins, kinds) {
       if (!kindDecls.has(key)) kindDecls.set(key, { ...k, plugin: p });
     }
     for (const a of p.actions) actions.push({ ...a, plugin: p, key: `${p.id}/${a.id}` });
-    for (const s of p.perspectives) {
+    for (const s of p.sections || []) {
       const entries = s.entries.map((e) => {
         const gk = e.kind || e.list || null;
         const kind = gk ? served(gk) : null;
         return { ...e, type: e.view ? 'view' : e.list ? 'list' : 'kind', plugin: p, kind, gk, served: !gk || !!kind };
       }).filter((e) => e.served);
-      if (entries.length) perspectives.push({ ...s, plugin: p, key: `${p.id}/${s.id}`, entries });
+      if (entries.length) sections.push({ ...s, plugin: p, key: `${p.id}/${s.id}`, entries });
     }
     for (const [t, w] of Object.entries(p.glossary)) if (!(t in glossary)) glossary[t] = w;
   }
   return {
     plugins,
-    perspectives,
+    // the sections of the Kubernetes perspective's sidebar (ADR 0011)
+    sections,
     glossary,
     // kind is what a plugin declares of a group's kind, or null.
     kind: (group, kind) => kindDecls.get(gkKey(group, kind)) || null,
@@ -67,7 +68,7 @@ function build(plugins, kinds) {
       && (a.on || []).includes('perspective') && (a.entries || []).includes(entryId))
       .sort((a, b) => (b.first ? 1 : 0) - (a.first ? 1 : 0)),
     entry: (pluginId, entryId) => {
-      for (const s of perspectives) {
+      for (const s of sections) {
         if (s.plugin.id !== pluginId) continue;
         const e = s.entries.find((x) => x.id === entryId);
         if (e) return { ...e, perspective: s };

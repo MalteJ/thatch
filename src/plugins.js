@@ -10,8 +10,8 @@
 // actions, glossary) are read here; the host draws them
 // (src/plugin-host/).
 
-import { incompatible, parseRange } from './semver.js';
-import { contributionProblems, MAIN, permissionProblems, TONES } from './plugin-host/validate.js';
+import { incompatible, parseRange, takesBefore } from './semver.js';
+import { contributionProblems, isLegacySection, MAIN, permissionProblems, TONES, usesPerspectives } from './plugin-host/validate.js';
 import { missing } from './plugin-host/permissions.js';
 
 const isStr = (v) => typeof v === 'string';
@@ -69,6 +69,9 @@ export function problems(m) {
   if (isStr(m.id) && isStr(m.publisher) && (!m.id.startsWith(m.publisher + '.') || !/^[a-z0-9-]+\.[a-z0-9-]+$/.test(m.id))) p.push('id is not publisher.name');
   if (!isObj(m.engines) || !isStr(m.engines.thatch)) p.push('engines.thatch is missing');
   else if (!parseRange(m.engines.thatch)) p.push('engines.thatch is not a version range');
+  else if (usesPerspectives(m.contributions) && takesBefore(m.engines.thatch, '0.3.0')) {
+    p.push('engines.thatch takes a Thatch before 0.3.0, which has no perspectives, flows or sidebarSections');
+  }
   if (!isObj(m.activation) || !strs(m.activation.apiGroups) || !m.activation.apiGroups.length) p.push('activation.apiGroups is missing');
   if (m.main !== undefined && !(isStr(m.main) && MAIN.test(m.main))) p.push('main is not a .js file of the package');
   p.push(...permissionProblems(m.permissions));
@@ -126,7 +129,12 @@ export function load(installed, warn = (msg) => console.warn(msg), thatch = '') 
       granted,
       pending: ok ? missing(granted, m.permissions || {}) : [],
       main: (ok && m.main) || null,
-      perspectives: c.perspectives || [],
+      // ADR 0011: its perspectives; its sections of the Kubernetes
+      // perspective's sidebar (Thatch 0.2's perspectives among them); its
+      // flows.
+      perspectives: (c.perspectives || []).filter((x) => !isLegacySection(x)),
+      sections: [...(c.perspectives || []).filter(isLegacySection), ...(c.sidebarSections || [])],
+      flows: c.flows || [],
       kinds: c.kinds || [],
       actions: c.actions || [],
       glossary: c.glossary || {},

@@ -124,3 +124,21 @@ export function compareVersions(a, b) {
   const pre = (v) => (/^[^+]*-/.test(String(v).trim()) ? 1 : 0);
   return pre(b) - pre(a);
 }
+
+// takesBefore says whether a range takes a version before v: whether one
+// of its sets holds of a version lower than v (ADR 0011: a manifest with
+// perspectives must not be taken by a Thatch before 0.3.0).
+export function takesBefore(range, v) {
+  const sets = parseRange(range);
+  const top = parseVersion(v);
+  if (!sets || !top) return false;
+  return sets.some((set) => {
+    // the lowest version its lower bounds allow
+    let low = [0, 0, 0];
+    for (const c of set) {
+      const at = c.op === '>' ? [c.v[0], c.v[1], c.v[2] + 1] : c.v;
+      if ((c.op === '>=' || c.op === '>' || c.op === '=') && cmp(at, low) > 0) low = at;
+    }
+    return cmp(low, top) < 0 && set.every((c) => holds(c, low));
+  });
+}
