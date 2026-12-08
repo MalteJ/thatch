@@ -20,7 +20,7 @@ import { useCluster } from '../cluster.jsx';
 import { renderText, renderValue } from '../../plugin-host/template.js';
 import { holds } from '../../plugin-host/predicate.js';
 import { get } from '../../plugin-host/jsonpath.js';
-import { apply, changeOf, dryRun, plan, reviewsOf, seenAfter } from '../../plugin-host/changes.js';
+import { apply, changeOf, dryRun, followTimeout, plan, reviewsOf, seenAfter } from '../../plugin-host/changes.js';
 import { runFinally } from '../../plugin-host/finally.js';
 import { trackFinally } from './FlowLayer.jsx';
 import { Gloss, logicConn, Markdownish } from '../../plugin-host/ui/host.jsx';
@@ -378,6 +378,9 @@ function Follow({ step, ctx, kinds, kind, close, navigate, next, undoes }) {
   const began = useRef(Date.now());
   const now = useNow(state === 'watching' ? 1000 : 60000);
   const progress = step.progress || '.status.phase';
+  // its timeout may be a template (Thatch 0.4.1); one that gives no
+  // duration is the default
+  const timeout = useMemo(() => followTimeout(step.timeout, ctx), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!k || !target) { setState('error'); setErr('There is no object to follow.'); return undefined; }
     const ns = target.metadata.namespace || '';
@@ -398,7 +401,7 @@ function Follow({ step, ctx, kinds, kind, close, navigate, next, undoes }) {
         stop();
       }
     };
-    const timer = setTimeout(() => { if (alive) { setState((s) => (s === 'watching' ? 'timeout' : s)); stop(); } }, goDuration(step.timeout));
+    const timer = setTimeout(() => { if (alive) { setState((s) => (s === 'watching' ? 'timeout' : s)); stop(); } }, goDuration(timeout));
     kube.get(pathOf(k, ns, name)).then((o) => {
       see(o, false);
       if (!alive) return;
@@ -425,7 +428,7 @@ function Follow({ step, ctx, kinds, kind, close, navigate, next, undoes }) {
         {state === 'watching' && <li className="muted"><span className="spinner small" /> {marks.length ? `${marks[marks.length - 1].v} …` : 'Waiting…'} {dur(now - t0)}</li>}
       </ul>
       {state === 'done' && <p className="ok-text"><Icon name="check" size={14} /> Done{goal ? `: ${goal}` : ''}, in {((doneAt - t0) / 1000).toFixed(1)} s.</p>}
-      {state === 'timeout' && <div className="errbox" role="status"><Icon name="alert" size={15} /><span>It is not there yet, after {step.timeout || '2m'}. It may still get there: its page shows where it is.</span></div>}
+      {state === 'timeout' && <div className="errbox" role="status"><Icon name="alert" size={15} /><span>It is not there yet, after {timeout || '2m'}. It may still get there: its page shows where it is.</span></div>}
       <ErrBox err={err} />
       <div className="row flow-foot">
         <span className="spacer" />

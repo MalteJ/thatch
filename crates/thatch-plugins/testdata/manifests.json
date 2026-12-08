@@ -4123,6 +4123,69 @@
    "problems": [
     "contributions.kinds[0].layout.tabs lists events twice"
    ]
+  },
+  {
+   "why": "a follow step's timeout, a duration or a template",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.4.1"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "actions": [
+      {
+       "id": "wait",
+       "title": "Wait",
+       "on": [
+        "page"
+       ],
+       "kinds": [
+        {
+         "group": "widgets.acme.io",
+         "kind": "Widget"
+        }
+       ],
+       "steps": [
+        {
+         "type": "follow",
+         "until": {
+          "path": ".status.phase",
+          "equals": "Ready"
+         },
+         "timeout": "{{ answers.wait }}"
+        },
+        {
+         "type": "follow",
+         "until": {
+          "path": ".status.phase",
+          "equals": "Ready"
+         },
+         "timeout": "10m"
+        },
+        {
+         "type": "follow",
+         "until": {
+          "path": ".status.phase",
+          "equals": "Ready"
+         },
+         "timeout": "soon"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.actions[0].steps[2].timeout is not a duration"
+   ]
   }
  ]
 }

@@ -306,6 +306,8 @@ take a Thatch before 0.4.0 (as for 0.3.0 above); the rest is read by
   (testdata/permissions.json).
 - **A layout's tabs** each appear once; a tab listed twice is a problem.
   `timeline` and `events` are two tabs (0.4.0).
+- **A follow step's `timeout`** may be a template that gives a duration
+  (`{{ answers.wait }}`); one that gives none is the default, 2m.
 
 ## Consequences
 

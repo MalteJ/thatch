@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { holds, problems } from './predicate.js';
 import { renderObject, renderText } from './template.js';
-import { afterChange, changeOf, seenAfter } from './changes.js';
+import { afterChange, changeOf, followTimeout, seenAfter } from './changes.js';
 
 const SHOOT = {
   metadata: { generation: 7 },
@@ -86,5 +86,13 @@ describe('template filters', () => {
     expect(renderObject(tpl, { answers: { confine: false, auto: true } })).toEqual({ spec: { maintenance: { autoUpdate: { kubernetesVersion: true } } } });
     expect(renderObject(tpl, { answers: { confine: true, auto: false } })).toEqual({ spec: { maintenance: { confineSpecUpdateRollout: true, autoUpdate: { kubernetesVersion: false } } } });
     expect(renderObject(tpl, { answers: {} })).toEqual({});
+  });
+
+  it('a follow step\'s timeout may be a template', () => {
+    expect(followTimeout('5m', {})).toBe('5m');
+    expect(followTimeout('{{ answers.wait }}', { answers: { wait: '30m' } })).toBe('30m');
+    expect(followTimeout('{{ answers.wait }}', { answers: {} })).toBeUndefined();
+    expect(followTimeout('{{ answers.wait }}', { answers: { wait: 'soon' } })).toBeUndefined();
+    expect(followTimeout(undefined, {})).toBeUndefined();
   });
 });

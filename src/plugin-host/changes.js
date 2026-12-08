@@ -191,3 +191,13 @@ export async function apply(plugin, prepared) {
   }
   return done;
 }
+
+// followTimeout is a follow step's timeout: a duration, or a template
+// that gives one (Thatch 0.4.1: "{{ answers.wait }}"); undefined, for the
+// default, when it gives none.
+export function followTimeout(t, ctx) {
+  if (typeof t !== 'string' || !t) return undefined;
+  let v = t;
+  if (t.includes('{{')) { try { v = renderText(t, ctx).trim(); } catch { v = ''; } }
+  return /^(\d+(\.\d+)?(ms|s|m|h))+$/.test(v) ? v : undefined;
+}
