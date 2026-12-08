@@ -1,0 +1,1486 @@
+{
+ "comment": "Manifests and the problems src/plugins.js and crates/thatch-plugins (validate.rs) find in them, word for word. jsOnly: regular expressions, which only the window checks. Made by the parent agent from src/plugins.js; edit both together. SPDX-FileCopyrightText: Malte Janduda. SPDX-License-Identifier: Apache-2.0.",
+ "cases": [
+  {
+   "why": "a minimal manifest",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    }
+   },
+   "problems": []
+  },
+  {
+   "why": "not an object",
+   "manifest": [],
+   "problems": [
+    "the manifest is not an object"
+   ]
+  },
+  {
+   "why": "nothing",
+   "manifest": {},
+   "problems": [
+    "id is missing",
+    "name is missing",
+    "version is missing",
+    "publisher is missing",
+    "engines.thatch is missing",
+    "activation.apiGroups is missing"
+   ]
+  },
+  {
+   "why": "an id that is not publisher.name",
+   "manifest": {
+    "id": "other.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    }
+   },
+   "problems": [
+    "id is not publisher.name"
+   ]
+  },
+  {
+   "why": "an id in upper case",
+   "manifest": {
+    "id": "acme.Widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    }
+   },
+   "problems": [
+    "id is not publisher.name"
+   ]
+  },
+  {
+   "why": "no activation",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": []
+    }
+   },
+   "problems": [
+    "activation.apiGroups is missing"
+   ]
+  },
+  {
+   "why": "main outside the package",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "main": "../x.js"
+   },
+   "problems": [
+    "main is not a .js file of the package"
+   ]
+  },
+  {
+   "why": "main that is not js",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "main": "dist/main.ts"
+   },
+   "problems": [
+    "main is not a .js file of the package"
+   ]
+  },
+  {
+   "why": "main, fine",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "main": "dist/main.js"
+   },
+   "problems": []
+  },
+  {
+   "why": "permissions not an object",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "permissions": []
+   },
+   "problems": [
+    "permissions is not an object"
+   ]
+  },
+  {
+   "why": "kube rules of the wrong shape",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "permissions": {
+     "kube": [
+      {
+       "group": "x",
+       "resources": "*"
+      }
+     ]
+    }
+   },
+   "problems": [
+    "permissions.kube is not a list of { group, resources, verbs }"
+   ]
+  },
+  {
+   "why": "a verb that is not one",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "permissions": {
+     "kube": [
+      {
+       "group": "",
+       "resources": [
+        "pods"
+       ],
+       "verbs": [
+        "get",
+        "steal"
+       ]
+      }
+     ]
+    }
+   },
+   "problems": [
+    "permissions.kube[0].verbs has a verb other than get, list, watch, create, update, patch, delete, deletecollection, *"
+   ]
+  },
+  {
+   "why": "no resource",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "permissions": {
+     "kube": [
+      {
+       "group": "",
+       "resources": [],
+       "verbs": [
+        "get"
+       ]
+      }
+     ]
+    }
+   },
+   "problems": [
+    "permissions.kube[0] names no resource or no verb"
+   ]
+  },
+  {
+   "why": "metadataOnly not a boolean",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "permissions": {
+     "kube": [
+      {
+       "group": "",
+       "resources": [
+        "secrets"
+       ],
+       "verbs": [
+        "list"
+       ],
+       "metadataOnly": "yes"
+      }
+     ]
+    }
+   },
+   "problems": [
+    "permissions.kube[0].metadataOnly is not true or false"
+   ]
+  },
+  {
+   "why": "all kinds of permissions, fine",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "permissions": {
+     "kube": [
+      {
+       "group": "",
+       "resources": [
+        "secrets"
+       ],
+       "verbs": [
+        "list",
+        "watch"
+       ],
+       "metadataOnly": true
+      }
+     ],
+     "portForward": [
+      {
+       "namespace": "feos-system",
+       "selector": "a=b",
+       "ports": [
+        8443
+       ],
+       "why": "the door"
+      }
+     ],
+     "exec": [
+      {
+       "namespace": "x",
+       "selector": "a=b"
+      }
+     ],
+     "serviceAccountTokens": [
+      {
+       "audiences": [
+        "door"
+       ],
+       "maxSeconds": 900
+      }
+     ]
+    }
+   },
+   "problems": []
+  },
+  {
+   "why": "a port forward without ports",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "permissions": {
+     "portForward": [
+      {
+       "namespace": "n",
+       "selector": "a=b",
+       "ports": []
+      }
+     ]
+    }
+   },
+   "problems": [
+    "permissions.portForward is not a list of { namespace, selector, ports }"
+   ]
+  },
+  {
+   "why": "exec without a selector",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "permissions": {
+     "exec": [
+      {
+       "namespace": "n"
+      }
+     ]
+    }
+   },
+   "problems": [
+    "permissions.exec is not a list of { namespace, selector }"
+   ]
+  },
+  {
+   "why": "tokens for too short",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "permissions": {
+     "serviceAccountTokens": [
+      {
+       "audiences": [
+        "x"
+       ],
+       "maxSeconds": 60
+      }
+     ]
+    }
+   },
+   "problems": [
+    "permissions.serviceAccountTokens is not a list of { audiences, maxSeconds }"
+   ]
+  },
+  {
+   "why": "contributions not an object",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": []
+   },
+   "problems": [
+    "contributions is not an object"
+   ]
+  },
+  {
+   "why": "a kind without kind",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "kinds": [
+      {
+       "group": "x"
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.kinds[0] has no group and kind"
+   ]
+  },
+  {
+   "why": "a kind, fully, fine",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "kinds": [
+      {
+       "group": "widgets.acme.io",
+       "kind": "Widget",
+       "displayName": "widget",
+       "plural": "widgets",
+       "columns": [
+        {
+         "name": "Phase",
+         "path": ".status.phase"
+        },
+        {
+         "name": "Age",
+         "path": ".metadata.creationTimestamp",
+         "type": "age"
+        }
+       ],
+       "status": [
+        {
+         "when": {
+          "path": ".status.phase",
+          "equals": "Ready"
+         },
+         "tone": "good",
+         "text": "ready"
+        },
+        {
+         "when": {
+          "condition": "Ready",
+          "status": "False"
+         },
+         "tone": "bad"
+        }
+       ],
+       "relations": [
+        {
+         "name": "Pod",
+         "target": {
+          "group": "",
+          "kind": "Pod"
+         },
+         "namePath": ".status.pod"
+        },
+        {
+         "name": "Parts",
+         "target": {
+          "group": "widgets.acme.io",
+          "kind": "Widget"
+         },
+         "refersBack": ".spec.parent"
+        }
+       ],
+       "layout": {
+        "tabs": [
+         "overview",
+         "events",
+         "yaml"
+        ],
+        "first": "overview",
+        "overview": [
+         {
+          "widget": "status"
+         },
+         {
+          "widget": "keyValues",
+          "items": [
+           {
+            "label": "Pod",
+            "path": ".status.pod"
+           },
+           {
+            "label": "x",
+            "template": "{{ ns }}"
+           }
+          ]
+         },
+         {
+          "widget": "timeline"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "problems": []
+  },
+  {
+   "why": "a displayName that is not text",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "kinds": [
+      {
+       "group": "widgets.acme.io",
+       "kind": "Widget",
+       "displayName": 3
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.kinds[0].displayName is not a string"
+   ]
+  },
+  {
+   "why": "columns not a list",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "kinds": [
+      {
+       "group": "widgets.acme.io",
+       "kind": "Widget",
+       "columns": {}
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.kinds[0].columns is not a list"
+   ]
+  },
+  {
+   "why": "a column without a name, one without a path, one with a bad path",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "kinds": [
+      {
+       "group": "widgets.acme.io",
+       "kind": "Widget",
+       "columns": [
+        {
+         "path": ".a"
+        },
+        {
+         "name": "B"
+        },
+        {
+         "name": "C",
+         "path": "status"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.kinds[0].columns[0] has no name",
+    "contributions.kinds[0].columns[1] has neither path nor value",
+    "contributions.kinds[0].columns[2].path is not a JSONPath"
+   ]
+  },
+  {
+   "why": "a column of code without main",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "kinds": [
+      {
+       "group": "widgets.acme.io",
+       "kind": "Widget",
+       "columns": [
+        {
+         "name": "Idle",
+         "value": "idle"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.kinds[0].columns[0] needs the plugin's code (main)"
+   ]
+  },
+  {
+   "why": "a column of code with main",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "main": "main.js",
+    "contributions": {
+     "kinds": [
+      {
+       "group": "widgets.acme.io",
+       "kind": "Widget",
+       "columns": [
+        {
+         "name": "Idle",
+         "value": "idle"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "problems": []
+  },
+  {
+   "why": "a status rule with a bad tone and a bad predicate",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "kinds": [
+      {
+       "group": "widgets.acme.io",
+       "kind": "Widget",
+       "status": [
+        {
+         "when": {},
+         "tone": "green"
+        },
+        "x"
+       ]
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.kinds[0].status[0].tone is not one of good, wait, warn, sleep, bad, off",
+    "contributions.kinds[0].status[0].when tests nothing",
+    "contributions.kinds[0].status[1] is not a rule"
+   ]
+  },
+  {
+   "why": "relations without a way or a target",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "kinds": [
+      {
+       "group": "widgets.acme.io",
+       "kind": "Widget",
+       "relations": [
+        {
+         "name": "a",
+         "target": {
+          "group": "widgets.acme.io",
+          "kind": "Widget"
+         }
+        },
+        {
+         "name": "b"
+        },
+        {
+         "name": "c",
+         "target": {
+          "group": "widgets.acme.io",
+          "kind": "Widget"
+         },
+         "namePath": "x"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.kinds[0].relations[0] names no way to find its objects",
+    "contributions.kinds[0].relations[1] has no name and target { group, kind }",
+    "contributions.kinds[0].relations[2].namePath is not a JSONPath"
+   ]
+  },
+  {
+   "why": "layout of the wrong shape",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "kinds": [
+      {
+       "group": "widgets.acme.io",
+       "kind": "Widget",
+       "layout": []
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.kinds[0].layout is not an object"
+   ]
+  },
+  {
+   "why": "layout with a bad tab, first and widgets",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "kinds": [
+      {
+       "group": "widgets.acme.io",
+       "kind": "Widget",
+       "layout": {
+        "tabs": [
+         "overview",
+         "console",
+         {
+          "id": "files",
+          "label": "Files",
+          "view": "files"
+         }
+        ],
+        "first": "yaml",
+        "overview": [
+         {
+          "widget": "chart"
+         },
+         {
+          "widget": "keyValues",
+          "items": [
+           {
+            "label": "x"
+           }
+          ]
+         },
+         {
+          "widget": "view"
+         },
+         {
+          "widget": "view",
+          "view": "idle"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.kinds[0].layout.tabs[1] is not a tab",
+    "contributions.kinds[0].layout.tabs[2] needs the plugin's code (main)",
+    "contributions.kinds[0].layout.first is not one of its tabs",
+    "contributions.kinds[0].layout.overview[0] is not a widget",
+    "contributions.kinds[0].layout.overview[1].items is not a list of { label, path or template }",
+    "contributions.kinds[0].layout.overview[2].view is not a name",
+    "contributions.kinds[0].layout.overview[3] needs the plugin's code (main)"
+   ]
+  },
+  {
+   "why": "perspectives, fine",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "perspectives": [
+      {
+       "id": "widgets",
+       "title": "Widgets",
+       "entries": [
+        {
+         "id": "all",
+         "label": "Widgets",
+         "kind": {
+          "group": "widgets.acme.io",
+          "kind": "Widget"
+         }
+        },
+        {
+         "id": "broken",
+         "label": "Broken",
+         "list": {
+          "group": "widgets.acme.io",
+          "kind": "Widget",
+          "labelSelector": "a=b",
+          "where": {
+           "path": ".status.phase",
+           "equals": "Broken"
+          }
+         }
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "problems": []
+  },
+  {
+   "why": "perspectives of the wrong shape",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "perspectives": [
+      {
+       "id": "Widgets",
+       "title": "W",
+       "entries": []
+      },
+      {
+       "id": "w",
+       "title": "W",
+       "entries": []
+      },
+      {
+       "id": "v",
+       "title": "V",
+       "entries": [
+        {
+         "id": "a",
+         "label": "A"
+        },
+        {
+         "id": "a",
+         "label": "A2",
+         "kind": {
+          "group": "x"
+         }
+        },
+        {
+         "id": "b",
+         "label": "B",
+         "view": "home"
+        },
+        {
+         "label": "C",
+         "kind": {
+          "group": "widgets.acme.io",
+          "kind": "Widget"
+         }
+        },
+        {
+         "id": "d",
+         "label": "D",
+         "list": {
+          "group": "widgets.acme.io",
+          "kind": "Widget",
+          "where": {}
+         }
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.perspectives[0] has no id and title",
+    "contributions.perspectives[1].entries is not a list of entries",
+    "contributions.perspectives[2].entries[0] is not one of kind, list or view",
+    "contributions.perspectives[2].entries[1].id is there twice",
+    "contributions.perspectives[2].entries[1].kind has no group and kind",
+    "contributions.perspectives[2].entries[2] needs the plugin's code (main)",
+    "contributions.perspectives[2].entries[3] has no id and label",
+    "contributions.perspectives[2].entries[4].list.where tests nothing"
+   ]
+  },
+  {
+   "why": "actions, fine",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "actions": [
+      {
+       "id": "poke",
+       "title": "Poke",
+       "kinds": [
+        {
+         "group": "widgets.acme.io",
+         "kind": "Widget"
+        }
+       ],
+       "on": [
+        "page",
+        "row"
+       ],
+       "when": {
+        "path": ".status.phase",
+        "equals": "Ready"
+       },
+       "steps": [
+        {
+         "type": "explain",
+         "text": "Pokes {{ object.metadata.name }}."
+        },
+        {
+         "type": "ask",
+         "schema": {
+          "type": "object",
+          "properties": {
+           "why": {
+            "type": "string"
+           }
+          }
+         }
+        },
+        {
+         "type": "check",
+         "access": "change",
+         "predicates": [
+          {
+           "path": ".status.phase",
+           "equals": "Ready",
+           "message": "not ready"
+          }
+         ]
+        },
+        {
+         "type": "change",
+         "objects": [
+          {
+           "op": "patch",
+           "patch": {
+            "spec": {
+             "poked": true
+            }
+           }
+          },
+          {
+           "op": "create",
+           "object": {
+            "kind": "X"
+           }
+          },
+          {
+           "op": "delete"
+          }
+         ]
+        },
+        {
+         "type": "follow",
+         "until": {
+          "path": ".status.phase",
+          "equals": "Poked"
+         },
+         "timeout": "2m",
+         "progress": ".status.phase"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "problems": []
+  },
+  {
+   "why": "actions of the wrong shape",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "actions": [
+      {
+       "id": "a",
+       "title": "A",
+       "steps": []
+      },
+      {
+       "id": "a",
+       "title": "A again",
+       "kinds": [
+        {
+         "kind": "X"
+        }
+       ],
+       "on": [
+        "menu"
+       ],
+       "entries": [
+        1
+       ],
+       "when": {},
+       "steps": [
+        {
+         "type": "dance"
+        },
+        {
+         "type": "explain"
+        },
+        {
+         "type": "ask"
+        },
+        {
+         "type": "ask",
+         "schema": {
+          "type": "string"
+         }
+        },
+        {
+         "type": "ask",
+         "schemaFrom": "form"
+        },
+        {
+         "type": "check"
+        },
+        {
+         "type": "check",
+         "access": [
+          {
+           "verb": "get"
+          }
+         ]
+        },
+        {
+         "type": "change"
+        },
+        {
+         "type": "change",
+         "objects": [
+          {
+           "op": "create"
+          },
+          {
+           "op": "patch"
+          },
+          {
+           "op": "move"
+          }
+         ]
+        },
+        {
+         "type": "follow"
+        },
+        {
+         "type": "follow",
+         "gone": true,
+         "timeout": "2 minutes",
+         "progress": "x"
+        }
+       ]
+      },
+      {
+       "title": "No id",
+       "steps": []
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.actions[0].steps is not a list of steps",
+    "contributions.actions[1].id is there twice",
+    "contributions.actions[1].kinds is not a list of { group, kind }",
+    "contributions.actions[1].on is not a list of page, row, perspective",
+    "contributions.actions[1].entries is not a list of perspective entries",
+    "contributions.actions[1].when tests nothing",
+    "contributions.actions[1].steps[0].type is not one of explain, ask, check, change, follow",
+    "contributions.actions[1].steps[1] has no text",
+    "contributions.actions[1].steps[2] has neither schema nor schemaFrom",
+    "contributions.actions[1].steps[3].schema is not an object's schema with properties",
+    "contributions.actions[1].steps[4] needs the plugin's code (main)",
+    "contributions.actions[1].steps[5] has neither access nor predicates",
+    "contributions.actions[1].steps[6].access is neither change nor a list of { verb, resource }",
+    "contributions.actions[1].steps[7].objects is not a list of changes",
+    "contributions.actions[1].steps[8].objects[0] has no object",
+    "contributions.actions[1].steps[8].objects[1] has no patch",
+    "contributions.actions[1].steps[8].objects[2].op is not one of create, patch, delete",
+    "contributions.actions[1].steps[9] has neither until nor gone",
+    "contributions.actions[1].steps[10].timeout is not a duration",
+    "contributions.actions[1].steps[10].progress is not a JSONPath",
+    "contributions.actions[2] has no id and title"
+   ]
+  },
+  {
+   "why": "a relation with a where, and one whose where tests nothing",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "kinds": [
+      {
+       "group": "widgets.acme.io",
+       "kind": "Widget",
+       "relations": [
+        {
+         "name": "a",
+         "target": {
+          "group": "widgets.acme.io",
+          "kind": "Widget"
+         },
+         "selector": "",
+         "where": {
+          "path": ".a",
+          "equals": 1
+         }
+        },
+        {
+         "name": "b",
+         "target": {
+          "group": "widgets.acme.io",
+          "kind": "Widget"
+         },
+         "selector": "",
+         "where": {}
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.kinds[0].relations[1].where tests nothing"
+   ]
+  },
+  {
+   "why": "a change object whose if is not a template",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "actions": [
+      {
+       "id": "x",
+       "title": "X",
+       "steps": [
+        {
+         "type": "change",
+         "objects": [
+          {
+           "op": "delete",
+           "if": true
+          },
+          {
+           "op": "delete",
+           "if": "{{ answers.x }}"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.actions[0].steps[0].objects[0].if is not a template"
+   ]
+  },
+  {
+   "why": "a glossary of the wrong shape",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "glossary": {
+      "pause": 3
+     }
+    }
+   },
+   "problems": [
+    "contributions.glossary is not a map of terms to words"
+   ]
+  },
+  {
+   "why": "a glossary, fine",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "glossary": {
+      "pause": "to stop and give the memory back"
+     }
+    }
+   },
+   "problems": []
+  },
+  {
+   "why": "a regular expression that is not one (checked by the window only)",
+   "jsOnly": true,
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "kinds": [
+      {
+       "group": "widgets.acme.io",
+       "kind": "Widget",
+       "status": [
+        {
+         "when": {
+          "path": ".a",
+          "matches": "("
+         },
+         "tone": "bad"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.kinds[0].status[0].when.matches is not a regular expression"
+   ]
+  }
+ ]
+}
