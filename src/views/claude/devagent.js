@@ -99,6 +99,6 @@ export const makeDevAgent = (context) => ({
   },
   terminalRevoke: async () => {},
   skills: async () => ({ root: '/home/you/.claude/skills', files: [] }),
-  exportSkills: async () => [],
+  exportSkills: async () => null,
   installSkills: async () => [],
 });

@@ -376,18 +376,28 @@ pub async fn agent_skills<R: Runtime>(webview: Webview<R>, state: State<'_, AppS
     Ok(json!({"root": root, "files": plan.iter().map(|(p, _)| json!({"path": p, "exists": p.exists()})).collect::<Vec<_>>()}))
 }
 
-/// agent_skills_write writes them: into `dir` (a folder the person picked
-/// to export to), or, with `install` and the person's confirmation, into
-/// `~/.claude/skills/thatch-<name>/`.
+/// agent_skills_write writes them: into a folder the person picks in the
+/// system's dialog (export; a context's window has no dialog of its own),
+/// or, with `install` and the person's confirmation, into
+/// `~/.claude/skills/thatch-<name>/`. An empty list: the dialog was
+/// cancelled.
 #[tauri::command]
-pub async fn agent_skills_write<R: Runtime>(webview: Webview<R>, state: State<'_, AppState>, dir: Option<String>, install: Option<bool>, confirmed: bool) -> Res<Vec<String>> {
+pub async fn agent_skills_write<R: Runtime>(webview: Webview<R>, state: State<'_, AppState>, install: Option<bool>, confirmed: bool) -> Res<Vec<String>> {
+    use tauri_plugin_dialog::DialogExt;
     if !confirmed {
         return Err("Nothing is written without the person's confirmation.".into());
     }
-    let root = match (dir, install.unwrap_or(false)) {
-        (Some(d), false) if std::path::Path::new(&d).is_absolute() => std::path::PathBuf::from(d),
-        (None, true) => user_skills_dir()?,
-        _ => return Err("Give a folder to export to, or install.".into()),
+    let root = if install.unwrap_or(false) {
+        user_skills_dir()?
+    } else {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        webview.dialog().file().set_title("Export the skills to a folder").pick_folder(move |p| {
+            let _ = tx.send(p);
+        });
+        match rx.await.ok().flatten().and_then(|p| p.into_path().ok()) {
+            Some(p) => p,
+            None => return Ok(Vec::new()),
+        }
     };
     let plan = skill_plan(&state, webview.label(), &root).await?;
     let mut written = Vec::new();
