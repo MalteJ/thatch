@@ -148,9 +148,10 @@ export function ListView({ kind, ns, search }) {
         if (!shown.length) return;
         e.preventDefault();
         setCursor((c) => Math.max(0, Math.min(shown.length - 1, c + (e.key === 'ArrowDown' ? 1 : -1))));
-      } else if (e.key === 'Enter' && cursor >= 0 && shown[cursor]) {
+      } else if (e.key === 'Enter' && (shown[cursor] || (t === filterRef.current && shown.length))) {
+        // from the filter, Enter opens the first row
         e.preventDefault();
-        navigate(linkOf(shown[cursor]).to);
+        navigate(linkOf(shown[cursor] || shown[0]).to);
       }
     };
     window.addEventListener('keydown', onKey);
