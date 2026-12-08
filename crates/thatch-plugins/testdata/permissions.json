@@ -8,7 +8,8 @@
       { "group": "", "resources": ["pods", "pods/log"], "verbs": ["get", "list"] },
       { "group": "", "resources": ["namespaces"], "verbs": ["get", "list", "create"] },
       { "group": "rbac.authorization.k8s.io", "resources": ["*"], "verbs": ["list"] },
-      { "group": "*", "resources": ["events"], "verbs": ["list", "watch"] }
+      { "group": "*", "resources": ["events"], "verbs": ["list", "watch"] },
+      { "group": "", "resources": ["pods/proxy", "services/proxy"], "verbs": ["get", "create"] }
     ]
   },
   "cases": [
@@ -45,7 +46,13 @@
     { "why": "watch secrets' metadata", "method": "GET", "path": "/api/v1/namespaces/e2e6/secrets", "query": { "watch": "1" }, "accept": "application/json;as=PartialObjectMetadata;g=meta.k8s.io;v=v1", "allowed": true },
     { "why": "pods' log, a declared subresource", "method": "GET", "path": "/api/v1/namespaces/e2e6/pods/p/log", "allowed": true },
     { "why": "pods' exec is not", "method": "POST", "path": "/api/v1/namespaces/e2e6/pods/p/exec", "allowed": false },
-    { "why": "a pod's proxy is not", "method": "GET", "path": "/api/v1/namespaces/e2e6/pods/p/proxy/x", "allowed": false },
+    { "why": "a pod's proxy, granted, with a path into the pod", "method": "GET", "path": "/api/v1/namespaces/istio-system/pods/istiod-1:15014/proxy/metrics", "allowed": true },
+    { "why": "a pod's proxy, at its root", "method": "GET", "path": "/api/v1/namespaces/e2e6/pods/p/proxy", "allowed": true },
+    { "why": "a service's proxy, granted, deep, with a query", "method": "GET", "path": "/api/v1/namespaces/e2e6/services/web:http/proxy/stats/prometheus?x=1", "allowed": true },
+    { "why": "a proxy is only read, though create is granted", "method": "POST", "path": "/api/v1/namespaces/e2e6/pods/p/proxy/quitquitquit", "allowed": false },
+    { "why": "a node's proxy, not granted", "method": "GET", "path": "/api/v1/nodes/n1/proxy/stats/summary", "allowed": false },
+    { "why": "the old proxy path", "method": "GET", "path": "/api/v1/proxy/namespaces/e2e6/pods/p/x", "allowed": false },
+    { "why": "another subresource has no more segments", "method": "GET", "path": "/api/v1/namespaces/e2e6/pods/p/log/more", "allowed": false },
     { "why": "namespaces: list", "method": "GET", "path": "/api/v1/namespaces", "allowed": true },
     { "why": "namespaces: get one", "method": "GET", "path": "/api/v1/namespaces/e2e6", "allowed": true },
     { "why": "namespaces: create", "method": "POST", "path": "/api/v1/namespaces", "allowed": true },
