@@ -17,6 +17,7 @@ const COMMANDS: &[&str] = &[
     "contexts_set_prefs",
     "contexts_open",
     "cluster_connect",
+    "cluster_endpoint",
     "kube_request",
     "kube_stream",
     "kube_cancel",

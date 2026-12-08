@@ -26,7 +26,7 @@ pub mod settings;
 pub mod vault;
 pub mod wsl;
 
-pub use client::{ConnectResult, ContextClient, UserInfo};
+pub use client::{ConnectResult, ContextClient, Endpoint, UserInfo};
 pub use error::{Error, ErrorKind};
 pub use exec::{ExecSink, no_sink};
 pub use hub::{Kube, KubeOptions, PrefsPatch};

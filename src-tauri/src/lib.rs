@@ -46,6 +46,7 @@ pub fn run() {
             commands::contexts_set_prefs,
             commands::contexts_open,
             commands::cluster_connect,
+            commands::cluster_endpoint,
             commands::kube_request,
             commands::kube_stream,
             commands::kube_cancel,

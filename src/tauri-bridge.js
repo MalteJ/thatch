@@ -127,6 +127,9 @@ export const thatch = {
   // --- The window's cluster -------------------------------------------------
 
   connect: () => invoke('cluster_connect'),
+  // clusterEndpoint is the window's cluster's { server, caData, insecure }:
+  // for a kubeconfig a flow makes for a service account (ADR 0011).
+  clusterEndpoint: () => invoke('cluster_endpoint'),
 
   onExecOutput: (cb) => {
     execListeners.add(cb);
