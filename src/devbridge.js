@@ -27,7 +27,7 @@ const params = new URLSearchParams(location.search);
 const PREFS = 'thatch-dev-prefs';
 const CONTEXT = 'feos-sandboxes';
 
-const listeners = { contexts: new Set(), exec: new Set(), update: new Set(), drop: new Set(), plugins: new Set() };
+const listeners = { contexts: new Set(), exec: new Set(), update: new Set(), drop: new Set(), plugins: new Set(), market: new Set() };
 const sub = (set) => (cb) => { set.add(cb); return () => set.delete(cb); };
 const emit = (set, v) => set.forEach((cb) => { try { cb(v); } catch { /* theirs */ } });
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -93,18 +93,77 @@ const PLUGINS_OFF = 'thatch-dev-plugins-off';
 const PLUGINS_GRANTED = 'thatch-dev-plugins-granted'; // id → { version, permissions }
 const readJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 
+// Plugins installed from the dev marketplace: id → { version, manifest }.
+const MARKET_INSTALLED = 'thatch-dev-market-installed';
+
 async function devPlugins() {
-  if (params.has('noplugins')) return [];
   let list = [];
-  try {
-    const r = await fetch('/__dev/plugins');
-    if (r.ok) list = await r.json();
-  } catch { /* no dev server: none */ }
+  if (!params.has('noplugins')) {
+    try {
+      const r = await fetch('/__dev/plugins');
+      if (r.ok) list = await r.json();
+    } catch { /* no dev server: none */ }
+  }
+  // Those installed from the marketplace, beside them (a directory's wins).
+  for (const [id, it] of Object.entries(readJSON(MARKET_INSTALLED, {}))) {
+    if (!list.some((p) => p.id === id)) list.push({ id, version: it.version, enabled: true, manifest: it.manifest });
+  }
+  list.sort((a, b) => (a.id < b.id ? -1 : 1));
   const off = new Set(readJSON(PLUGINS_OFF, []));
   const granted = readJSON(PLUGINS_GRANTED, {});
   // ?grant: every dev plugin is granted what it declares.
   return list.map((p) => ({ ...p, enabled: !off.has(p.id),
     granted: params.has('grant') ? p.manifest.permissions || {} : (granted[p.id] && granted[p.id].permissions) || null }));
+}
+
+// The dev marketplace (vite.config.js, devMarketplace): the index and
+// packages as the backend gets them, checked the same way here: a
+// package's SHA-256 against the index's, its manifest's id and version
+// against the entry's.
+async function devIndex() {
+  const r = await fetch('/__dev/marketplace/index.json');
+  if (!r.ok) throw new Error(`the dev marketplace: ${r.status}`);
+  return r.json();
+}
+
+async function devPackage(id, version) {
+  const index = await devIndex();
+  const e = (index.plugins || []).find((x) => x.id === id);
+  const v = e && (e.versions || []).find((x) => x.version === version);
+  if (!v || !v.url || !v.sha256) throw new Error(`${id} ${version} is not in the marketplace's index, or not released`);
+  const file = v.url.split('/').pop();
+  const r = await fetch(`/__dev/marketplace/packages/${encodeURIComponent(file)}`);
+  if (!r.ok) throw new Error(`the package ${file} cannot be downloaded (${r.status}): build it with npm run build in its directory`);
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  const sum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  if (sum !== v.sha256) throw new Error(`the package's SHA-256 is ${sum}, the index says ${v.sha256}: it is not installed`);
+  const manifest = JSON.parse(await zipEntry(bytes, 'thatch-plugin.json'));
+  if (manifest.id !== id || manifest.version !== version) throw new Error(`the package holds ${manifest.id} ${manifest.version}, not ${id} ${version}`);
+  return { manifest, sha256: sum };
+}
+
+// zipEntry reads one file of a zip, stored or deflated.
+async function zipEntry(buf, want) {
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  let end = buf.length - 22;
+  while (end >= 0 && dv.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < 0) throw new Error('the package is not a zip');
+  let p = dv.getUint32(end + 16, true);
+  for (let i = 0; i < dv.getUint16(end + 10, true); i++) {
+    const method = dv.getUint16(p + 10, true);
+    const size = dv.getUint32(p + 20, true);
+    const nameLen = dv.getUint16(p + 28, true);
+    const at = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(buf.subarray(p + 46, p + 46 + nameLen));
+    p += 46 + nameLen + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true);
+    if (name !== want) continue;
+    const from = at + 30 + dv.getUint16(at + 26, true) + dv.getUint16(at + 28, true);
+    const raw = buf.subarray(from, from + size);
+    if (method === 0) return new TextDecoder().decode(raw);
+    const out = new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw')));
+    return out.text();
+  }
+  throw new Error(`the package has no ${want} at its root`);
 }
 
 // devURL is this page's URL for another view, with the dev flags kept.
@@ -137,6 +196,34 @@ export const thatch = {
   // has none. Turning one off is kept in this browser's storage.
   plugins: devPlugins,
   onPlugins: sub(listeners.plugins),
+  marketplaceIndex: async () => {
+    try {
+      return { index: await devIndex(), fetchedAt: new Date().toISOString(), error: null };
+    } catch (e) {
+      return { index: null, fetchedAt: null, error: e.message };
+    }
+  },
+  onMarketplace: sub(listeners.market),
+  marketplaceInspect: async (id, version) => {
+    const { manifest, sha256 } = await devPackage(id, version);
+    const now = (await devPlugins()).find((p) => p.id === id);
+    return { path: `dev-marketplace:${id}-${version}`, id, version, manifest, problems: [], installed: now ? now.version : null,
+      granted: now ? now.granted : null, sha256 };
+  },
+  marketplaceInstall: async (id, version, { grant } = {}) => {
+    const { manifest } = await devPackage(id, version);
+    const all = readJSON(MARKET_INSTALLED, {});
+    all[id] = { version, manifest };
+    localStorage.setItem(MARKET_INSTALLED, JSON.stringify(all));
+    if (grant) {
+      const g = readJSON(PLUGINS_GRANTED, {});
+      g[id] = { version, permissions: manifest.permissions || {} };
+      localStorage.setItem(PLUGINS_GRANTED, JSON.stringify(g));
+    }
+    const list = await devPlugins();
+    emit(listeners.plugins, list);
+    return list;
+  },
   installPluginFile: async () => {
     throw new Error('The dev bridge installs no plugins: name the plugin\'s directory in THATCH_DEV_PLUGINS and restart npm run dev.');
   },
@@ -155,8 +242,14 @@ export const thatch = {
     emit(listeners.plugins, after);
     return after;
   },
-  removePlugin: async () => {
-    throw new Error('The dev bridge removes no plugins: take the plugin\'s directory out of THATCH_DEV_PLUGINS.');
+  removePlugin: async (id) => {
+    const all = readJSON(MARKET_INSTALLED, {});
+    if (!all[id]) throw new Error('The dev bridge removes no plugins of a directory: take the plugin\'s directory out of THATCH_DEV_PLUGINS.');
+    delete all[id];
+    localStorage.setItem(MARKET_INSTALLED, JSON.stringify(all));
+    const list = await devPlugins();
+    emit(listeners.plugins, list);
+    return list;
   },
   setPluginEnabled: async (id, on) => {
     const off = new Set(readJSON(PLUGINS_OFF, []));

@@ -3,6 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -87,8 +88,42 @@ function devPlugins() {
 // on :5173, for `tauri dev` and for a plain browser: outside Tauri it reads
 // the cluster through /kube, which goes to a `kubectl proxy` on :8001
 // (src/transport.js, src/devbridge.js).
+// devMarketplace serves, in dev only, the marketplace's index and its
+// packages, as the backend fetches them (src-tauri, marketplace.rs):
+// GET /__dev/marketplace/index.json is the catalogue's built index
+// (../thatch-plugins/site/index.json, from node scripts/build-index.mjs
+// there), else src/test-fixtures/marketplace-index.json; GET
+// /__dev/marketplace/packages/<file>.thatch is a package built in a
+// plugin's directory (../thatch-plugin-*/dist, or THATCH_DEV_PACKAGES).
+function devMarketplace() {
+  const root = path.dirname(fileURLToPath(import.meta.url));
+  const indexes = [path.resolve(root, '../thatch-plugins/site/index.json'), path.resolve(root, 'src/test-fixtures/marketplace-index.json')];
+  const dists = () => (process.env.THATCH_DEV_PACKAGES || '').split(path.delimiter).filter(Boolean)
+    .concat(fs.readdirSync(path.resolve(root, '..')).filter((d) => d.startsWith('thatch-plugin-')).map((d) => path.resolve(root, '..', d, 'dist')));
+  return {
+    name: 'thatch-dev-marketplace',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/__dev/marketplace/', (req, res) => {
+        const name = decodeURIComponent(new URL(req.url, 'http://x').pathname.replace(/^\//, ''));
+        res.setHeader('Cache-Control', 'no-store');
+        if (name === 'index.json') {
+          const f = indexes.find((x) => fs.existsSync(x));
+          res.setHeader('Content-Type', 'application/json');
+          return res.end(fs.readFileSync(f));
+        }
+        const m = /^packages\/([a-z0-9-]+\.[a-z0-9-]+-[0-9A-Za-z.+-]+\.thatch)$/.exec(name);
+        const f = m && dists().map((d) => path.join(d, m[1])).find((x) => fs.existsSync(x));
+        if (!f) { res.statusCode = 404; return res.end('no such package'); }
+        res.setHeader('Content-Type', 'application/octet-stream');
+        return res.end(fs.readFileSync(f));
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), devPlugins()],
+  plugins: [react(), devPlugins(), devMarketplace()],
   server: {
     port: 5173,
     strictPort: true,

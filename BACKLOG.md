@@ -61,11 +61,17 @@ The first release that someone installs on Windows and uses.
 - [ ] Plugin code in a sandboxed frame; `@thatch/plugin-api` over
   `postMessage`; permissions enforced in the backend.
 - [ ] Profiles from the annotation on a CustomResourceDefinition.
-- [ ] The marketplace (ADR 0010): `MalteJ/thatch-plugins` with its
-  catalogue, its CI, and the signed `index.json` on Pages.
-- [ ] Settings → Plugins: installed, marketplace, recommended for this
-  cluster. Install with checks of the hash and the signature, updates,
-  and a permissions dialog.
+- [x] The marketplace (ADR 0010): `MalteJ/thatch-plugins` with its
+  catalogue, its CI, and `index.json` on Pages.
+- [x] Settings → Plugins: installed, marketplace, recommended for this
+  cluster. Install with the package's SHA-256 checked against the index,
+  updates (by themselves when they ask for no more than was granted), a
+  permissions dialog, and a one-time hint in a cluster's window.
+- [ ] The index signed: minisign (ed25519) over `index.json`, the
+  catalogue's key built into Thatch, and the index refused when its
+  signature does not verify; then each package signed by its publisher's
+  key (`publishers/<id>.json`). Until then the index is read over HTTPS
+  from GitHub Pages and says `signed: false`, and Thatch says so.
 - [ ] The FeOS plugin, in `MalteJ/thatch-plugin-feos`: the perspective,
   sandboxes with the door, templates, tenants and credentials, with their
   guided actions. Published as `maltej.feos`.

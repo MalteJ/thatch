@@ -21,6 +21,7 @@ import { declared } from '../plugin-host/declared.js';
 import { pluginPageOf } from '../plugin-host/ui/Perspectives.jsx';
 import { DeclaredList, hasDeclaredList } from '../plugin-host/ui/DeclaredList.jsx';
 import { FlowLayer } from './actions/FlowLayer.jsx';
+import { Recommend } from './Recommend.jsx';
 
 // ContextApp is a context's window: it connects to the cluster, and then
 // shows its kinds, their lists and their objects.
@@ -132,7 +133,8 @@ function Cluster({ context, info, conn }) {
   const [review, setReview] = useState(null);
   // The plugins this cluster's API groups make active (ADR 0008).
   const installed = usePlugins();
-  const plugins = useMemo(() => (kinds && installed ? active(installed, kinds.map((k) => k.group)) : []), [kinds, installed]);
+  const groups = useMemo(() => (kinds ? [...new Set(kinds.map((k) => k.group))] : null), [kinds]);
+  const plugins = useMemo(() => (groups && installed ? active(installed, groups) : []), [groups, installed]);
 
   const { remember } = nss;
   const setNs = useCallback((v) => {
@@ -156,8 +158,8 @@ function Cluster({ context, info, conn }) {
     return () => { alive = false; };
   }, [ns]);
 
-  const value = useMemo(() => ({ context, info, conn, kinds: kinds || [], ns, setNs, review, navigate, nss, plugins }),
-    [context, info, conn, kinds, ns, setNs, review, navigate, nss, plugins]);
+  const value = useMemo(() => ({ context, info, conn, kinds: kinds || [], groups, ns, setNs, review, navigate, nss, plugins }),
+    [context, info, conn, kinds, groups, ns, setNs, review, navigate, nss, plugins]);
 
   const kind = kinds && route.resource ? byResource(kinds, route.group, route.resource) : null;
   // A plugin's page (ADR 0008), its routes beside routes.js's.
@@ -200,6 +202,7 @@ function Cluster({ context, info, conn }) {
         <Sidebar current={kind} />
         <div className="main">
           <TopBar />
+          {groups && <Recommend groups={groups} />}
           <main className="content">{page}</main>
           <FlowLayer />
         </div>
@@ -285,12 +288,13 @@ const UPDATE_WORDS = {
 // switch to (in place; Ctrl/Cmd-click or the icon for a new window), the
 // way back to the list, the theme, the plugins and the updates.
 function ClusterMenu() {
-  const { context, info, conn } = React.useContext(ClusterCtx);
+  const { context, info, conn, groups: apiGroups } = React.useContext(ClusterCtx);
   const [open, setOpen] = useState(false);
-  const [showPlugins, setShowPlugins] = useState(false);
-  // The command palette's "Plugins…" opens them here.
+  const [showPlugins, setShowPlugins] = useState(false); // false, or { focus }
+  // The command palette's "Plugins…" opens them here; a recommendation, on
+  // its plugin's page.
   useEffect(() => {
-    const show = () => setShowPlugins(true);
+    const show = (e) => setShowPlugins({ focus: (e.detail && e.detail.focus) || null });
     window.addEventListener('thatch:plugins', show);
     return () => window.removeEventListener('thatch:plugins', show);
   }, []);
@@ -344,7 +348,7 @@ function ClusterMenu() {
           <div className="menu-sep" />
           <div className="menu-label">Theme</div>
           <div className="menu-theme"><ThemePicker /></div>
-          <button className="menu-item" onClick={() => { setOpen(false); setShowPlugins(true); }}><Icon name="plug" size={14} /> Plugins…</button>
+          <button className="menu-item" onClick={() => { setOpen(false); setShowPlugins({}); }}><Icon name="plug" size={14} /> Plugins…</button>
           <div className="menu-sep" />
           <div className="menu-label">Thatch {version}</div>
           {up && (
@@ -367,7 +371,7 @@ function ClusterMenu() {
           )}
         </div>
       )}
-      {showPlugins && <PluginsDialog onClose={() => setShowPlugins(false)} />}
+      {showPlugins && <PluginsDialog groups={apiGroups} focus={showPlugins.focus} onClose={() => setShowPlugins(false)} />}
     </div>
   );
 }

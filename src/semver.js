@@ -111,3 +111,16 @@ export function incompatible(range, thatch) {
   const v = parseVersion(thatch);
   return `needs ${needs(range)}${v ? `; this is Thatch ${v.join('.')}` : ''}`;
 }
+
+// compareVersions orders two versions as semver does: by their numbers,
+// and a prerelease before its release (0.2.0-dev < 0.2.0); one that is
+// not a version comes first.
+export function compareVersions(a, b) {
+  const va = parseVersion(a);
+  const vb = parseVersion(b);
+  if (!va || !vb) return (va ? 1 : 0) - (vb ? 1 : 0);
+  const d = cmp(va, vb);
+  if (d) return Math.sign(d);
+  const pre = (v) => (/^[^+]*-/.test(String(v).trim()) ? 1 : 0);
+  return pre(b) - pre(a);
+}
