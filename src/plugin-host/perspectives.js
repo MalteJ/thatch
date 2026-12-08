@@ -17,6 +17,7 @@
 
 import { isGranted } from '../plugins.js';
 import { holds } from './predicate.js';
+import { all } from './jsonpath.js';
 
 export const KUBERNETES = 'kubernetes';
 
@@ -147,17 +148,30 @@ export function entryOn(sections, r, kindKey) {
   return '';
 }
 
+// fromQueries are a perspective's namespace.from: a list of queries, or
+// one (Thatch 0.4).
+export const fromQueries = (spec) => (!spec || !spec.from ? [] : Array.isArray(spec.from) ? spec.from : [spec.from]);
+
 // namespacesOf are the namespaces a perspective's picker offers first:
 // those of the objects of its namespace.from queries (each a list of
 // objects; a query's where filters them), sorted; null when it names no
-// query (then it offers all, as Kubernetes does).
+// query (then it offers all, as Kubernetes does). A query's path (Thatch
+// 0.4) reads the namespace from each object instead, such as a Gardener
+// Project's .spec.namespace.
 export function namespacesOf(spec, lists) {
-  if (!spec || !Array.isArray(spec.from) || !spec.from.length) return null;
+  const qs = fromQueries(spec);
+  if (!qs.length) return null;
   const out = new Set();
-  spec.from.forEach((q, i) => {
+  qs.forEach((q, i) => {
     for (const o of (lists && lists[i]) || []) {
       if (!o || !o.metadata) continue;
       if (q.where && !holds(q.where, o)) continue;
+      if (typeof q.path === 'string') {
+        let vs;
+        try { vs = all(o, q.path); } catch { vs = []; }
+        for (const v of vs) if (typeof v === 'string' && v) out.add(v);
+        continue;
+      }
       // A namespace itself, or an object in one.
       const ns = o.kind === 'Namespace' || (!o.metadata.namespace && q.kind === 'Namespace') ? o.metadata.name : o.metadata.namespace;
       if (ns) out.add(ns);

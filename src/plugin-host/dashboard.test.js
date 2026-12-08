@@ -4,7 +4,7 @@
 // The dashboard widgets' queries' results (ADR 0011).
 
 import { describe, expect, it } from 'vitest';
-import { activity, attention, breakdown, distribution, meters, quantity, queriesOf, rows, stat } from './dashboard.js';
+import { activity, attention, breakdown, distribution, meters, quantity, queriesOf, rows, stat, lookedUp } from './dashboard.js';
 
 const o = (name, ns, phase, extra = {}) => ({ kind: 'Order', metadata: { name, namespace: ns, uid: `${ns}/${name}`, creationTimestamp: extra.t || '2026-12-01T00:00:00Z' },
   status: { phase, ...(extra.status || {}) }, spec: extra.spec || {} });
@@ -66,5 +66,29 @@ describe('what a widget reads', () => {
     expect(queriesOf({ widget: 'text', text: 'x' })).toEqual([]);
     expect(queriesOf({ widget: 'view', view: 'v', query: { group: 'a', kind: 'B' } })).toEqual([{ group: 'a', kind: 'B' }]);
     expect(queriesOf({ widget: 'stat', query: { group: 'a', kind: 'B' }, of: { group: 'c', kind: 'D' } })).toHaveLength(2);
+  });
+});
+
+describe('attention with a lookup (Thatch 0.4)', () => {
+  const profiles = [{ metadata: { name: 'aws' }, spec: { kubernetes: { versions: [
+    { version: '1.31.2' }, { version: '1.30.6', classification: 'deprecated', expirationDate: '2026-12-20T00:00:00Z' }, { version: '1.29.9', expirationDate: '2027-06-01T00:00:00Z' }] } } }];
+  const shoots = [
+    { metadata: { uid: '1', name: 'old', namespace: 'garden-dev' }, spec: { cloudProfileName: 'aws', kubernetes: { version: '1.30.6' } } },
+    { metadata: { uid: '2', name: 'new', namespace: 'garden-dev' }, spec: { cloudProfileName: 'aws', kubernetes: { version: '1.31.2' } } },
+    { metadata: { uid: '3', name: 'later', namespace: 'garden-dev' }, spec: { cloudProfileName: 'aws', kubernetes: { version: '1.29.9' } } },
+    { metadata: { uid: '4', name: 'elsewhere', namespace: 'garden-dev' }, spec: { cloudProfileName: 'gcp', kubernetes: { version: '1.30.6' } } },
+  ];
+  const w = { widget: 'attention', query: { group: 'core.gardener.cloud', kind: 'Shoot' }, rules: [{
+    lookup: { group: 'core.gardener.cloud', kind: 'CloudProfile', name: '.spec.cloudProfileName', as: 'expires',
+      path: ".spec.kubernetes.versions[?(@.version=='{{ object.spec.kubernetes.version }}')].expirationDate" },
+    when: { path: '.lookup.expires', within: '720h' },
+    title: 'Kubernetes {{ object.spec.kubernetes.version }} expires on {{ lookup.expires }}', tone: 'warn' }] };
+
+  it('reads the referenced object and compares with it', () => {
+    expect(queriesOf(w)).toEqual([w.query, { group: 'core.gardener.cloud', kind: 'CloudProfile', namespace: 'all' }]);
+    const list = attention(w, () => shoots, () => profiles, '2026-12-08T00:00:00Z');
+    expect(list.map((a) => [a.object.metadata.name, a.title])).toEqual([['old', 'Kubernetes 1.30.6 expires on 2026-12-20T00:00:00Z']]);
+    expect(lookedUp(w.rules[0], shoots[2], () => profiles)).toEqual({ expires: '2027-06-01T00:00:00Z' });
+    expect(lookedUp(w.rules[0], shoots[3], () => profiles)).toEqual({});
   });
 });

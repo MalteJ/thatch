@@ -22,7 +22,7 @@ import { pluginPageOf } from '../plugin-host/ui/Perspectives.jsx';
 import { DeclaredList, hasDeclaredList } from '../plugin-host/ui/DeclaredList.jsx';
 import { FlowLayer } from './actions/FlowLayer.jsx';
 import { Recommend } from './Recommend.jsx';
-import { currentOf, KUBERNETES, namespacesOf, parsePerspectiveRoute, perspectivePath, perspectivesOf, remembered, switcherItems, within } from '../plugin-host/perspectives.js';
+import { currentOf, fromQueries, KUBERNETES, namespacesOf, parsePerspectiveRoute, perspectivePath, perspectivesOf, remembered, switcherItems, within } from '../plugin-host/perspectives.js';
 import { PerspectivePage, PerspectiveSidebar } from '../plugin-host/ui/PerspectiveView.jsx';
 import { useQueries } from '../plugin-host/ui/queries.js';
 import { AddContextDialog } from '../plugin-host/ui/AddContextDialog.jsx';
@@ -284,7 +284,7 @@ function NsPicker() {
   const [q, setQ] = useState('');
   const [showAll, setShowAll] = useState(false);
   const spec = perspective && perspective.namespace;
-  const fromQs = useMemo(() => (spec && spec.from ? spec.from.map((x) => ({ ...x, namespace: 'all' })) : []), [spec]);
+  const fromQs = useMemo(() => fromQueries(spec).map((x) => ({ ...x, namespace: 'all' })), [spec]);
   const served = useMemo(() => declared(plugins, kinds).served, [plugins, kinds]);
   const res = useQueries(perspective ? perspective.plugin : null, fromQs, served, '');
   const offered = useMemo(() => (spec && res.every((r) => r.items !== null) ? namespacesOf(spec, res.map((r) => r.items)) : null), [spec, res]);

@@ -72,6 +72,7 @@
         "atMost": { "type": ["number", "string"] },
         "after": { "description": "A time (or a template): the path's time is later.", "type": ["number", "string"] },
         "before": { "type": ["number", "string"] },
+        "within": { "description": "A duration (720h): the path's time is before now and it.", "type": "string" },
         "conditions": { "description": "With condition: the path of the list it is looked for in, such as .status.constraints.", "$ref": "#/$defs/jsonPath" },
         "in": { "type": "array" },
         "notIn": { "type": "array" },
@@ -85,6 +86,18 @@
         "not": { "$ref": "#/$defs/predicate" },
         "message": { "description": "What a check says when the predicate fails.", "$ref": "#/$defs/template" }
       }
+    },
+    "lookup": {
+      "type": "object", "required": ["kind", "name", "path", "as"],
+      "properties": {
+        "group": { "type": "string" }, "kind": { "type": "string", "minLength": 1 },
+        "name": { "$ref": "#/$defs/jsonPath" }, "namespace": { "$ref": "#/$defs/jsonPath" },
+        "path": { "type": "string" }, "as": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }
+      }
+    },
+    "namespaceQuery": {
+      "allOf": [{ "$ref": "#/$defs/query" }],
+      "properties": { "path": { "description": "Where the namespace is in each object (Thatch 0.4).", "$ref": "#/$defs/jsonPath" } }
     },
     "kubeRule": {
       "type": "object",
@@ -457,7 +470,11 @@
               "when": { "$ref": "#/$defs/predicate" },
               "title": { "$ref": "#/$defs/template" },
               "tone": { "$ref": "#/$defs/tone" },
-              "query": { "description": "Its own objects; the widget's query by default.", "$ref": "#/$defs/query" }
+              "query": { "description": "Its own objects; the widget's query by default.", "$ref": "#/$defs/query" },
+              "lookup": {
+                "description": "Thatch 0.4: another object each object refers to, and a value in it, which when and title read as .lookup.<as>: the object of group and kind whose name is at name (a path in this object; namespace too, this object's by default), and the value at path (a JSONPath, a template over object) in it.",
+                "oneOf": [{ "$ref": "#/$defs/lookup" }, { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/lookup" } }]
+              }
             }
           }
         },
@@ -506,7 +523,13 @@
           "properties": {
             "label": { "description": "What a namespace is called here: Tenant, Project.", "type": "string" },
             "all": { "description": "The label of all namespaces: All tenants.", "type": "string" },
-            "from": { "description": "The namespaces offered first are those of these queries' objects (read across all namespaces); the rest are behind Show all.", "type": "array", "items": { "$ref": "#/$defs/query" } }
+            "from": {
+              "description": "The namespaces offered first are those of these queries' objects (read across all namespaces), or (Thatch 0.4) what a query's path reads in each, such as a Project's .spec.namespace; the rest are behind Show all. One query or a list.",
+              "oneOf": [
+                { "type": "array", "items": { "$ref": "#/$defs/namespaceQuery" } },
+                { "$ref": "#/$defs/namespaceQuery" }
+              ]
+            }
           }
         },
         "sidebar": {

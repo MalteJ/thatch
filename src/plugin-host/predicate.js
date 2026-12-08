@@ -18,6 +18,7 @@
 //   { "path": ".status.observedGeneration", "atLeast": "{{ change.generation }}" }
 //   { "path": ".status.lastOperation.lastUpdateTime", "after": "{{ change.at }}" }
 //   { "condition": "HibernationPossible", "conditions": ".status.constraints", "status": "False" }
+//   { "path": ".lookup.expires", "within": "720h" }   a time before now + 30 days
 // atLeast and atMost compare numbers (or quantities' numbers), after and
 // before times; their values, and equals's and notEquals's, may be
 // templates, worked out with what the caller gives (a follow step: the
@@ -26,6 +27,7 @@
 
 import { get, shape } from './jsonpath.js';
 import { renderValue } from './template.js';
+import { goDuration } from '../timeline.js';
 
 const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
@@ -68,6 +70,12 @@ export function holds(p, obj, env) {
   }
   if (p.equals !== undefined && !same(v, valueOf(p.equals, env))) return false;
   if (p.notEquals !== undefined && same(v, valueOf(p.notEquals, env))) return false;
+  if (p.within !== undefined) {
+    const t = time(v);
+    const d = goDuration(p.within);
+    const now = env && env.now ? time(env.now) : Date.now();
+    if (Number.isNaN(t) || Number.isNaN(d) || t > now + d) return false;
+  }
   for (const [k, of, ok] of [['atLeast', num, (a, b) => a >= b], ['atMost', num, (a, b) => a <= b], ['after', time, (a, b) => a > b], ['before', time, (a, b) => a < b]]) {
     if (p[k] === undefined) continue;
     const a = of(v);
@@ -99,6 +107,7 @@ export function problems(p, at) {
   if (p.path !== undefined && !shape(p.path)) out.push(`${at}.path is not a JSONPath`);
   if (p.condition !== undefined && typeof p.condition !== 'string') out.push(`${at}.condition is not a string`);
   if (p.conditions !== undefined && !shape(p.conditions)) out.push(`${at}.conditions is not a JSONPath`);
+  if (p.within !== undefined && Number.isNaN(goDuration(p.within))) out.push(`${at}.within is not a duration`);
   for (const k of ['atLeast', 'atMost', 'after', 'before']) {
     if (p[k] !== undefined && typeof p[k] !== 'number' && typeof p[k] !== 'string') out.push(`${at}.${k} is not a number, a time or a template`);
   }

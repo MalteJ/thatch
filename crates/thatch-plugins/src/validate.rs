@@ -346,6 +346,9 @@ pub fn predicate_problems(v: Option<&Value>, at: &str) -> Vec<String> {
     if q.get("conditions").is_some() && !shape(q.get("conditions")) {
         out.push(format!("{at}.conditions is not a JSONPath"));
     }
+    if q.get("within").is_some() && !str_of(q.get("within")).is_some_and(is_duration) {
+        out.push(format!("{at}.within is not a duration"));
+    }
     for k in ["atLeast", "atMost", "after", "before"] {
         if q.get(k).is_some_and(|v| !(v.is_number() || v.is_string())) {
             out.push(format!("{at}.{k} is not a number, a time or a template"));
@@ -437,6 +440,38 @@ fn schema_from_problems(v: &Value, at: &str, has_main: bool, step_at: &str) -> V
     }
     if s.get("function").and_then(Value::as_str).is_some() {
         needs_code(has_main, step_at, &mut p);
+    }
+    p
+}
+
+/// lookup_problems: an attention rule's lookup (Thatch 0.4), one or a
+/// list of { group, kind, name (a path in the object), namespace (one
+/// too), path (a JSONPath template into the object found), as }.
+fn lookup_problems(v: &Value, at: &str) -> Vec<String> {
+    let one = [v.clone()];
+    let list = if v.is_array() { v.as_array().map(Vec::as_slice).unwrap_or_default() } else { &one[..] };
+    let mut p = Vec::new();
+    if list.is_empty() {
+        p.push(format!("{at} is not a lookup"));
+    }
+    for (i, l) in list.iter().enumerate() {
+        let la = if v.is_array() { format!("{at}[{i}]") } else { at.to_string() };
+        let Some(l) = l.as_object().filter(|l| nonempty(l.get("kind")) && (l.get("group").is_none() || is_str(l.get("group")))) else {
+            p.push(format!("{la} is not {{ group, kind, name, path, as }}"));
+            continue;
+        };
+        for f in ["name", "namespace"] {
+            if (f == "name" || l.get(f).is_some()) && !shape(l.get(f)) {
+                p.push(format!("{la}.{f} is not a JSONPath"));
+            }
+        }
+        let path_ok = str_of(l.get("path")).is_some_and(|s| s.contains("{{") || shape(l.get("path")));
+        if !path_ok {
+            p.push(format!("{la}.path is not a JSONPath"));
+        }
+        if !str_of(l.get("as")).is_some_and(|s| s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')) {
+            p.push(format!("{la}.as is not a name"));
+        }
     }
     p
 }
@@ -932,6 +967,9 @@ fn widget_problems(w: &Value, at: &str, has_main: bool) -> Vec<String> {
                     if r.get("query").is_some() {
                         p.extend(query_problems(r.get("query"), &format!("{ra}.query")));
                     }
+                    if let Some(l) = r.get("lookup") {
+                        p.extend(lookup_problems(l, &format!("{ra}.lookup")));
+                    }
                 }
             }
         }
@@ -995,8 +1033,13 @@ fn perspective_problems(s: &Value, at: &str, has_main: bool, flow_ids: &[String]
                         p.push(format!("{at}.namespace.{f} is not a string"));
                     }
                 }
-                for (j, q) in list_of(n.get("from"), &format!("{at}.namespace.from"), &mut p).iter().enumerate() {
+                // one query, or a list (Thatch 0.4: one; a path to read)
+                let one = n.get("from").filter(|f| f.is_object()).cloned().map(|f| Value::Array(vec![f]));
+                for (j, q) in list_of(one.as_ref().or(n.get("from")), &format!("{at}.namespace.from"), &mut p).iter().enumerate() {
                     p.extend(query_problems(Some(q), &format!("{at}.namespace.from[{j}]")));
+                    if q.get("path").is_some() && !shape(q.get("path")) {
+                        p.push(format!("{at}.namespace.from[{j}].path is not a JSONPath"));
+                    }
                 }
             }
         }
