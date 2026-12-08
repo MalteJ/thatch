@@ -1,0 +1,687 @@
+// SPDX-FileCopyrightText: Malte Janduda
+// SPDX-License-Identifier: Apache-2.0
+
+//! The rules of docs/plugin-manifest.schema.json, as the window checks
+//! them (src/plugins.js, src/plugin-host/validate.js and predicate.js),
+//! in the same words and order; testdata/manifests.json holds the cases
+//! both pass. Regular expressions are the window's (JavaScript's), and
+//! only it checks them.
+
+use serde_json::{Map, Value};
+
+pub const TONES: &[&str] = &["good", "wait", "warn", "sleep", "bad", "off"];
+pub const VERBS: &[&str] = &["get", "list", "watch", "create", "update", "patch", "delete", "deletecollection", "*"];
+pub const WIDGETS: &[&str] = &["status", "conditions", "timeline", "keyValues", "events", "yaml", "logs", "children", "relations", "labels", "view"];
+pub const HOST_TABS: &[&str] = &["overview", "events", "timeline", "children", "yaml", "logs"];
+pub const STEPS: &[&str] = &["explain", "ask", "check", "change", "follow"];
+pub const PLACES: &[&str] = &["page", "row", "perspective"];
+
+type Obj = Map<String, Value>;
+
+fn is_str(v: Option<&Value>) -> bool {
+    matches!(v, Some(Value::String(_)))
+}
+fn str_of(v: Option<&Value>) -> Option<&str> {
+    v.and_then(Value::as_str)
+}
+fn nonempty(v: Option<&Value>) -> bool {
+    str_of(v).is_some_and(|s| !s.is_empty())
+}
+fn obj(v: Option<&Value>) -> Option<&Obj> {
+    v.and_then(Value::as_object)
+}
+fn strs(v: Option<&Value>) -> bool {
+    v.and_then(Value::as_array).is_some_and(|a| a.iter().all(Value::is_string))
+}
+fn str_map(v: Option<&Value>) -> bool {
+    obj(v).is_some_and(|o| o.values().all(Value::is_string))
+}
+/// is_int is JavaScript's Number.isInteger.
+fn is_int(v: Option<&Value>) -> Option<f64> {
+    v.and_then(Value::as_f64).filter(|f| f.fract() == 0.0)
+}
+fn id_like(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+fn gk(v: Option<&Value>) -> bool {
+    obj(v).is_some_and(|o| is_str(o.get("group")) && nonempty(o.get("kind")))
+}
+
+/// is_main is the schema's pattern of `main`: a .js or .mjs file of the
+/// package, without `.` or `..` segments.
+pub fn is_main(s: &str) -> bool {
+    !s.starts_with('/')
+        && !s.split('/').any(|seg| seg == "." || seg == "..")
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'-'))
+        && (s.strip_suffix(".js").is_some_and(|r| !r.is_empty()) || s.strip_suffix(".mjs").is_some_and(|r| !r.is_empty()))
+}
+
+/// shape says whether a text looks like a JSONPath: the cheap rule of
+/// src/plugin-host/jsonpath.js.
+pub fn shape(v: Option<&Value>) -> bool {
+    let Some(src) = str_of(v) else { return false };
+    let mut s = src.trim();
+    if s.len() >= 2 && s.starts_with('{') && s.ends_with('}') {
+        s = s[1..s.len() - 1].trim();
+    }
+    if !(s.starts_with('.') || s.starts_with('[')) {
+        return false;
+    }
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    for c in s.chars() {
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '"' | '\'' => quote = Some(c),
+            '[' | '(' => depth += 1,
+            ']' | ')' => {
+                depth -= 1;
+                if depth < 0 {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    depth == 0 && quote.is_none()
+}
+
+/// is_duration is `^(\d+(\.\d+)?(ms|s|m|h))+$`.
+fn is_duration(s: &str) -> bool {
+    let b = s.as_bytes();
+    let mut i = 0;
+    if b.is_empty() {
+        return false;
+    }
+    while i < b.len() {
+        let start = i;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == start {
+            return false;
+        }
+        if i < b.len() && b[i] == b'.' {
+            i += 1;
+            let f = i;
+            while i < b.len() && b[i].is_ascii_digit() {
+                i += 1;
+            }
+            if i == f {
+                return false;
+            }
+        }
+        if b[i..].starts_with(b"ms") {
+            i += 2;
+        } else if i < b.len() && matches!(b[i], b's' | b'm' | b'h') {
+            i += 1;
+        } else {
+            return false;
+        }
+    }
+    true
+}
+
+// --- The header and the timeline (src/plugins.js) -------------------------
+
+fn timeline_problems(t: &Value, at: &str) -> Vec<String> {
+    let mut p = Vec::new();
+    let Some(t) = t.as_object() else { return vec![format!("{at} is not an object")] };
+    if t.get("phases").is_some() && !strs(t.get("phases")) && !str_map(t.get("phases")) {
+        p.push(format!("{at}.phases is neither a list nor a map of names"));
+    }
+    if t.get("quiet").is_some() && !strs(t.get("quiet")) {
+        p.push(format!("{at}.quiet is not a list of names"));
+    }
+    if let Some(ops) = t.get("operations") {
+        match ops.as_object() {
+            None => p.push(format!("{at}.operations is not an object")),
+            Some(ops) => {
+                for (k, o) in ops {
+                    if o.is_string() {
+                        continue;
+                    }
+                    let bad = match o.as_object() {
+                        None => true,
+                        Some(o) => {
+                            (o.get("ends").is_some() && !strs(o.get("ends")))
+                                || (o.get("fails").is_some() && !strs(o.get("fails")))
+                                || (o.get("leaves").is_some() && !o["leaves"].is_boolean())
+                        }
+                    };
+                    if bad {
+                        p.push(format!("{at}.operations.{k} is neither a phase nor {{ ends, fails, leaves }}"));
+                    }
+                }
+            }
+        }
+    }
+    if let Some(calls) = t.get("calls") {
+        let (list, indexed): (Vec<&Value>, bool) = match calls.as_array() {
+            Some(a) => (a.iter().collect(), true),
+            None => (vec![calls], false),
+        };
+        for (i, c) in list.into_iter().enumerate() {
+            let ca = if indexed { format!("{at}.calls[{i}]") } else { format!("{at}.calls") };
+            let Some(c) = c.as_object().filter(|c| is_str(c.get("reason"))) else {
+                p.push(format!("{ca} has no reason"));
+                continue;
+            };
+            if c.get("label").is_some() && !is_str(c.get("label")) {
+                p.push(format!("{ca}.label is not a string"));
+            }
+            for k in ["name", "took", "exit", "failed"] {
+                // Only the window checks that it is a regular expression.
+                if c.get(k).is_some() && !is_str(c.get(k)) {
+                    p.push(format!("{ca}.{k} is not a regular expression"));
+                }
+            }
+        }
+    }
+    if t.get("phaseField").is_some() && !is_str(t.get("phaseField")) {
+        p.push(format!("{at}.phaseField is not a string"));
+    }
+    if t.get("tones").is_some() && !obj(t.get("tones")).is_some_and(|o| o.values().all(|v| v.as_str().is_some_and(|s| TONES.contains(&s)))) {
+        p.push(format!("{at}.tones has a tone other than {}", TONES.join(", ")));
+    }
+    if t.get("icons").is_some() && !str_map(t.get("icons")) {
+        p.push(format!("{at}.icons is not a map of icon names"));
+    }
+    if t.get("children").is_some()
+        && !t["children"].as_array().is_some_and(|a| a.iter().all(|c| c.as_object().is_some_and(|c| is_str(c.get("group")) && is_str(c.get("kind")))))
+    {
+        p.push(format!("{at}.children is not a list of {{ group, kind }}"));
+    }
+    p
+}
+
+/// problems are what is wrong with a manifest; none when it is fine.
+pub fn problems(manifest: &Value) -> Vec<String> {
+    let Some(m) = manifest.as_object() else { return vec!["the manifest is not an object".into()] };
+    let mut p = Vec::new();
+    for k in ["id", "name", "version", "publisher"] {
+        if !nonempty(m.get(k)) {
+            p.push(format!("{k} is missing"));
+        }
+    }
+    if let (Some(id), Some(publisher)) = (str_of(m.get("id")), str_of(m.get("publisher")))
+        && (!id.starts_with(&format!("{publisher}.")) || !crate::is_plugin_id(id))
+    {
+        p.push("id is not publisher.name".into());
+    }
+    if !obj(m.get("engines")).is_some_and(|e| is_str(e.get("thatch"))) {
+        p.push("engines.thatch is missing".into());
+    }
+    let groups = obj(m.get("activation")).and_then(|a| a.get("apiGroups"));
+    if !strs(groups) || groups.and_then(Value::as_array).is_none_or(Vec::is_empty) {
+        p.push("activation.apiGroups is missing".into());
+    }
+    if m.get("main").is_some() && !str_of(m.get("main")).is_some_and(is_main) {
+        p.push("main is not a .js file of the package".into());
+    }
+    p.extend(permission_problems(m.get("permissions")));
+    let contributions = m.get("contributions");
+    if contributions.is_some() && obj(contributions).is_none() {
+        p.push("contributions is not an object".into());
+    }
+    if let Some(kinds) = obj(contributions).and_then(|c| c.get("kinds")) {
+        match kinds.as_array() {
+            None => p.push("contributions.kinds is not a list".into()),
+            Some(kinds) => {
+                for (i, k) in kinds.iter().enumerate() {
+                    let at = format!("contributions.kinds[{i}]");
+                    if !gk(Some(k)) {
+                        p.push(format!("{at} has no group and kind"));
+                        continue;
+                    }
+                    if let Some(t) = k.get("timeline") {
+                        p.extend(timeline_problems(t, &format!("{at}.timeline")));
+                    }
+                }
+            }
+        }
+    }
+    if let Some(c) = obj(contributions) {
+        p.extend(contribution_problems(c, m.get("main").is_some()));
+    }
+    p
+}
+
+// --- Permissions (src/plugin-host/validate.js) ----------------------------
+
+pub fn permission_problems(perms: Option<&Value>) -> Vec<String> {
+    let Some(perms) = perms else { return Vec::new() };
+    let Some(perms) = perms.as_object() else { return vec!["permissions is not an object".into()] };
+    let mut p = Vec::new();
+    if let Some(kube) = perms.get("kube") {
+        let rules = kube.as_array().filter(|a| {
+            a.iter().all(|r| r.as_object().is_some_and(|r| is_str(r.get("group")) && strs(r.get("resources")) && strs(r.get("verbs"))))
+        });
+        match rules {
+            None => p.push("permissions.kube is not a list of { group, resources, verbs }".into()),
+            Some(rules) => {
+                for (i, r) in rules.iter().enumerate() {
+                    let res = r["resources"].as_array().map_or(0, Vec::len);
+                    let verbs = r["verbs"].as_array().cloned().unwrap_or_default();
+                    if res == 0 || verbs.is_empty() {
+                        p.push(format!("permissions.kube[{i}] names no resource or no verb"));
+                    }
+                    if verbs.iter().any(|v| !v.as_str().is_some_and(|v| VERBS.contains(&v))) {
+                        p.push(format!("permissions.kube[{i}].verbs has a verb other than {}", VERBS.join(", ")));
+                    }
+                    if r.get("metadataOnly").is_some_and(|v| !v.is_boolean()) {
+                        p.push(format!("permissions.kube[{i}].metadataOnly is not true or false"));
+                    }
+                }
+            }
+        }
+    }
+    let port = |n: &Value| is_int(Some(n)).is_some_and(|n| (1.0..=65535.0).contains(&n));
+    let list = |k: &str, each: &dyn Fn(&Obj) -> bool| perms.get(k).is_some_and(|v| !v.as_array().is_some_and(|a| a.iter().all(|e| e.as_object().is_some_and(each))));
+    if list("portForward", &|e| {
+        nonempty(e.get("namespace")) && nonempty(e.get("selector")) && e.get("ports").and_then(Value::as_array).is_some_and(|a| !a.is_empty() && a.iter().all(port))
+    }) {
+        p.push("permissions.portForward is not a list of { namespace, selector, ports }".into());
+    }
+    if list("exec", &|e| nonempty(e.get("namespace")) && nonempty(e.get("selector"))) {
+        p.push("permissions.exec is not a list of { namespace, selector }".into());
+    }
+    if list("serviceAccountTokens", &|e| {
+        strs(e.get("audiences"))
+            && e.get("audiences").and_then(Value::as_array).is_some_and(|a| !a.is_empty())
+            && (e.get("maxSeconds").is_none() || is_int(e.get("maxSeconds")).is_some_and(|n| n >= 600.0))
+    }) {
+        p.push("permissions.serviceAccountTokens is not a list of { audiences, maxSeconds }".into());
+    }
+    p
+}
+
+// --- Predicates (src/plugin-host/predicate.js) ----------------------------
+
+pub fn predicate_problems(v: Option<&Value>, at: &str) -> Vec<String> {
+    let Some(q) = obj(v) else { return vec![format!("{at} is not a predicate")] };
+    let mut out = Vec::new();
+    for k in ["all", "any"] {
+        if let Some(l) = q.get(k) {
+            match l.as_array() {
+                None => out.push(format!("{at}.{k} is not a list")),
+                Some(l) => {
+                    for (i, x) in l.iter().enumerate() {
+                        out.extend(predicate_problems(Some(x), &format!("{at}.{k}[{i}]")));
+                    }
+                }
+            }
+        }
+    }
+    if let Some(n) = q.get("not") {
+        out.extend(predicate_problems(Some(n), &format!("{at}.not")));
+    }
+    if q.get("path").is_some() && !shape(q.get("path")) {
+        out.push(format!("{at}.path is not a JSONPath"));
+    }
+    if q.get("condition").is_some() && !is_str(q.get("condition")) {
+        out.push(format!("{at}.condition is not a string"));
+    }
+    for k in ["in", "notIn"] {
+        if q.get(k).is_some_and(|v| !v.is_array()) {
+            out.push(format!("{at}.{k} is not a list"));
+        }
+    }
+    if q.get("exists").is_some_and(|v| !v.is_boolean()) {
+        out.push(format!("{at}.exists is not true or false"));
+    }
+    if q.get("matches").is_some() && !is_str(q.get("matches")) {
+        out.push(format!("{at}.matches is not a regular expression"));
+    }
+    if ["all", "any", "not", "path", "condition"].iter().all(|k| q.get(*k).is_none()) {
+        out.push(format!("{at} tests nothing"));
+    }
+    out
+}
+
+// --- Contributions (src/plugin-host/validate.js) --------------------------
+
+fn list_of<'a>(v: Option<&'a Value>, at: &str, p: &mut Vec<String>) -> &'a [Value] {
+    match v {
+        None => &[],
+        Some(v) => match v.as_array() {
+            Some(a) => a,
+            None => {
+                p.push(format!("{at} is not a list"));
+                &[]
+            }
+        },
+    }
+}
+
+fn needs_code(has_main: bool, at: &str, p: &mut Vec<String>) {
+    if !has_main {
+        p.push(format!("{at} needs the plugin's code (main)"));
+    }
+}
+
+fn kind_problems(k: &Obj, at: &str, has_main: bool) -> Vec<String> {
+    let mut p = Vec::new();
+    for f in ["displayName", "plural", "description"] {
+        if k.get(f).is_some() && !is_str(k.get(f)) {
+            p.push(format!("{at}.{f} is not a string"));
+        }
+    }
+    for (j, c) in list_of(k.get("columns"), &format!("{at}.columns"), &mut p).iter().enumerate() {
+        let ca = format!("{at}.columns[{j}]");
+        let Some(c) = c.as_object().filter(|c| nonempty(c.get("name"))) else {
+            p.push(format!("{ca} has no name"));
+            continue;
+        };
+        if c.get("path").is_none() && c.get("value").is_none() {
+            p.push(format!("{ca} has neither path nor value"));
+        }
+        if c.get("path").is_some() && !shape(c.get("path")) {
+            p.push(format!("{ca}.path is not a JSONPath"));
+        }
+        if c.get("value").is_some() {
+            if !is_str(c.get("value")) {
+                p.push(format!("{ca}.value is not a name"));
+            } else {
+                needs_code(has_main, &ca, &mut p);
+            }
+        }
+    }
+    for (j, r) in list_of(k.get("status"), &format!("{at}.status"), &mut p).iter().enumerate() {
+        let ra = format!("{at}.status[{j}]");
+        let Some(r) = r.as_object() else {
+            p.push(format!("{ra} is not a rule"));
+            continue;
+        };
+        if !str_of(r.get("tone")).is_some_and(|t| TONES.contains(&t)) {
+            p.push(format!("{ra}.tone is not one of {}", TONES.join(", ")));
+        }
+        p.extend(predicate_problems(r.get("when"), &format!("{ra}.when")));
+    }
+    for (j, r) in list_of(k.get("relations"), &format!("{at}.relations"), &mut p).iter().enumerate() {
+        let ra = format!("{at}.relations[{j}]");
+        let Some(r) = r.as_object().filter(|r| is_str(r.get("name")) && gk(r.get("target"))) else {
+            p.push(format!("{ra} has no name and target {{ group, kind }}"));
+            continue;
+        };
+        if !["namePath", "nameTemplate", "selector", "fieldSelector", "refersBack"].iter().any(|f| is_str(r.get(*f))) {
+            p.push(format!("{ra} names no way to find its objects"));
+        }
+        for f in ["namePath", "refersBack", "detail"] {
+            if r.get(f).is_some() && !shape(r.get(f)) {
+                p.push(format!("{ra}.{f} is not a JSONPath"));
+            }
+        }
+        if r.get("where").is_some() {
+            p.extend(predicate_problems(r.get("where"), &format!("{ra}.where")));
+        }
+    }
+    if let Some(l) = k.get("layout") {
+        match l.as_object() {
+            None => p.push(format!("{at}.layout is not an object")),
+            Some(l) => {
+                let mut ids: Vec<String> = Vec::new();
+                for (j, t) in list_of(l.get("tabs"), &format!("{at}.layout.tabs"), &mut p).iter().enumerate() {
+                    if let Some(t) = t.as_str().filter(|t| HOST_TABS.contains(t)) {
+                        ids.push(t.to_string());
+                        continue;
+                    }
+                    if let Some(t) = t.as_object().filter(|t| str_of(t.get("id")).is_some_and(id_like) && is_str(t.get("label")) && is_str(t.get("view"))) {
+                        ids.push(t["id"].as_str().unwrap_or_default().to_string());
+                        needs_code(has_main, &format!("{at}.layout.tabs[{j}]"), &mut p);
+                        continue;
+                    }
+                    p.push(format!("{at}.layout.tabs[{j}] is not a tab"));
+                }
+                if l.get("first").is_some() && !str_of(l.get("first")).is_some_and(|f| ids.is_empty() || ids.iter().any(|i| i == f)) {
+                    p.push(format!("{at}.layout.first is not one of its tabs"));
+                }
+                for (j, w) in list_of(l.get("overview"), &format!("{at}.layout.overview"), &mut p).iter().enumerate() {
+                    let wa = format!("{at}.layout.overview[{j}]");
+                    let Some(w) = w.as_object().filter(|w| str_of(w.get("widget")).is_some_and(|x| WIDGETS.contains(&x))) else {
+                        p.push(format!("{wa} is not a widget"));
+                        continue;
+                    };
+                    let widget = w["widget"].as_str().unwrap_or_default();
+                    if widget == "keyValues" {
+                        let items = w.get("items").and_then(Value::as_array).filter(|a| {
+                            a.iter().all(|it| it.as_object().is_some_and(|it| is_str(it.get("label")) && (is_str(it.get("path")) || is_str(it.get("template")))))
+                        });
+                        match items {
+                            None => p.push(format!("{wa}.items is not a list of {{ label, path or template }}")),
+                            Some(items) => {
+                                for (n, it) in items.iter().enumerate() {
+                                    if it.get("path").is_some() && !shape(it.get("path")) {
+                                        p.push(format!("{wa}.items[{n}].path is not a JSONPath"));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if widget == "view" {
+                        if !is_str(w.get("view")) {
+                            p.push(format!("{wa}.view is not a name"));
+                        } else {
+                            needs_code(has_main, &wa, &mut p);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    p
+}
+
+fn step_problems(s: &Value, at: &str, has_main: bool) -> Vec<String> {
+    let Some(s) = s.as_object().filter(|s| str_of(s.get("type")).is_some_and(|t| STEPS.contains(&t))) else {
+        return vec![format!("{at}.type is not one of {}", STEPS.join(", "))];
+    };
+    let mut p = Vec::new();
+    match s["type"].as_str().unwrap_or_default() {
+        "explain" if !is_str(s.get("text")) => p.push(format!("{at} has no text")),
+        "ask" => {
+            if s.get("schema").is_none() && s.get("schemaFrom").is_none() {
+                p.push(format!("{at} has neither schema nor schemaFrom"));
+            }
+            if s.get("schema").is_some() && !obj(s.get("schema")).is_some_and(|o| obj(o.get("properties")).is_some()) {
+                p.push(format!("{at}.schema is not an object's schema with properties"));
+            }
+            if s.get("schemaFrom").is_some() {
+                if !is_str(s.get("schemaFrom")) {
+                    p.push(format!("{at}.schemaFrom is not a name"));
+                } else {
+                    needs_code(has_main, at, &mut p);
+                }
+            }
+        }
+        "check" => {
+            if s.get("access").is_none() && s.get("predicates").is_none() {
+                p.push(format!("{at} has neither access nor predicates"));
+            }
+            if let Some(a) = s.get("access")
+                && a.as_str() != Some("change")
+                && !a.as_array().is_some_and(|l| l.iter().all(|x| x.as_object().is_some_and(|x| is_str(x.get("verb")) && is_str(x.get("resource")))))
+            {
+                p.push(format!("{at}.access is neither change nor a list of {{ verb, resource }}"));
+            }
+            for (j, q) in list_of(s.get("predicates"), &format!("{at}.predicates"), &mut p).iter().enumerate() {
+                p.extend(predicate_problems(Some(q), &format!("{at}.predicates[{j}]")));
+            }
+        }
+        "change" => match s.get("objects").and_then(Value::as_array).filter(|a| !a.is_empty()) {
+            None => p.push(format!("{at}.objects is not a list of changes")),
+            Some(objects) => {
+                for (j, o) in objects.iter().enumerate() {
+                    let oa = format!("{at}.objects[{j}]");
+                    let Some(o) = o.as_object().filter(|o| str_of(o.get("op")).is_some_and(|op| ["create", "patch", "delete"].contains(&op))) else {
+                        p.push(format!("{oa}.op is not one of create, patch, delete"));
+                        continue;
+                    };
+                    let op = o["op"].as_str().unwrap_or_default();
+                    if op == "create" && obj(o.get("object")).is_none() {
+                        p.push(format!("{oa} has no object"));
+                    }
+                    if op == "patch" && obj(o.get("patch")).is_none() {
+                        p.push(format!("{oa} has no patch"));
+                    }
+                    if o.get("target").is_some() && obj(o.get("target")).is_none() {
+                        p.push(format!("{oa}.target is not an object"));
+                    }
+                    if o.get("if").is_some() && !is_str(o.get("if")) {
+                        p.push(format!("{oa}.if is not a template"));
+                    }
+                }
+            }
+        },
+        "follow" => {
+            if s.get("until").is_none() && s.get("gone") != Some(&Value::Bool(true)) {
+                p.push(format!("{at} has neither until nor gone"));
+            }
+            if s.get("until").is_some() {
+                p.extend(predicate_problems(s.get("until"), &format!("{at}.until")));
+            }
+            if s.get("timeout").is_some() && !str_of(s.get("timeout")).is_some_and(is_duration) {
+                p.push(format!("{at}.timeout is not a duration"));
+            }
+            if s.get("progress").is_some() && !shape(s.get("progress")) {
+                p.push(format!("{at}.progress is not a JSONPath"));
+            }
+        }
+        _ => {}
+    }
+    p
+}
+
+pub fn contribution_problems(c: &Obj, has_main: bool) -> Vec<String> {
+    let mut p = Vec::new();
+    for (i, k) in c.get("kinds").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default().iter().enumerate() {
+        if gk(Some(k))
+            && let Some(k) = k.as_object()
+        {
+            p.extend(kind_problems(k, &format!("contributions.kinds[{i}]"), has_main));
+        }
+    }
+    for (i, s) in list_of(c.get("perspectives"), "contributions.perspectives", &mut p).iter().enumerate() {
+        let at = format!("contributions.perspectives[{i}]");
+        let Some(s) = s.as_object().filter(|s| str_of(s.get("id")).is_some_and(id_like) && is_str(s.get("title"))) else {
+            p.push(format!("{at} has no id and title"));
+            continue;
+        };
+        let Some(entries) = s.get("entries").and_then(Value::as_array).filter(|a| !a.is_empty()) else {
+            p.push(format!("{at}.entries is not a list of entries"));
+            continue;
+        };
+        let mut seen: Vec<&str> = Vec::new();
+        for (j, e) in entries.iter().enumerate() {
+            let ea = format!("{at}.entries[{j}]");
+            let Some(e) = e.as_object().filter(|e| str_of(e.get("id")).is_some_and(id_like) && is_str(e.get("label"))) else {
+                p.push(format!("{ea} has no id and label"));
+                continue;
+            };
+            let id = e["id"].as_str().unwrap_or_default();
+            if seen.contains(&id) {
+                p.push(format!("{ea}.id is there twice"));
+            }
+            seen.push(id);
+            if ["kind", "list", "view"].iter().filter(|w| e.get(**w).is_some()).count() != 1 {
+                p.push(format!("{ea} is not one of kind, list or view"));
+                continue;
+            }
+            if e.get("kind").is_some() && !gk(e.get("kind")) {
+                p.push(format!("{ea}.kind has no group and kind"));
+            }
+            if let Some(l) = e.get("list") {
+                if !gk(Some(l)) {
+                    p.push(format!("{ea}.list has no group and kind"));
+                } else if l.get("where").is_some() {
+                    p.extend(predicate_problems(l.get("where"), &format!("{ea}.list.where")));
+                }
+            }
+            if e.get("view").is_some() {
+                if !is_str(e.get("view")) {
+                    p.push(format!("{ea}.view is not a name"));
+                } else {
+                    needs_code(has_main, &ea, &mut p);
+                }
+            }
+        }
+    }
+    let mut ids: Vec<String> = Vec::new();
+    for (i, a) in list_of(c.get("actions"), "contributions.actions", &mut p).iter().enumerate() {
+        let at = format!("contributions.actions[{i}]");
+        let Some(a) = a.as_object().filter(|a| str_of(a.get("id")).is_some_and(id_like) && nonempty(a.get("title"))) else {
+            p.push(format!("{at} has no id and title"));
+            continue;
+        };
+        let id = a["id"].as_str().unwrap_or_default().to_string();
+        if ids.contains(&id) {
+            p.push(format!("{at}.id is there twice"));
+        }
+        ids.push(id);
+        if a.get("kinds").is_some() && !a["kinds"].as_array().is_some_and(|l| l.iter().all(|k| gk(Some(k)))) {
+            p.push(format!("{at}.kinds is not a list of {{ group, kind }}"));
+        }
+        if a.get("on").is_some() && !a["on"].as_array().is_some_and(|l| l.iter().all(|x| x.as_str().is_some_and(|x| PLACES.contains(&x)))) {
+            p.push(format!("{at}.on is not a list of {}", PLACES.join(", ")));
+        }
+        if a.get("entries").is_some() && !strs(a.get("entries")) {
+            p.push(format!("{at}.entries is not a list of perspective entries"));
+        }
+        if a.get("when").is_some() {
+            p.extend(predicate_problems(a.get("when"), &format!("{at}.when")));
+        }
+        let Some(steps) = a.get("steps").and_then(Value::as_array).filter(|s| !s.is_empty()) else {
+            p.push(format!("{at}.steps is not a list of steps"));
+            continue;
+        };
+        for (j, s) in steps.iter().enumerate() {
+            p.extend(step_problems(s, &format!("{at}.steps[{j}]"), has_main));
+        }
+    }
+    if c.get("glossary").is_some() && !str_map(c.get("glossary")) {
+        p.push("contributions.glossary is not a map of terms to words".into());
+    }
+    p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn passes_the_shared_cases() {
+        let p = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/manifests.json");
+        let all: Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+        let mut wrong = Vec::new();
+        let mut ran = 0;
+        for c in all["cases"].as_array().unwrap() {
+            if c.get("jsOnly").and_then(Value::as_bool) == Some(true) {
+                continue;
+            }
+            ran += 1;
+            let got = problems(&c["manifest"]);
+            let want: Vec<String> = c["problems"].as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_string()).collect();
+            if got != want {
+                wrong.push(format!("{}:\n  got  {got:?}\n  want {want:?}", c["why"]));
+            }
+        }
+        assert!(ran > 10);
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn reads_shapes_mains_and_durations() {
+        let s = |x: &str| shape(Some(&Value::String(x.into())));
+        assert!(s(".status.phase") && s("{.a[0].b}") && s(r#".c[?(@.type=="Ready")].reason"#) && s("[0]"));
+        assert!(!s("status") && !s(".a[") && !s(".a]") && !s(r#".a["x]"#) && !s(""));
+        assert!(is_main("dist/main.js") && is_main("a.mjs") && is_main("a//b.js"));
+        assert!(!is_main("/a.js") && !is_main("../a.js") && !is_main("a/./b.js") && !is_main(".js") && !is_main("a.ts") && !is_main("a b.js"));
+        assert!(is_duration("2m") && is_duration("1h30m") && is_duration("1.5s") && is_duration("250ms"));
+        assert!(!is_duration("") && !is_duration("2") && !is_duration("m") && !is_duration("1.s") && !is_duration("1d"));
+    }
+}

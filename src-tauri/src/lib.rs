@@ -8,6 +8,7 @@
 
 mod bindings;
 mod commands;
+mod plugin_host;
 mod state;
 mod updater;
 mod windows;
@@ -30,6 +31,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(AppState::default())
+        .register_asynchronous_uri_scheme_protocol(plugin_host::SCHEME, plugin_host::protocol)
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::window_info,
@@ -54,6 +56,10 @@ pub fn run() {
             commands::plugins_install_file,
             commands::plugins_remove,
             commands::plugins_set_enabled,
+            plugin_host::plugins_inspect_file,
+            plugin_host::plugins_grant,
+            plugin_host::plugin_kube_request,
+            plugin_host::plugin_kube_stream,
         ])
         .setup(|app| {
             let handle = app.handle().clone();

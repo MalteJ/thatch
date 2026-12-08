@@ -14,6 +14,15 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
 
+pub mod grants;
+pub mod permits;
+pub mod protocol;
+pub mod validate;
+
+pub use grants::{Grant, Grants};
+pub use permits::{PermReq, covers, permits};
+pub use validate::problems;
+
 /// The name of a plugin's manifest, at the root of its package.
 pub const MANIFEST: &str = "thatch-plugin.json";
 
@@ -24,13 +33,16 @@ pub const MAX_FILES: usize = 10_000;
 /// A manifest is small.
 pub const MAX_MANIFEST: u64 = 4 * 1024 * 1024;
 
-/// A plugin's manifest, checked: its id and version, and the whole of it
-/// as it was written, for the window to read its declarations.
+/// A plugin's manifest, checked: its id and version, the whole of it as
+/// it was written, for the window to read its declarations, and what is
+/// wrong with it by the manifest's schema (docs/plugin-manifest.schema.json).
+/// A plugin with problems is listed, and never runs nor is granted.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Manifest {
     pub id: String,
     pub version: String,
     pub manifest: serde_json::Value,
+    pub problems: Vec<String>,
 }
 
 /// is_plugin_id says whether an id is `publisher.name`, each of lower
@@ -53,7 +65,8 @@ pub fn parse_manifest(text: &[u8]) -> Result<Manifest, String> {
     if version.len() > 64 || version.chars().any(|c| c.is_whitespace() || c.is_control() || c == '/' || c == '\\') {
         return Err(format!("the version {version:?} of {id} is not a version"));
     }
-    Ok(Manifest { id: id.to_string(), version: version.to_string(), manifest: v })
+    let problems = validate::problems(&v);
+    Ok(Manifest { id: id.to_string(), version: version.to_string(), manifest: v, problems })
 }
 
 /// safe_path is where a zip entry goes inside the plugin's directory, or
@@ -139,6 +152,23 @@ pub fn unpack(zip_bytes: &[u8], dir: &Path) -> Result<Manifest, String> {
     Ok(manifest)
 }
 
+/// inspect_file reads the manifest of a package or of a bare manifest,
+/// without installing it, for the person to see what it asks before they
+/// install it.
+pub fn inspect_file(path: &Path) -> Result<Manifest, String> {
+    let meta = std::fs::metadata(path).map_err(|e| format!("{} cannot be read: {e}", path.display()))?;
+    if meta.len() > MAX_UNPACKED {
+        return Err(format!("{} is larger than {} MB", path.display(), MAX_UNPACKED / 1024 / 1024));
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("{} cannot be read: {e}", path.display()))?;
+    if !bytes.starts_with(b"PK") {
+        return parse_manifest(&bytes);
+    }
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).map_err(|e| format!("the package is not a zip: {e}"))?;
+    let f = z.by_name(MANIFEST).map_err(|_| format!("the package has no {MANIFEST} at its root"))?;
+    parse_manifest(&read_limited(f, MAX_MANIFEST, MANIFEST)?)
+}
+
 /// The plugins of an app, in their directory.
 pub struct Plugins {
     dir: PathBuf,
@@ -152,6 +182,15 @@ impl Plugins {
 
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    /// installed is the manifest of the installed plugin of this id.
+    pub fn installed(&self, id: &str) -> Option<Manifest> {
+        if !is_plugin_id(id) {
+            return None;
+        }
+        let text = std::fs::read(self.dir.join(id).join(MANIFEST)).ok()?;
+        parse_manifest(&text).ok().filter(|m| m.id == id)
     }
 
     /// list reads the installed plugins' manifests, ordered by id. A
@@ -303,6 +342,8 @@ mod tests {
 
         let pkg = data.path().join("feos.thatch");
         std::fs::write(&pkg, zip_of(&[(MANIFEST, M), ("dist/", b""), ("dist/main.js", b"export {}")])).unwrap();
+        assert_eq!(inspect_file(&pkg).unwrap().version, "1.2.0");
+        assert!(p.list().is_empty(), "inspecting installs nothing");
         let m = p.install_file(&pkg).unwrap();
         assert_eq!(m.id, "feos.sandboxes");
         assert_eq!(std::fs::read_to_string(p.dir().join("feos.sandboxes/dist/main.js")).unwrap(), "export {}");
@@ -311,6 +352,7 @@ mod tests {
         let m2 = br#"{"id":"feos.sandboxes","version":"1.3.0"}"#;
         let bare = data.path().join("thatch-plugin.json");
         std::fs::write(&bare, m2).unwrap();
+        assert_eq!(inspect_file(&bare).unwrap().version, "1.3.0");
         assert_eq!(p.install_file(&bare).unwrap().version, "1.3.0");
         assert!(!p.dir().join("feos.sandboxes/dist").exists());
         let list = p.list();
@@ -322,6 +364,9 @@ mod tests {
         std::fs::write(p.dir().join("x.y").join(MANIFEST), M).unwrap();
         assert_eq!(p.list().len(), 1);
 
+        assert_eq!(p.installed("feos.sandboxes").unwrap().version, "1.3.0");
+        assert!(p.installed("x.y").is_none(), "its manifest names another id");
+        assert!(p.installed("../x").is_none());
         p.remove("feos.sandboxes").unwrap();
         p.remove("feos.sandboxes").unwrap();
         assert!(p.remove("../data").is_err());

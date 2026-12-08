@@ -196,8 +196,9 @@ pub async fn update_set_auto<R: Runtime>(app: AppHandle<R>, state: State<'_, App
 
 // --- Plugins -------------------------------------------------------------------
 //
-// Installed into `<app data>/plugins/<id>/` (ADR 0008, ADR 0010). None of
-// their code runs; the window reads their manifests' declarations.
+// Installed into `<app data>/plugins/<id>/` (ADR 0008, ADR 0010). The
+// window reads their manifests' declarations; what they are granted, their
+// relayed requests and their frames' files are in plugin_host.rs.
 
 #[derive(Serialize)]
 pub struct PluginInfo {
@@ -205,6 +206,12 @@ pub struct PluginInfo {
     version: String,
     enabled: bool,
     manifest: serde_json::Value,
+    /// What is wrong with its manifest (docs/plugin-manifest.schema.json).
+    problems: Vec<String>,
+    /// The permissions the person granted it, if any (plugin_host.rs).
+    granted: Option<serde_json::Value>,
+    /// What it declares beyond them, in words: it waits for a grant.
+    pending: Vec<String>,
 }
 
 async fn plugins_of(state: &AppState) -> Res<Vec<PluginInfo>> {
@@ -213,12 +220,15 @@ async fn plugins_of(state: &AppState) -> Res<Vec<PluginInfo>> {
     let list = tauri::async_runtime::spawn_blocking(move || plugins.list()).await.map_err(|e| e.to_string())?;
     Ok(list
         .into_iter()
-        .map(|m| PluginInfo { enabled: kube.plugin_enabled(&m.id), id: m.id, version: m.version, manifest: m.manifest })
+        .map(|m| {
+            let (granted, pending) = crate::plugin_host::grant_of(state, &m);
+            PluginInfo { enabled: kube.plugin_enabled(&m.id), id: m.id, version: m.version, manifest: m.manifest, problems: m.problems, granted, pending }
+        })
         .collect())
 }
 
 /// plugins_changed tells every window, and returns the plugins.
-async fn plugins_changed<R: Runtime>(app: &AppHandle<R>, state: &AppState) -> Res<Vec<PluginInfo>> {
+pub(crate) async fn plugins_changed<R: Runtime>(app: &AppHandle<R>, state: &AppState) -> Res<Vec<PluginInfo>> {
     let list = plugins_of(state).await?;
     let _ = app.emit("plugins-changed", &list);
     Ok(list)
@@ -230,11 +240,16 @@ pub async fn plugins_list(state: State<'_, AppState>) -> Res<Vec<PluginInfo>> {
 }
 
 #[tauri::command]
-pub async fn plugins_install_file<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>, path: String) -> Res<Vec<PluginInfo>> {
+pub async fn plugins_install_file<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>, path: String, grant: Option<bool>) -> Res<Vec<PluginInfo>> {
     let plugins = state.plugins();
-    tauri::async_runtime::spawn_blocking(move || plugins.install_file(std::path::Path::new(&path)))
+    let m = tauri::async_runtime::spawn_blocking(move || plugins.install_file(std::path::Path::new(&path)))
         .await
         .map_err(|e| e.to_string())??;
+    // Granted in the same step, when the person agreed to its permissions
+    // before it was installed (plugins_inspect_file).
+    if grant == Some(true) {
+        crate::plugin_host::grant_installed(&state, &m.id)?;
+    }
     plugins_changed(&app, &state).await
 }
 
@@ -243,6 +258,7 @@ pub async fn plugins_remove<R: Runtime>(app: AppHandle<R>, state: State<'_, AppS
     let plugins = state.plugins();
     let rid = id.clone();
     tauri::async_runtime::spawn_blocking(move || plugins.remove(&rid)).await.map_err(|e| e.to_string())??;
+    crate::plugin_host::grants(&state).remove(&id)?;
     // Installed again later, it is on again.
     state.kube().await.set_plugin_enabled(&id, true)?;
     plugins_changed(&app, &state).await

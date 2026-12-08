@@ -6,28 +6,77 @@ import path from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
+const FRAME = path.resolve('crates/thatch-plugins/frame');
+const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2' };
+
+// frameCsp is a plugin frame's content security policy, as the backend's
+// (crates/thatch-plugins, protocol.rs), for the dev server's origin.
+const frameCsp = (o, id) => {
+  const own = id ? ` ${o}/${id}/` : '';
+  return `default-src 'none'; script-src ${o}/_host/${own}; style-src ${o}/_host/${own} 'unsafe-inline'; img-src${own || " 'none'"} data: blob:; `
+    + `font-src ${o}/_host/${own} data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'`;
+};
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 // devPlugins serves, in dev only, GET /__dev/plugins: the Thatch plugins in
 // the directories that THATCH_DEV_PLUGINS names (a path list), as
 // [{ id, version, enabled, manifest }], each its thatch-plugin.json.
 // src/devbridge.js reads it for thatch.plugins(); Thatch bundles none.
+// It serves their files as the backend's thatch-plugin: protocol does,
+// at the dev server's origin: /_host/… (the frame's API and styles),
+// /<id>/.thatch-frame.html (a frame's page) and /<id>/… (its files).
 function devPlugins() {
   const read = () => (process.env.THATCH_DEV_PLUGINS || '').split(path.delimiter).filter(Boolean).flatMap((dir) => {
     const file = path.resolve(dir, 'thatch-plugin.json');
     try {
       const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
-      return [{ id: manifest.id, version: manifest.version, enabled: true, manifest }];
+      return [{ id: manifest.id, version: manifest.version, enabled: true, manifest, dir: path.resolve(dir) }];
     } catch (e) {
       console.warn(`THATCH_DEV_PLUGINS: ${file}: ${e.message}`);
       return [];
     }
   });
+  const send = (res, status, type, body, origin, id) => {
+    res.statusCode = status;
+    res.setHeader('Content-Type', type);
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Security-Policy', frameCsp(origin, id));
+    res.end(body);
+  };
   return {
     name: 'thatch-dev-plugins',
     apply: 'serve',
     configureServer(server) {
       server.middlewares.use('/__dev/plugins', (req, res) => {
         res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify(read()));
+        res.end(JSON.stringify(read().map(({ dir, ...p }) => p)));
+      });
+      server.middlewares.use((req, res, next) => {
+        const url = new URL(req.url, 'http://x');
+        const origin = `http://${req.headers.host}`;
+        const segs = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+        if (segs[0] === '_host' && segs.length === 2) {
+          const f = { 'plugin-api.js': 'plugin-api.js', 'frame.css': 'frame.css' }[segs[1]];
+          if (!f) return send(res, 404, 'text/plain', 'not found', origin);
+          return send(res, 200, TYPES[path.extname(f)], fs.readFileSync(path.join(FRAME, f)), origin);
+        }
+        const p = segs.length >= 2 && read().find((x) => x.id === segs[0]);
+        if (!p) return next();
+        if (segs[1] === '.thatch-frame.html') {
+          if (!p.manifest.main) return send(res, 404, 'text/plain', 'the plugin has no code', origin, p.id);
+          return send(res, 200, 'text/html; charset=utf-8', '<!doctype html><html><head><meta charset="utf-8">'
+            + `<meta name="thatch-main" content="/${esc(p.id)}/${esc(p.manifest.main)}"><link rel="stylesheet" href="/_host/frame.css"></head>`
+            + '<body><div id="thatch-root"></div><script type="module" src="/_host/plugin-api.js"></script></body></html>', origin, p.id);
+        }
+        const rel = segs.slice(1).join('/');
+        const file = path.resolve(p.dir, rel);
+        if (segs.some((s) => s === '..' || s.startsWith('.')) || !file.startsWith(p.dir + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+          return send(res, 404, 'text/plain', 'not found', origin, p.id);
+        }
+        return send(res, 200, TYPES[path.extname(file)] || 'application/octet-stream', fs.readFileSync(file), origin, p.id);
       });
     },
   };

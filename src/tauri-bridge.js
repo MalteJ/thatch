@@ -134,15 +134,36 @@ export const thatch = {
     return () => execListeners.delete(cb);
   },
 
-  // --- Plugins (ADR 0008): installed, listed, turned on and off; none of
-  // their code runs. --------------------------------------------------------
+  // --- Plugins (ADR 0008): installed, listed, granted, turned on and off.
+  // Their code runs only in frames of their own, once granted. -------------
 
   plugins: () => invoke('plugins_list'),
   onPlugins: on('plugins-changed'),
 
+  // inspectPluginFile reads a package's manifest without installing it,
+  // for the permissions dialog. Without a path, a file dialog asks for
+  // one; when it is cancelled, it gives null.
+  inspectPluginFile: async (path) => {
+    let p = path;
+    if (!p) {
+      const picked = await open({
+        title: 'Install a plugin',
+        multiple: false,
+        directory: false,
+        filters: [{ name: 'Thatch plugin', extensions: ['thatch', 'json'] }],
+      });
+      if (!picked) return null;
+      p = Array.isArray(picked) ? picked[0] : picked;
+    }
+    return invoke('plugins_inspect_file', { path: String(p) });
+  },
+  // grantPlugin grants an installed plugin what its manifest declares.
+  grantPlugin: (id) => invoke('plugins_grant', { id }),
+
   // Without a path, a file dialog asks for a .thatch package or a
   // thatch-plugin.json; when it is cancelled, the plugins are as they were.
-  installPluginFile: async (path) => {
+  // With { grant: true }, what it declares is granted as it is installed.
+  installPluginFile: async (path, { grant = false } = {}) => {
     let p = path;
     if (!p) {
       const picked = await open({
@@ -154,7 +175,7 @@ export const thatch = {
       if (!picked) return invoke('plugins_list');
       p = Array.isArray(picked) ? picked[0] : picked;
     }
-    return invoke('plugins_install_file', { path: String(p) });
+    return invoke('plugins_install_file', { path: String(p), grant });
   },
   removePlugin: (id) => invoke('plugins_remove', { id }),
   setPluginEnabled: (id, on) => invoke('plugins_set_enabled', { id, on: !!on }),

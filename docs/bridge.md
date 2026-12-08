@@ -93,6 +93,14 @@ stream({ method = 'GET', path, query, headers, signal }, onChunk, onStart?)
     The invoke returns a stream `id`. `signal` aborting calls
     `invoke('kube_cancel', { id })`. The promise resolves on `end`, and
     on `error` after `start`. It rejects on `error` before `start`.
+- **For a plugin** (`req.plugin`: its id), `request` and `stream` are
+  `invoke('plugin_kube_request', { plugin, req })` and
+  `invoke('plugin_kube_stream', { plugin, req, onEvent })`, with the same
+  answers. The backend holds the request to what the plugin declares and
+  the person granted (ADR 0008): one beyond them, or of a plugin that is
+  not installed, turned on, valid and granted, answers `403` with a
+  `Status` whose message says why. `kube_cancel` ends such a stream too.
+  The window checks the same rules first (`src/plugin-host/relay.js`).
 
 ## The bridge: `thatch` from `src/bridge.js`
 
@@ -118,9 +126,11 @@ function.
 | `setContextPrefs(name, { readOnly?, color? })` | `invoke('contexts_set_prefs', { name, prefs })` | `ContextsState` |
 | `openContext(name, { newWindow }?)` | `invoke('contexts_open', { name, newWindow })` | `undefined`. Without `newWindow`, this window switches to the context (its streams are cancelled first, then it reloads). With `newWindow: true`, it opens or focuses a window of its own for that context |
 | `openStart()` | `invoke('start_open')` | `undefined`. This window switches back to the list of contexts: its streams are cancelled, its context dropped, and it reloads. In a `ctx-<n>` window opened on request, it closes that window instead and focuses `main` |
-| `plugins()` | `invoke('plugins_list')` | `[{ id, version, enabled, manifest }]`: the plugins installed in the app's data directory (`plugins/<id>/`), each with its parsed `thatch-plugin.json` (ADR 0008) |
+| `plugins()` | `invoke('plugins_list')` | `[{ id, version, enabled, manifest, problems, granted, pending }]`: the plugins installed in the app's data directory (`plugins/<id>/`), each with its parsed `thatch-plugin.json` (ADR 0008); `problems`: what is wrong with its manifest (`docs/plugin-manifest.schema.json`); `granted`: the permissions the person granted it, or `null`; `pending`: what it declares beyond them, in words |
 | `onPlugins(cb)` | event `plugins-changed` | `cb(plugins)` when one is installed, removed, enabled or disabled |
-| `installPluginFile(path?)` | dialog plugin, then `invoke('plugins_install_file', { path })` | the plugins. Takes a `.thatch` package (a zip with `thatch-plugin.json` at its root) or a `thatch-plugin.json` file. Rejects a manifest that does not parse or lacks `id`/`version` |
+| `inspectPluginFile(path?)` | dialog plugin, then `invoke('plugins_inspect_file', { path })` | `{ path, id, version, manifest, problems, installed, granted }` of a package, read without installing it, for the permissions dialog: `installed` is the version installed, or `null`; `granted`, what is granted to that id. `null` when the dialog is cancelled |
+| `installPluginFile(path?, { grant? })` | dialog plugin, then `invoke('plugins_install_file', { path, grant })` | the plugins. Takes a `.thatch` package (a zip with `thatch-plugin.json` at its root) or a `thatch-plugin.json` file. Rejects a manifest that does not parse or lacks `id`/`version`. With `grant: true`, what the manifest declares is granted as it is installed |
+| `grantPlugin(id)` | `invoke('plugins_grant', { id })` | the plugins. Grants an installed plugin what its manifest declares; refuses one with problems. Grants are kept in `<app data>/plugin-grants.json` |
 | `removePlugin(id)` | `invoke('plugins_remove', { id })` | the plugins |
 | `setPluginEnabled(id, on)` | `invoke('plugins_set_enabled', { id, on })` | the plugins |
 | `setTheme(theme)` | `invoke('window_set_theme', { theme })` | `undefined`: `'light'`, `'dark'`, or `null` to follow the system. The window's native title bar and frame match the theme the window applies. The backend keeps the theme, and makes every new window with it, so that its title bar matches from the first paint |
@@ -181,3 +191,37 @@ type UpdateState = {
 `unsupported` is the status of a build that cannot update itself, such
 as a development run (`tauri dev`). `url` then links to the release,
 when one is known.
+
+## Plugin frames
+
+A plugin's code runs in sandboxed iframes (`sandbox="allow-scripts"`:
+an opaque origin; ADR 0008), never in a window itself. The backend
+serves them with the custom protocol `thatch-plugin`, at
+`thatch-plugin://localhost/…` on Linux and macOS and
+`http://thatch-plugin.localhost/…` on Windows
+(`crates/thatch-plugins`, `protocol.rs`):
+
+| Path | What |
+|------|------|
+| `/_host/plugin-api.js` | `@thatch/plugin-api`, the frame's end of the RPC (`crates/thatch-plugins/frame/`) |
+| `/_host/frame.css` | the frame's base styles, on the window's theme variables |
+| `/<id>/.thatch-frame.html` | a frame's page: it loads the API, which imports the plugin's `main` |
+| `/<id>/<file>` | the plugin's files, as installed |
+
+Each answer has a strict content security policy: scripts and styles
+only from `/_host/` and the plugin's own directory, `connect-src 'none'`
+(no network), no frames, forms or base. A plugin's files are served
+only while it is installed, turned on, valid and granted; else `403`.
+In dev, Vite serves the same paths at the page's origin from the
+directories `THATCH_DEV_PLUGINS` names (`vite.config.js`).
+
+A frame reaches the window only with `postMessage`, the RPC that
+`src/plugin-host/frames.js` describes; its requests go through
+`src/plugin-host/relay.js` and then the backend, both of which check the
+plugin's permissions. Tauri's IPC is not open to a frame: its init
+scripts, with `__TAURI_INTERNALS__` and the invoke key, run only in the
+main frame, and on Windows the frame's CSP blocks `ipc.localhost`. On
+Linux, WebKitGTK's `ipc` message handler is reachable from a frame, so
+the invoke key is the last line: the window's code must never hand
+`__TAURI_INTERNALS__` or the key to a frame.
+

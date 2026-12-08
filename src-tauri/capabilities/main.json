@@ -33,6 +33,8 @@
     "allow-plugins-list",
     "allow-plugins-install-file",
     "allow-plugins-remove",
-    "allow-plugins-set-enabled"
+    "allow-plugins-set-enabled",
+    "allow-plugins-inspect-file",
+    "allow-plugins-grant"
   ]
 }

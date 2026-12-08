@@ -23,7 +23,7 @@
         "object-src": "'none'",
         "base-uri": "'none'",
         "form-action": "'none'",
-        "frame-src": "'none'",
+        "frame-src": "thatch-plugin: http://thatch-plugin.localhost",
         "frame-ancestors": "'none'"
       },
       "devCsp": {
@@ -36,7 +36,7 @@
         "object-src": "'none'",
         "base-uri": "'none'",
         "form-action": "'none'",
-        "frame-src": "'none'"
+        "frame-src": "thatch-plugin: http://thatch-plugin.localhost http://localhost:5173"
       },
       "capabilities": ["main", "context"]
     }

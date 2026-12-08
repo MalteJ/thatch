@@ -48,7 +48,8 @@ fn build<R: Runtime>(app: &AppHandle<R>, label: &str, title: &str, size: (f64, f
         .inner_size(size.0, size.1)
         .min_inner_size(640.0, 420.0)
         .on_navigation(move |url| {
-            if is_app_url(url) {
+            // Plugin frames are loaded as navigations too (plugin_host.rs).
+            if is_app_url(url) || crate::plugin_host::is_frame_url(url) {
                 return true;
             }
             open_outside(&nav, url);
@@ -59,6 +60,7 @@ fn build<R: Runtime>(app: &AppHandle<R>, label: &str, title: &str, size: (f64, f
             NewWindowResponse::Deny
         })
         .build()
+        .inspect(crate::plugin_host::allow_frames)
 }
 
 fn focus<R: Runtime>(w: &WebviewWindow<R>) {
