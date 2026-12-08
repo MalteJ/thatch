@@ -134,6 +134,9 @@ export function ObjectPage({ kind, ns, name, tab: routeTab, search }) {
     isPod && { key: 'logs', label: 'Logs', icon: 'terminal' },
     { key: 'yaml', label: 'YAML', icon: 'file' },
   ].filter(Boolean));
+  // a layout may have the timeline and the events as tabs of their own
+  const split = tabs.some((t) => t.key === 'timeline') && tabs.some((t) => t.key === 'events');
+  const eventsTab = tabs.some((t) => t.key === 'events') ? 'events' : 'timeline';
   const go = (t) => navigate(objectPath(kind, ns, name, t === dp.first ? '' : t), { replace: true });
 
   return (
@@ -146,11 +149,11 @@ export function ObjectPage({ kind, ns, name, tab: routeTab, search }) {
       <FactsStrip cols={cols} row={row} skip={sc} now={now} />
       {dp.notices}
       <Tabs tabs={tabs} active={tab} onSelect={go} />
-      {tab === 'overview' && (dp.overview ? dp.overview({ events, profile, now, onEvents: () => go('events'),
+      {tab === 'overview' && (dp.overview ? dp.overview({ events, profile, now, onEvents: () => go(eventsTab),
         parts: { children: <Children kind={kind} obj={obj} profile={profile} />, yaml: <Yaml obj={obj} />, logs: isPod && <Logs pod={obj} /> } })
         : <Overview kind={kind} obj={obj} row={row} cols={cols} kinds={kinds} navigate={navigate} now={now}
-          events={events} profile={profile} onEvents={() => go('events')} onLogs={isPod ? onLogs : null} />)}
-      {tab === 'events' && <EventsTab events={events} err={eventsErr} now={now} profile={profile}
+          events={events} profile={profile} onEvents={() => go(eventsTab)} onLogs={isPod ? onLogs : null} />)}
+      {(tab === 'events' || tab === 'timeline') && <EventsTab key={tab} part={split ? (tab === 'events' ? 'list' : 'timeline') : 'both'} events={events} err={eventsErr} now={now} profile={profile}
         conditions={(obj.status && obj.status.conditions) || []} lanes={isPod ? containerLanes(obj) : undefined} created={obj.metadata.creationTimestamp} />}
       {tab === 'children' && <>{dp.relatedChildren}<Children kind={kind} obj={obj} profile={profile} /></>}
       {dp.tab(tab)}

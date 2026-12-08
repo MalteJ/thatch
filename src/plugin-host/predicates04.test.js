@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { holds, problems } from './predicate.js';
 import { renderObject, renderText } from './template.js';
-import { afterChange, changeOf } from './changes.js';
+import { afterChange, changeOf, seenAfter } from './changes.js';
 
 const SHOOT = {
   metadata: { generation: 7 },
@@ -53,6 +53,22 @@ describe('predicates', () => {
     // a template without what it reads holds of nothing
     expect(holds(afterChange('generation'), SHOOT)).toBe(false);
     expect(changeOf({ metadata: { generation: 2 } }, new Date('2026-01-01T00:00:00Z')).at).toBe('2026-01-01T00:00:00.000Z');
+  });
+
+  it('a kind without generation: another resourceVersion and a condition moved since', () => {
+    const change = changeOf({ metadata: { resourceVersion: '40', managedFields: [{ manager: 'thatch', time: '2026-12-08T20:01:00Z' }] } });
+    expect(change.generation).toBeUndefined();
+    const env = { change };
+    const vm = (rv, t) => ({ metadata: { resourceVersion: rv }, status: { state: 'Running', conditions: [{ type: 'Ready', status: 'True', lastTransitionTime: t }] } });
+    expect(seenAfter('generation', vm('40', '2026-12-08T20:02:00Z'), env)).toBe(false); // ours, not seen yet
+    expect(seenAfter('generation', vm('41', '2026-12-08T19:00:00Z'), env)).toBe(false); // changed, no condition moved
+    expect(seenAfter('generation', vm('41', '2026-12-08T20:01:00Z'), env)).toBe(true);
+    expect(seenAfter('generation', { metadata: { resourceVersion: '41' }, status: {} }, env)).toBe(false);
+    // with a generation, as before; without afterChange, nothing to wait for
+    const g = { change: { generation: 3, at: '2026-12-08T20:01:00Z' } };
+    expect(seenAfter('generation', { metadata: {}, status: { observedGeneration: 3 } }, g)).toBe(true);
+    expect(seenAfter('generation', { metadata: {}, status: { observedGeneration: 2 } }, g)).toBe(false);
+    expect(seenAfter(undefined, {}, {})).toBe(true);
   });
 });
 

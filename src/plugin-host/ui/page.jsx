@@ -204,7 +204,9 @@ export function useDeclaredPage(kind, obj) {
         if (!layout || !layout.tabs) return hostTabs;
         const by = new Map(hostTabs.map((t) => [t.key, t]));
         return layout.tabs.map((t) => {
-          if (typeof t === 'string') return by.get(t === 'timeline' ? 'events' : t) ? { ...by.get(t === 'timeline' ? 'events' : t), key: t === 'timeline' ? 'events' : t, label: TAB[t].label } : null;
+          // the timeline is the events tab's, with a key of its own
+          const host = by.get(t === 'timeline' ? 'events' : t);
+          if (typeof t === 'string') return host ? { ...host, key: t, label: TAB[t].label } : null;
           return { key: t.id, label: t.label, icon: t.icon || 'plug' };
         }).filter(Boolean);
       },

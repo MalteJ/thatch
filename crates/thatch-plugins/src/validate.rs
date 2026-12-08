@@ -956,9 +956,19 @@ fn widget_problems(w: &Value, at: &str, has_main: bool) -> Vec<String> {
         }
     }
     for (j, c) in list_of(w.get("columns"), &format!("{at}.columns"), &mut p).iter().enumerate() {
-        if !(c.is_object() && nonempty(c.get("name")) && shape(c.get("path"))) {
+        // a column is a path's, or (Thatch 0.4) a value of the plugin's code
+        if c.is_object() && nonempty(c.get("name")) && c.get("path").is_none() && c.get("value").is_some() {
+            if is_str(c.get("value")) {
+                needs_code(has_main, &format!("{at}.columns[{j}]"), &mut p);
+            } else {
+                p.push(format!("{at}.columns[{j}].value is not a name"));
+            }
+        } else if !(c.is_object() && nonempty(c.get("name")) && shape(c.get("path"))) {
             p.push(format!("{at}.columns[{j}] has no name and path"));
         }
+    }
+    if w.get("unit").is_some() && !nonempty(w.get("unit")) {
+        p.push(format!("{at}.unit is not a unit"));
     }
     if w.get("sort").is_some() && !obj(w.get("sort")).is_some_and(|s| shape(s.get("path"))) {
         p.push(format!("{at}.sort has no path"));
@@ -995,6 +1005,9 @@ fn widget_problems(w: &Value, at: &str, has_main: bool) -> Vec<String> {
                     }
                     if let Some(l) = r.get("lookup") {
                         p.extend(lookup_problems(l, &format!("{ra}.lookup")));
+                    }
+                    if r.get("pill").is_some() && !shape(r.get("pill")) {
+                        p.push(format!("{ra}.pill is not a path"));
                     }
                 }
             }

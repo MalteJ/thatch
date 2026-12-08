@@ -4,7 +4,7 @@
 // The dashboard widgets' queries' results (ADR 0011).
 
 import { describe, expect, it } from 'vitest';
-import { activity, attention, breakdown, distribution, meters, quantity, queriesOf, rows, stat, lookedUp } from './dashboard.js';
+import { activity, attention, breakdown, distribution, inUnit, lookedUp, meters, quantity, queriesOf, rows, stat } from './dashboard.js';
 
 const o = (name, ns, phase, extra = {}) => ({ kind: 'Order', metadata: { name, namespace: ns, uid: `${ns}/${name}`, creationTimestamp: extra.t || '2026-12-01T00:00:00Z' },
   status: { phase, ...(extra.status || {}) }, spec: extra.spec || {} });
@@ -49,6 +49,28 @@ describe('widgets', () => {
     expect(a.map((x) => [x.object.metadata.name, x.title, x.tone])).toEqual([
       ['c', 'c failed', 'bad'], ['a', 'open or failed', 'warn'], ['d', 'open or failed', 'warn'], ['e', 'No phase yet', 'wait'],
     ]);
+  });
+  it('stat: a sum of quantities in a unit', () => {
+    const vols = [{ spec: { resources: { storage: '32Gi' } } }, { spec: { resources: { storage: '512Mi' } } }, { spec: {} }];
+    const n = stat(vols, { sum: '.spec.resources.storage' });
+    expect(n).toBe(32 * 2 ** 30 + 512 * 2 ** 20);
+    expect(inUnit(n, 'GiB')).toBe(32.5);
+    expect(inUnit(n, 'Gi')).toBe(32.5);
+    expect(inUnit(2000, 'cores')).toBe(2000);
+    expect(inUnit(null, 'GiB')).toBe(null);
+  });
+  it('attention: a rule\'s own query gives its rows their kind; a pill path', () => {
+    const machines = [{ kind: 'Machine', metadata: { uid: 'm1', name: 'vm', namespace: 'n' }, status: { state: 'Error' } }];
+    const w = { rules: [
+      { when: { path: '.status.phase', equals: 'Failed' }, title: 'failed', tone: 'bad' },
+      { query: { group: 'compute.ironcore.dev', kind: 'Machine' }, when: { path: '.status.state', equals: 'Error' }, title: 'broken', tone: 'bad', pill: '.status.state' },
+    ] };
+    const a = attention(w, (r) => (r.query ? machines : ORDERS));
+    const vm = a.find((x) => x.object.metadata.name === 'vm');
+    expect(vm.kind).toEqual({ group: 'compute.ironcore.dev', kind: 'Machine' });
+    expect(vm.pill).toBe('Error');
+    const c = a.find((x) => x.object.metadata.name === 'c');
+    expect([c.kind, c.pill]).toEqual([null, null]);
   });
   it('activity: the events of the kind\'s objects, newest first', () => {
     const ev = (n, kind, apiVersion, t) => ({ metadata: { name: n }, involvedObject: { kind, apiVersion }, lastTimestamp: t });

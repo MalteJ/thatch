@@ -10,12 +10,12 @@ import React, { useMemo, useState } from 'react';
 import { Icon } from '../../Icon.jsx';
 import { Ago, Empty, Link, Phase, useNow } from '../../components.jsx';
 import { objectPath } from '../../routes.js';
-import { activity, attention, breakdown, distribution, eventTime, meters, queriesOf, rows, stat } from '../dashboard.js';
+import { activity, attention, breakdown, distribution, eventTime, inUnit, meters, queriesOf, rows, stat } from '../dashboard.js';
 import { statusOf } from '../declared.js';
 import { renderText } from '../template.js';
 import { useQueries } from './queries.js';
 import { perspectivePath, sidebarEntries } from '../perspectives.js';
-import { Gloss, Markdownish, PluginView, usePluginHost } from './host.jsx';
+import { Gloss, Markdownish, PluginView, usePluginHost, useValues, ValueText } from './host.jsx';
 import { askClaude, questions } from '../../views/claude/dock.js';
 
 export function Dashboard({ perspective, dash, title, description }) {
@@ -90,6 +90,44 @@ function ObjLink({ o, kind, cluster, children }) {
   return <Link to={objectPath(kind, o.metadata.namespace || '', o.metadata.name)} navigate={cluster.navigate} className="mono">{children || o.metadata.name}</Link>;
 }
 
+// ListWidget is a list widget: its columns are paths' values, or values
+// of the plugin's code (Thatch 0.4).
+function ListWidget({ w, main, kind, decl, ns, cluster, now, plugin, filter, setFilter }) {
+  const rs = rows(main.items, w, filter);
+  const cols = w.columns || [];
+  const names = useMemo(() => cols.filter((c) => c.value && !c.path).map((c) => c.value), [w]); // eslint-disable-line react-hooks/exhaustive-deps
+  const objects = useMemo(() => rs.map((r) => r.object), [rs.map((r) => `${r.object.metadata.uid}@${r.object.metadata.resourceVersion}`).join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const vals = useValues(plugin, names, names.length ? objects : null, { ns });
+  return (
+    <>
+      {w.filter && <label className="search dash-filter"><Icon name="search" size={13} /><input placeholder="Filter…" value={filter} onChange={(e) => setFilter(e.target.value)} /></label>}
+      {!rs.length ? <p className="muted small">{filter ? 'Nothing matches.' : w.empty || 'None here.'}</p> : (
+        <table className="dash-table">
+          <thead><tr><th>Name</th>{!ns && kind && kind.namespaced && <th>Namespace</th>}{decl && decl.status && <th>Status</th>}{cols.map((c) => <th key={c.name}>{c.name}</th>)}</tr></thead>
+          <tbody>
+            {rs.map((r) => {
+              const st = decl ? statusOf(decl, r.object) : null;
+              return (
+                <tr key={r.object.metadata.uid || r.object.metadata.name}>
+                  <td><ObjLink o={r.object} kind={kind} cluster={cluster} /></td>
+                  {!ns && kind && kind.namespaced && <td className="mono muted">{r.object.metadata.namespace}</td>}
+                  {decl && decl.status && <td>{st ? <Phase phase={st.label} tone={st.tone} title={st.text} /> : <span className="muted">—</span>}</td>}
+                  {r.cells.map((c, i) => (
+                    <td key={i} className={cols[i].type === 'mono' ? 'mono' : ''}>
+                      {cols[i].value && !cols[i].path ? <ValueText v={vals ? vals[`${cols[i].value}|${r.object.metadata.uid}`] : undefined} now={now} />
+                        : cols[i].type === 'age' ? <Ago t={c} now={now} /> : c || <span className="muted">—</span>}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}
+
 function WidgetBody({ w, res, perspective, ns, cluster, d }) {
   const main = res[0];
   const now = useNow(30000);
@@ -99,12 +137,14 @@ function WidgetBody({ w, res, perspective, ns, cluster, d }) {
   const title = w.title ? renderText(w.title, { ns }) : '';
   switch (w.widget) {
     case 'stat': {
-      const n = stat(main.items, w);
-      const of = w.of ? stat(res[1].items, { sum: w.sum }) : null;
+      // a sum may be shown in a unit (GiB of quantities like 32Gi)
+      const unit = w.sum && w.unit ? w.unit : '';
+      const n = inUnit(stat(main.items, w), unit);
+      const of = w.of ? inUnit(stat(res[1].items, { sum: w.sum }), unit) : null;
       const inner = (
         <>
           <span className="stat-label">{title}</span>
-          <span className="stat-num">{fmt(n)}{of !== null && <span className="stat-of"> of {fmt(of)}</span>}</span>
+          <span className="stat-num">{fmt(n)}{of !== null && <span className="stat-of"> of {fmt(of)}</span>}{unit && <span className="stat-of"> {unit}</span>}</span>
         </>
       );
       const to = w.link ? entryRoute(perspective, w.link, d.served) : null;
@@ -162,32 +202,8 @@ function WidgetBody({ w, res, perspective, ns, cluster, d }) {
         </ul>
       );
     }
-    case 'list': {
-      const rs = rows(main.items, w, filter);
-      return (
-        <>
-          {w.filter && <label className="search dash-filter"><Icon name="search" size={13} /><input placeholder="Filter…" value={filter} onChange={(e) => setFilter(e.target.value)} /></label>}
-          {!rs.length ? <p className="muted small">{filter ? 'Nothing matches.' : w.empty || 'None here.'}</p> : (
-            <table className="dash-table">
-              <thead><tr><th>Name</th>{!ns && kind && kind.namespaced && <th>Namespace</th>}{decl && decl.status && <th>Status</th>}{(w.columns || []).map((c) => <th key={c.name}>{c.name}</th>)}</tr></thead>
-              <tbody>
-                {rs.map((r) => {
-                  const st = decl ? statusOf(decl, r.object) : null;
-                  return (
-                    <tr key={r.object.metadata.uid || r.object.metadata.name}>
-                      <td><ObjLink o={r.object} kind={kind} cluster={cluster} /></td>
-                      {!ns && kind && kind.namespaced && <td className="mono muted">{r.object.metadata.namespace}</td>}
-                      {decl && decl.status && <td>{st ? <Phase phase={st.label} tone={st.tone} title={st.text} /> : <span className="muted">—</span>}</td>}
-                      {r.cells.map((c, i) => <td key={i} className={w.columns[i].type === 'mono' ? 'mono' : ''}>{w.columns[i].type === 'age' ? <Ago t={c} now={now} /> : c || <span className="muted">—</span>}</td>)}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </>
-      );
-    }
+    case 'list':
+      return <ListWidget w={w} main={main} kind={kind} decl={decl} ns={ns} cluster={cluster} now={now} plugin={perspective.plugin} filter={filter} setFilter={setFilter} />;
     case 'meter': {
       const ms = meters(main.items, w, w.count ? res[1].items : null);
       if (!ms.length) return <p className="muted small">{w.empty || 'None here.'}</p>;
@@ -215,19 +231,26 @@ function WidgetBody({ w, res, perspective, ns, cluster, d }) {
       if (!list.length) return <p className="ok-text small"><Icon name="check" size={13} /> {w.empty || 'Nothing needs attention.'}</p>;
       return (
         <ul className="attention">
-          {list.slice(0, w.limit || 8).map((a) => (
+          {list.slice(0, w.limit || 8).map((a) => {
+            // a row of a rule's own query links to its own kind
+            const k = a.kind ? d.served(a.kind) : kind;
+            const dl = a.kind ? d.kind(a.kind.group, a.kind.kind) : decl;
+            const st = !a.pill && dl && dl.status ? statusOf(dl, a.object) : null;
+            const word = a.pill || (st && st.label) || (a.object.status && a.object.status.phase) || a.tone;
+            return (
             <li key={a.object.metadata.uid || a.object.metadata.name}>
-              <Phase phase={a.object.status && a.object.status.phase ? a.object.status.phase : a.tone} tone={a.tone} />
+              <Phase phase={word} tone={a.tone} />
               <span className="attention-what">
-                <ObjLink o={a.object} kind={kind} cluster={cluster} />
+                <ObjLink o={a.object} kind={k} cluster={cluster} />
                 {a.object.metadata.namespace && !ns && <span className="muted small mono"> · {a.object.metadata.namespace}</span>}
                 <span className="small">{a.title}</span>
               </span>
-              <button className="ghost small attention-explain" title="Ask the Claude Agent" onClick={() => askClaude(questions.explain(`${kind ? kind.kind : 'object'} ${a.object.metadata.namespace ? a.object.metadata.namespace + '/' : ''}${a.object.metadata.name}`, a.title))}>
+              <button className="ghost small attention-explain" title="Ask the Claude Agent" onClick={() => askClaude(questions.explain(`${k ? k.kind : 'object'} ${a.object.metadata.namespace ? a.object.metadata.namespace + '/' : ''}${a.object.metadata.name}`, a.title))}>
                 <Icon name="message" size={12} /> Explain
               </button>
             </li>
-          ))}
+            );
+          })}
         </ul>
       );
     }
