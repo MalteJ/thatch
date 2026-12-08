@@ -98,15 +98,15 @@ const THEME_LABELS = { system: 'System', light: 'Light', dark: 'Dark' };
 const THEME_ICONS = { system: 'monitor', light: 'sun', dark: 'moon' };
 
 // ThemePicker chooses the theme: System, Light or Dark, as a segmented
-// control.
-export function ThemePicker() {
+// control; compact, with icons only.
+export function ThemePicker({ compact = false }) {
   const [choice, set] = useTheme();
   return (
-    <div className="seg theme-seg" role="radiogroup" aria-label="Theme">
+    <div className={'seg theme-seg' + (compact ? ' icons' : '')} role="radiogroup" aria-label="Theme">
       {CHOICES.map((c) => (
-        <button key={c} type="button" role="radio" aria-checked={choice === c} className={choice === c ? 'on' : ''}
-          title={c === 'system' ? 'Follow the system' : THEME_LABELS[c]} onClick={() => set(c)}>
-          <Icon name={THEME_ICONS[c]} size={13} /> {THEME_LABELS[c]}
+        <button key={c} type="button" role="radio" aria-checked={choice === c} aria-label={THEME_LABELS[c]} className={choice === c ? 'on' : ''}
+          title={c === 'system' ? 'Theme: follow the system' : `Theme: ${THEME_LABELS[c].toLowerCase()}`} onClick={() => set(c)}>
+          <Icon name={THEME_ICONS[c]} size={13} />{!compact && ' ' + THEME_LABELS[c]}
         </button>
       ))}
     </div>
@@ -119,9 +119,11 @@ export function Dot({ tone = 'off', title }) {
   return <span className={'dot dot-' + (DOT[tone] || tone || 'off')} title={title} />;
 }
 
-// Phase is a status word with its dot.
-export function Phase({ phase, tone }) {
-  return <span className="phase"><Dot tone={tone || 'off'} />{phase || '—'}</span>;
+// Phase is a status word as a pill, in its tone's colour, with its dot.
+// Lists, headers and conditions show states the same way.
+export function Phase({ phase, tone, title }) {
+  const t = DOT[tone] || tone || 'off';
+  return <span className={'phase t-' + t} title={title}><span className={'dot dot-' + t} />{phase || '—'}</span>;
 }
 
 export function Ago({ t, now }) {
@@ -226,7 +228,7 @@ export function KV({ rows }) {
 export function Empty({ icon = 'inbox', title, children }) {
   return (
     <div className="empty">
-      <Icon name={icon} size={28} />
+      <span className="empty-icon"><Icon name={icon} size={22} /></span>
       <div className="empty-title">{title}</div>
       {children && <div className="muted small">{children}</div>}
     </div>
