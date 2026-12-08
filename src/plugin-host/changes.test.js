@@ -121,6 +121,12 @@ describe('a change', () => {
     const [r] = await dryRun(plugin, plan({ objects: [{ op: 'delete' }] }, ctx, KINDS));
     const del = calls.find((c) => c.method === 'DELETE');
     expect(del.body).toMatchObject({ propagationPolicy: 'Background', preconditions: { resourceVersion: '7' } });
+    // in the body: a DELETE's DeleteOptions there win over its query
+    expect(del.body.dryRun).toEqual(['All']);
+    expect(del.query.dryRun).toBe('All');
+    calls.length = 0;
+    await apply(plugin, [r]);
+    expect(calls[0].body.dryRun).toBeUndefined();
     expect(r.finalizers).toEqual(['x.io/f']);
   });
 
