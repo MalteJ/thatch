@@ -699,7 +699,8 @@ fn step_problems(s: &Value, at: &str, has_main: bool) -> Vec<String> {
             if s.get("until").is_some() {
                 p.extend(predicate_problems(s.get("until"), &format!("{at}.until")));
             }
-            if s.get("timeout").is_some() && !str_of(s.get("timeout")).is_some_and(is_duration) {
+            // a duration, or (Thatch 0.4.1) a template that gives one
+            if s.get("timeout").is_some() && !str_of(s.get("timeout")).is_some_and(|t| is_duration(t) || t.contains("{{")) {
                 p.push(format!("{at}.timeout is not a duration"));
             }
             if s.get("progress").is_some() && !shape(s.get("progress")) {

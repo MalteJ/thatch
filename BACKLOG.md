@@ -91,6 +91,17 @@ The first release that someone installs on Windows and uses.
 - Windows on ARM.
 - Metrics where the metrics API serves them.
 - Events from elsewhere than the API server, for a longer timeline.
+- From the Istio plugin, for 0.5:
+  - follow steps over several objects, `follow: [{ target, until }, …]`:
+    each watched, the step done when all are (a rollout of several
+    Deployments), with the validators and ADR 0011;
+  - route parameters for views, `/view/:name/:param` (a view of one
+    service), given to the view as props, in perspectives.js's routes and
+    the sidebar's links;
+  - a view starts an action: `thatch.runAction(id, target)` in
+    `@thatch/plugin-api`, which opens the action's dialog in the window
+    as a click would (the person still applies; the action must be the
+    plugin's own).
 - A machine's console (from the IronCore plugin): `machines/exec`, a
   WebSocket with the subprotocol `v4.channel.k8s.io` (stdin, stdout and
   stderr; a resize on channel 4), given to a plugin's frame as a stream.

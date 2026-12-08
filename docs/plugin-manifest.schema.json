@@ -377,7 +377,7 @@
         },
         "until": { "description": "follow: what to wait for.", "$ref": "#/$defs/predicate" },
         "gone": { "description": "follow: wait until the object is gone.", "type": "boolean" },
-        "timeout": { "description": "follow: a Go duration, 2m by default.", "type": "string" },
+        "timeout": { "description": "follow: a Go duration, 2m by default; from Thatch 0.4.1 also a template that gives one ({{ answers.wait }}), the default when it gives none.", "type": "string" },
         "progress": { "description": "follow: the path whose values are shown as steps.", "$ref": "#/$defs/jsonPath" }
       }
     },
