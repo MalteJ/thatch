@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Crash } from '../Crash.jsx';
 import { thatch } from '../bridge.js';
 import { kube } from '../kube.js';
 import { byResource } from '../kinds.js';
@@ -444,7 +445,7 @@ function ClusterMenu() {
           )}
         </div>
       )}
-      {showPlugins && <PluginsDialog groups={apiGroups} focus={showPlugins.focus} onClose={() => setShowPlugins(false)} />}
+      {showPlugins && <Crash where="Plugins" onClose={() => setShowPlugins(false)}><PluginsDialog groups={apiGroups} focus={showPlugins.focus} onClose={() => setShowPlugins(false)} /></Crash>}
     </div>
   );
 }

@@ -5,6 +5,7 @@
 // marketplace, and the plugins recommended for this cluster.
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Crash } from '../Crash.jsx';
 import { thatch } from '../bridge.js';
 import { load } from '../plugins.js';
 import { incompatible } from '../semver.js';
@@ -155,10 +156,10 @@ export function PluginsDialog({ onClose, groups = null, tab: firstTab = 'install
           <span className="spacer" />
           <button disabled={busy} onClick={() => run(installFile())}><Icon name="folder" size={14} /> Install from file…</button>
         </div>
-        {asking && <GrantDialog manifest={asking.manifest} granted={asking.granted} fromFile={asking.origin === 'file'} fromMarket={asking.origin === 'market'}
+        {asking && <Crash where="Installing the plugin" onClose={() => setAsking(null)}><GrantDialog manifest={asking.manifest} granted={asking.granted} fromFile={asking.origin === 'file'} fromMarket={asking.origin === 'market'}
           sha256={asking.sha256} installedVersion={asking.installedVersion}
           onCancel={() => setAsking(null)}
-          onGrant={async () => { await asking.go(); setAsking(null); }} />}
+          onGrant={async () => { await asking.go(); setAsking(null); }} /></Crash>}
       </div>
     </div>
   );

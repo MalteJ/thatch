@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { Crash } from '../Crash.jsx';
 import { thatch } from '../bridge.js';
 import { Icon } from '../Icon.jsx';
 import { ArmButton, Brand, ErrBox, ThemePicker } from '../components.jsx';
@@ -104,7 +105,7 @@ export function Start() {
           <button className="ghost small" onClick={() => setShowClaude(true)} title="Settings: Hook up Claude"><Icon name="message" size={14} /> Hook up Claude</button>
           <ThemePicker compact />
         </div>
-        {showPlugins && <PluginsDialog onClose={() => setShowPlugins(false)} />}
+        {showPlugins && <Crash where="Plugins" onClose={() => setShowPlugins(false)}><PluginsDialog onClose={() => setShowPlugins(false)} /></Crash>}
         {showClaude && <SetupDialog onClose={() => setShowClaude(false)} />}
         <div className="start-title">
           <h1>Open a cluster</h1>
