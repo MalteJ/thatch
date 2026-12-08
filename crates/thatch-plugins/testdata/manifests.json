@@ -3851,6 +3851,165 @@
     "contributions.flows[1].end has no title",
     "contributions.flows[3] has no id and title"
    ]
+  },
+  {
+   "why": "an attention rule's pill is a path",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.4.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "perspectives": [
+      {
+       "id": "p",
+       "title": "P",
+       "sidebar": [
+        {
+         "items": [
+          {
+           "id": "h",
+           "label": "H",
+           "home": true
+          }
+         ]
+        }
+       ],
+       "home": {
+        "widgets": [
+         {
+          "widget": "attention",
+          "query": {
+           "group": "widgets.acme.io",
+           "kind": "Widget"
+          },
+          "rules": [
+           {
+            "when": {
+             "path": ".status.state",
+             "equals": "Error"
+            },
+            "title": "Broken",
+            "tone": "bad",
+            "pill": ".status.state",
+            "query": {
+             "group": "compute.acme.io",
+             "kind": "Machine"
+            }
+           },
+           {
+            "when": {
+             "path": ".status.state",
+             "equals": "Pending"
+            },
+            "title": "Waits",
+            "pill": "state"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.perspectives[0].home.widgets[0].rules[1].pill is not a path"
+   ]
+  },
+  {
+   "why": "a stat's unit and a list's value columns",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.4.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "perspectives": [
+      {
+       "id": "p",
+       "title": "P",
+       "sidebar": [
+        {
+         "items": [
+          {
+           "id": "h",
+           "label": "H",
+           "home": true
+          }
+         ]
+        }
+       ],
+       "home": {
+        "widgets": [
+         {
+          "widget": "stat",
+          "title": "Storage",
+          "query": {
+           "group": "storage.acme.io",
+           "kind": "Volume"
+          },
+          "sum": ".spec.resources.storage",
+          "unit": "GiB"
+         },
+         {
+          "widget": "stat",
+          "title": "Bad unit",
+          "query": {
+           "group": "storage.acme.io",
+           "kind": "Volume"
+          },
+          "sum": ".spec.size",
+          "unit": ""
+         },
+         {
+          "widget": "list",
+          "query": {
+           "group": "widgets.acme.io",
+           "kind": "Widget"
+          },
+          "columns": [
+           {
+            "name": "Size",
+            "path": ".spec.size"
+           },
+           {
+            "name": "Console",
+            "value": "console"
+           },
+           {
+            "name": "Bad",
+            "value": 3
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.perspectives[0].home.widgets[1].unit is not a unit",
+    "contributions.perspectives[0].home.widgets[2].columns[1] needs the plugin's code (main)",
+    "contributions.perspectives[0].home.widgets[2].columns[2].value is not a name"
+   ]
   }
  ]
 }

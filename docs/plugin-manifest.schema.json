@@ -438,6 +438,7 @@
         "query": { "$ref": "#/$defs/query" },
         "link": { "description": "A sidebar entry's id that the widget opens.", "type": "string" },
         "sum": { "description": "stat: the sum of this path's values instead of the count; quantities (500m, 2Gi) are read as numbers.", "$ref": "#/$defs/jsonPath" },
+        "unit": { "description": "Thatch 0.4, stat: the unit the sum is shown in, after it: GiB (or Gi), MiB, TiB, KiB, GB, MB, TB, kB, B, or m (milli); another word is shown as it is, the number unchanged.", "type": "string" },
         "of": { "description": "stat: the count (or sum) of a second query, shown as \"3 of 5\".", "$ref": "#/$defs/query" },
         "tone": { "description": "stat: its tone.", "$ref": "#/$defs/tone" },
         "by": { "description": "distribution, breakdown: the path whose value groups the objects.", "$ref": "#/$defs/jsonPath" },
@@ -449,7 +450,7 @@
           "type": "object", "required": ["query", "path"],
           "properties": { "query": { "$ref": "#/$defs/query" }, "path": { "$ref": "#/$defs/jsonPath" } }
         },
-        "columns": { "description": "list: its columns; the object's name (and its status, when the kind has rules) come first.", "type": "array", "items": { "$ref": "#/$defs/column" } },
+        "columns": { "description": "list: its columns; the object's name (and its status, when the kind has rules) come first. A column has a path, or (Thatch 0.4) a value of the plugin's code.", "type": "array", "items": { "$ref": "#/$defs/column" } },
         "filter": { "description": "list: a filter field above it.", "type": "boolean" },
         "sort": { "type": "object", "required": ["path"], "properties": { "path": { "$ref": "#/$defs/jsonPath" }, "desc": { "type": "boolean" } } },
         "limit": { "type": "integer", "minimum": 1 },
@@ -470,7 +471,8 @@
               "when": { "$ref": "#/$defs/predicate" },
               "title": { "$ref": "#/$defs/template" },
               "tone": { "$ref": "#/$defs/tone" },
-              "query": { "description": "Its own objects; the widget's query by default.", "$ref": "#/$defs/query" },
+              "query": { "description": "Its own objects; the widget's query by default. Its rows link to their own kind.", "$ref": "#/$defs/query" },
+              "pill": { "description": "Thatch 0.4: a path in the object whose value its pill shows, e.g. .status.state; by default the kind's declared status, then .status.phase, then the tone.", "type": "string" },
               "lookup": {
                 "description": "Thatch 0.4: another object each object refers to, and a value in it, which when and title read as .lookup.<as>: the object of group and kind whose name is at name (a path in this object; namespace too, this object's by default), and the value at path (a JSONPath, a template over object) in it.",
                 "oneOf": [{ "$ref": "#/$defs/lookup" }, { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/lookup" } }]

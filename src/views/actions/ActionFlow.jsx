@@ -20,7 +20,7 @@ import { useCluster } from '../cluster.jsx';
 import { renderText, renderValue } from '../../plugin-host/template.js';
 import { holds } from '../../plugin-host/predicate.js';
 import { get } from '../../plugin-host/jsonpath.js';
-import { afterChange, apply, changeOf, dryRun, plan, reviewsOf } from '../../plugin-host/changes.js';
+import { apply, changeOf, dryRun, plan, reviewsOf, seenAfter } from '../../plugin-host/changes.js';
 import { runFinally } from '../../plugin-host/finally.js';
 import { trackFinally } from './FlowLayer.jsx';
 import { Gloss, logicConn, Markdownish } from '../../plugin-host/ui/host.jsx';
@@ -392,9 +392,8 @@ function Follow({ step, ctx, kinds, kind, close, navigate, next, undoes }) {
       if (v !== undefined && v !== last) { last = v; setMarks((m) => [...m, { v: String(v), t }]); }
       // until, after the change when it says so; its templates read the
       // change (change.generation, change.at) and the flow
-      const after = afterChange(step.afterChange);
-      const until = after && step.until ? { all: [after, step.until] } : after || step.until;
-      if ((step.gone && gone) || (!step.gone && !gone && until && holds(until, o, ctx))) {
+      const waits = step.afterChange || step.until;
+      if ((step.gone && gone) || (!step.gone && !gone && waits && seenAfter(step.afterChange, o, ctx) && (!step.until || holds(step.until, o, ctx)))) {
         setState('done');
         stop();
       }

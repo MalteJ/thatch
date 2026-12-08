@@ -148,7 +148,8 @@ export function Events({ events, err, now, profile, limit = 0, compact = false, 
 
 // EventsTab is all events, the calls shown or not: on a time line, and
 // as a list. An event picked on the one is marked on the other.
-export function EventsTab({ events, err, now, profile, conditions, lanes, created }) {
+// part is 'both', or 'timeline' or 'list' when they are tabs of their own.
+export function EventsTab({ events, err, now, profile, conditions, lanes, created, part = 'both' }) {
   const [calls, setCalls] = useState(() => localStorage.getItem('thatch-event-calls') !== '0');
   const [sel, setSel] = useState(null);
   const isCall = useMemo(() => isCallOf(profile), [profile]);
@@ -170,10 +171,12 @@ export function EventsTab({ events, err, now, profile, conditions, lanes, create
   const shownEvents = useMemo(() => events && (calls ? events : events.filter((e) => !isCall(e))), [events, calls, isCall]);
   return (
     <>
-      {((events && events.length > 0) || (conditions && conditions.length > 0)) && (
+      {part !== 'list' && ((events && events.length > 0) || (conditions && conditions.length > 0)) && (
         <Timeline events={events || []} profile={profile} conditions={conditions} lanes={lanes} created={created} calls={calls} now={now}
           selected={sel} onSelect={pick} />
       )}
+      {part === 'timeline' && !(events && events.length) && !(conditions && conditions.length) && <p className="muted small">No events. The cluster keeps events for an hour by default.</p>}
+      {part === 'timeline' ? null : <>
       {n > 0 && (
         <div className="row ev-filter">
           <label className="check"><input type="checkbox" checked={calls} onChange={toggle} /> show the {n} {n === 1 ? callWord.replace(/s$/, '') : callWord}</label>
@@ -181,6 +184,7 @@ export function EventsTab({ events, err, now, profile, conditions, lanes, create
       )}
       <Events events={shownEvents} err={err} now={now} profile={profile} limit={500}
         selected={sel} onSelect={(uid) => setSel(uid === sel ? null : uid)} />
+      </>}
     </>
   );
 }

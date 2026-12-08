@@ -253,7 +253,19 @@ take a Thatch before 0.4.0 (as for 0.3.0 above); the rest is read by
   `generation` (`.status.observedGeneration` ≥ the generation the change
   made) or a time's path (later than the change, by the server's
   clock: Thatch's `managedFields` entry). Its `until` holds only then;
-  its templates read `change.generation` and `change.at`.
+  its templates read `change.generation` and `change.at`. A kind without
+  `metadata.generation` (IronCore's Machines) has no observedGeneration:
+  there `generation` holds once the object has another `resourceVersion`
+  than the change gave it and a condition's `lastTransitionTime` is at
+  the change or later.
+- **Attention rows** of a rule with its own `query` link to that kind;
+  a rule's `pill` is a path whose value its pill shows (`.status.state`).
+- **Stat** `unit` (with `sum`): GiB, MiB, TiB, GB, … the sum of
+  quantities (`32Gi`) is shown in; another word is only shown after it.
+  **List** columns may be a value of the plugin's code (`value`), as a
+  kind's.
+- **Tabs:** `timeline` and `events` in a layout are tabs of their own:
+  the timeline, and the list of events.
 - **The namespace picker:** `namespace.from` may be one query, and a
   query's `path` reads the namespace in each object (a Project's
   `.spec.namespace`).

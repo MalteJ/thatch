@@ -91,6 +91,12 @@ The first release that someone installs on Windows and uses.
 - Windows on ARM.
 - Metrics where the metrics API serves them.
 - Events from elsewhere than the API server, for a longer timeline.
+- A machine's console (from the IronCore plugin): `machines/exec`, a
+  WebSocket with the subprotocol `v4.channel.k8s.io` (stdin, stdout and
+  stderr; a resize on channel 4), given to a plugin's frame as a stream.
+  It needs a permission of its own for subresources, `permissions.exec`
+  (the group, kind and subresource), checked in the backend. FeOS's door
+  would use the same.
 
 ## Open questions
 

@@ -34,6 +34,14 @@ export function stat(items, w) {
   return n;
 }
 
+// UNITS are what a stat's unit divides its sum by; a unit not here is
+// only a word after the number.
+const UNITS = { B: 1, KiB: 2 ** 10, MiB: 2 ** 20, GiB: 2 ** 30, TiB: 2 ** 40, PiB: 2 ** 50, Ki: 2 ** 10, Mi: 2 ** 20, Gi: 2 ** 30, Ti: 2 ** 40, Pi: 2 ** 50,
+  kB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12, PB: 1e15, k: 1e3, M: 1e6, G: 1e9, T: 1e12, m: 1e-3 };
+
+// inUnit is a number in a stat's unit.
+export const inUnit = (n, unit) => (n === null || n === undefined || !unit || !(unit in UNITS) ? n : n / UNITS[unit]);
+
 // distribution counts objects by a path's value: [{ value, count, tone }],
 // in the widget's order, then the others by count; a missing value is
 // "—".
@@ -145,7 +153,14 @@ export function attention(w, itemsOf, lookupItems = () => [], now = new Date().t
       const env = { object: o, lookup, now };
       if (!holds(r.when, lookup ? { ...o, lookup } : o, env)) continue;
       seen.add(id);
-      out.push({ object: o, title: renderText(r.title, env), tone: r.tone || 'warn' });
+      // a rule with a query of its own lists objects of its kind; its pill
+      // may name a path (.status.state)
+      const pill = r.pill ? get(o, r.pill) : undefined;
+      out.push({
+        object: o, title: renderText(r.title, env), tone: r.tone || 'warn',
+        kind: r.query ? { group: r.query.group || '', kind: r.query.kind } : null,
+        pill: pill === undefined || pill === null || pill === '' ? null : String(pill),
+      });
     }
   });
   const t = (o) => String(o.metadata.creationTimestamp || '');

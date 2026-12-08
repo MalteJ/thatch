@@ -12,6 +12,7 @@ import { pathOf } from '../kube.js';
 import { apiVersionOf, findKind, servedKind } from '../kinds.js';
 import { renderObject, renderText, truthy } from './template.js';
 import { diff } from './diff.js';
+import { holds } from './predicate.js';
 import * as relay from './relay.js';
 
 const MERGE = 'application/merge-patch+json';
@@ -73,6 +74,24 @@ export function afterChange(v) {
   if (!v) return null;
   if (v === 'generation') return { path: '.status.observedGeneration', atLeast: '{{ change.generation }}' };
   return { path: v, after: '{{ change.at }}' };
+}
+
+// seenAfter says whether o shows the change (env.change) as afterChange v
+// asks. A kind without metadata.generation (IronCore's Machines, for one)
+// has no observedGeneration to wait for: there "generation" holds once the
+// object changed after ours (another resourceVersion) and a condition
+// moved at the change or later.
+export function seenAfter(v, o, env = {}) {
+  if (!v) return true;
+  const c = env.change;
+  if (v === 'generation' && c && c.generation == null) {
+    if (!o || !o.metadata || !c.at) return false;
+    if (c.resourceVersion && o.metadata.resourceVersion === c.resourceVersion) return false;
+    const at = Date.parse(c.at);
+    return ((o.status && Array.isArray(o.status.conditions) && o.status.conditions) || [])
+      .some((x) => x && x.lastTransitionTime && Date.parse(x.lastTransitionTime) >= at);
+  }
+  return holds(afterChange(v), o, env);
 }
 
 // reviewsOf are the access reviews a planned change needs.

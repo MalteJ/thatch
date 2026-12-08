@@ -263,7 +263,10 @@ function widgetProblems(w, at, hasMain) {
     else p.push(...queryProblems(w.keys.query, `${at}.keys.query`));
   }
   listOf(w.columns, `${at}.columns`, p).forEach((c, j) => {
-    if (!isObj(c) || !isStr(c.name) || !c.name || !shape(c.path)) p.push(`${at}.columns[${j}] has no name and path`);
+    // a column is a path's, or (Thatch 0.4) a value of the plugin's code
+    if (isObj(c) && isStr(c.name) && c.name && c.path === undefined && c.value !== undefined) {
+      if (isStr(c.value)) needsCode(hasMain, `${at}.columns[${j}]`, p); else p.push(`${at}.columns[${j}].value is not a name`);
+    } else if (!isObj(c) || !isStr(c.name) || !c.name || !shape(c.path)) p.push(`${at}.columns[${j}] has no name and path`);
   });
   if (w.sort !== undefined && !(isObj(w.sort) && shape(w.sort.path))) p.push(`${at}.sort has no path`);
   if (w.limit !== undefined && !(Number.isInteger(w.limit) && w.limit >= 1)) p.push(`${at}.limit is not a number from 1`);
@@ -281,8 +284,10 @@ function widgetProblems(w, at, hasMain) {
       if (r.tone !== undefined && !TONES.includes(r.tone)) p.push(`${ra}.tone is not one of ${TONES.join(', ')}`);
       if (r.query !== undefined) p.push(...queryProblems(r.query, `${ra}.query`));
       if (r.lookup !== undefined) p.push(...lookupProblems(r.lookup, `${ra}.lookup`));
+      if (r.pill !== undefined && !shape(r.pill)) p.push(`${ra}.pill is not a path`);
     });
   }
+  if (w.unit !== undefined && !(isStr(w.unit) && w.unit)) p.push(`${at}.unit is not a unit`);
   if (w.text !== undefined && !isStr(w.text)) p.push(`${at}.text is not a string`);
   if (w.widget === 'view' && w.view !== undefined) { if (!isStr(w.view)) p.push(`${at}.view is not a name`); else needsCode(hasMain, at, p); }
   return p;
