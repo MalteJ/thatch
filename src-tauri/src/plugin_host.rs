@@ -180,11 +180,11 @@ pub async fn plugins_grant<R: Runtime>(app: AppHandle<R>, state: State<'_, AppSt
 #[tauri::command]
 pub async fn plugin_kube_request<R: Runtime>(webview: Webview<R>, state: State<'_, AppState>, plugin: String, req: KubeRequest) -> Res<KubeResponse> {
     let label = webview.label().to_string();
-    let context = state.context_of(&label)?;
+    let (context, generation) = state.current(&label)?;
     if let Err(r) = check(&state, &plugin, &req).await {
         return Ok(r);
     }
-    let sink = state.exec_sink(&label);
+    let sink = state.exec_sink(&label, generation);
     Ok(state.kube().await.request(&context, &req, &sink).await)
 }
 
@@ -198,22 +198,24 @@ pub async fn plugin_kube_stream<R: Runtime>(
     on_event: Channel<StreamEvent>,
 ) -> Res<u64> {
     let label = webview.label().to_string();
-    let context = state.context_of(&label)?;
+    let (context, generation) = state.current(&label)?;
     let refused = check(&state, &plugin, &req).await.err();
-    let sink = state.exec_sink(&label);
+    let sink = state.exec_sink(&label, generation);
     let kube = state.kube().await.clone();
-    let (id, cancel) = state.add_stream(&label);
+    let (id, cancel) = state.add_stream(&label, generation)?;
     let app = webview.app_handle().clone();
     tauri::async_runtime::spawn(async move {
+        let st = app.state::<AppState>();
         match refused {
             Some(r) => {
                 let _ = on_event.send(StreamEvent::Start { status: r.status, content_type: r.content_type }).is_ok()
                     && on_event.send(StreamEvent::Chunk { text: r.text }).is_ok()
                     && on_event.send(StreamEvent::End).is_ok();
             }
-            None => kube.stream(&context, &req, &sink, &cancel, |e| on_event.send(e).is_ok()).await,
+            // As kube_stream: nothing reaches the page of another context.
+            None => kube.stream(&context, &req, &sink, &cancel, |e| st.is_current(&label, generation) && on_event.send(e).is_ok()).await,
         }
-        app.state::<AppState>().end_stream(id);
+        st.end_stream(id);
     });
     Ok(id)
 }
