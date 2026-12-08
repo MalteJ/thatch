@@ -6,6 +6,7 @@ import { thatch } from '../bridge.js';
 import { Icon } from '../Icon.jsx';
 import { ArmButton, Brand, ErrBox, ThemePicker } from '../components.jsx';
 import { PluginsDialog } from './Plugins.jsx';
+import { newWindowKey, openContext } from './open.js';
 
 // The colours a context can be marked with, so that a production cluster
 // is never mistaken for another (ADR 0003).
@@ -136,11 +137,11 @@ export function Start() {
 
 function ContextRow({ c, current, act }) {
   const [prefs, setPrefs] = useState(false);
-  const open = () => act(() => thatch.openContext(c.name));
+  const open = (e, newWindow = newWindowKey(e)) => act(() => openContext(c.name, newWindow));
   return (
     <div className="ctx-row" style={c.color ? { '--ctx': c.color } : undefined}>
-      <div className="ctx-main" role="button" tabIndex={0} onClick={open} onKeyDown={(e) => e.key === 'Enter' && open()}
-        title={`Open ${c.name} in a window`}>
+      <div className="ctx-main" role="button" tabIndex={0} onClick={open} onKeyDown={(e) => e.key === 'Enter' && open(e)}
+        title={`Open ${c.name}; Ctrl or ⌘ for a new window`}>
         <span className={'ctx-stripe' + (c.color ? ' on' : '')} />
         <div className="ctx-text">
           <div className="ctx-name">
@@ -158,7 +159,8 @@ function ContextRow({ c, current, act }) {
         </div>
       </div>
       <button className={'ghost icon-btn' + (prefs ? ' on' : '')} title="Preferences" onClick={() => setPrefs(!prefs)}><Icon name="settings" size={14} /></button>
-      <button className="primary small" onClick={open}>Open <Icon name="arrowRight" size={12} /></button>
+      <button className="ghost icon-btn" title={`Open ${c.name} in a new window`} onClick={(e) => open(e, true)}><Icon name="external" size={14} /></button>
+      <button className="primary small" onClick={open} title={`Open ${c.name}; Ctrl or ⌘ for a new window`}>Open <Icon name="arrowRight" size={12} /></button>
       {prefs && (
         <div className="ctx-prefs">
           <label className="check"><input type="checkbox" checked={c.readOnly}

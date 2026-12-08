@@ -14,23 +14,24 @@ directly.
 
 ## Windows
 
-- **The start window** has the label `main`. It lists the kubeconfigs
-  and their contexts, and opens a context's window.
-- **A context's window** has the label `ctx-<n>`. The backend keeps the
-  map from label to context. Every kube command takes the context from
-  the calling window's label, never from an argument, so a window can
-  reach its own cluster and no other.
-- **What a window may call** is set by its capability
-  (`src-tauri/capabilities/`). The start window reaches no cluster: no
-  `connect`, `kube_*` or exec output. A context's window cannot add or
-  remove kubeconfigs, nor install, remove, or turn plugins on or off:
-  no `addKubeconfigFile`, `addKubeconfigText`, `removeSource`,
-  `installPluginFile`, `removePlugin`, `setPluginEnabled`, and no file
-  dialog. It may list the plugins.
-- `thatch.openContext(name)` opens the window or focuses it when it is
-  open.
-- **Both kinds load the same `index.html`.** The window asks
-  `thatch.window()` which one it is.
+- **One window by default.** The main window (label `main`) shows the
+  list of contexts until the person opens one, and then shows that
+  context, in place.
+  - Opening another context, or going back to the list, switches the
+    same window.
+  - At each switch, the backend first cancels the window's streams
+    (watches, logs, exec output) and drops its binding to the old
+    context. Then the window reloads, into the new one.
+- **More windows only when asked.** "Open in a new window" (an icon next
+  to Open, or Ctrl/Cmd-click) opens a window with the label `ctx-<n>`
+  for that context, or focuses it when one is open.
+- **The backend keeps the map from window label to its current context**,
+  or none. Every kube command takes the context from the calling window's
+  current binding, never from an argument, so a window can reach its
+  own cluster and no other. A window without a context has no kube
+  commands.
+- **Every window loads the same `index.html`.** The window asks
+  `thatch.window()` which context it has, if any.
 - **Routing** in the window uses the hash: `#/`,
   `#/kinds/<group>/<version>/<plural>`, and so on.
 
@@ -98,8 +99,8 @@ function.
 | `addKubeconfigText(text, label)` | `invoke('contexts_add_text', { text, label })` | `ContextsState`. The text is kept encrypted (ADR 0003). If it is not a kubeconfig, it is rejected with a message |
 | `removeSource(id)` | `invoke('contexts_remove_source', { id })` | `ContextsState`. Only sources of the kind `file` and `pasted` can be removed |
 | `setContextPrefs(name, { readOnly?, color? })` | `invoke('contexts_set_prefs', { name, prefs })` | `ContextsState` |
-| `openContext(name)` | `invoke('contexts_open', { name })` | `undefined` |
-| `openStart()` | `invoke('start_open')` | `undefined`: shows and focuses the start window |
+| `openContext(name, { newWindow }?)` | `invoke('contexts_open', { name, newWindow })` | `undefined`. Without `newWindow`, this window switches to the context (its streams are cancelled first, then it reloads). With `newWindow: true`, it opens or focuses a window of its own for that context |
+| `openStart()` | `invoke('start_open')` | `undefined`. This window switches back to the list of contexts: its streams are cancelled, its context dropped, and it reloads. In a `ctx-<n>` window opened on request, it closes that window instead and focuses `main` |
 | `plugins()` | `invoke('plugins_list')` | `[{ id, version, enabled, manifest }]`: the plugins installed in the app's data directory (`plugins/<id>/`), each with its parsed `thatch-plugin.json` (ADR 0008) |
 | `onPlugins(cb)` | event `plugins-changed` | `cb(plugins)` when one is installed, removed, enabled or disabled |
 | `installPluginFile(path?)` | dialog plugin, then `invoke('plugins_install_file', { path })` | the plugins. Takes a `.thatch` package (a zip with `thatch-plugin.json` at its root) or a `thatch-plugin.json` file. Rejects a manifest that does not parse or lacks `id`/`version` |
