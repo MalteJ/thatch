@@ -220,6 +220,8 @@ pub fn problems(manifest: &Value) -> Vec<String> {
         p.push("engines.thatch is not a version range".into());
     } else if uses_perspectives(contributions_of(m)) && str_of(m.get("engines").and_then(|e| e.get("thatch"))).is_some_and(|r| crate::engines::takes_before(r, "0.3.0")) {
         p.push("engines.thatch takes a Thatch before 0.3.0, which has no perspectives, flows or sidebarSections".into());
+    } else if hands_contexts(m.get("permissions")) && str_of(m.get("engines").and_then(|e| e.get("thatch"))).is_some_and(|r| crate::engines::takes_before(r, "0.4.0")) {
+        p.push("engines.thatch takes a Thatch before 0.4.0, which cannot add kubeconfigs or linked contexts".into());
     }
     let groups = obj(m.get("activation")).and_then(|a| a.get("apiGroups"));
     if !strs(groups) || groups.and_then(Value::as_array).is_none_or(Vec::is_empty) {
@@ -793,6 +795,12 @@ pub fn contribution_problems(c: &Obj, has_main: bool) -> Vec<String> {
 /// sidebar section (it has entries), read as a sidebarSections item.
 pub fn is_legacy_section(s: &Value) -> bool {
     s.as_object().is_some_and(|o| o.contains_key("entries") && !o.contains_key("sidebar"))
+}
+
+/// hands_contexts says whether permissions ask for what Thatch 0.4
+/// brought: to add kubeconfigs or linked contexts.
+pub fn hands_contexts(perm: Option<&Value>) -> bool {
+    obj(perm).is_some_and(|p| p.get("kubeconfigs").is_some() || p.get("contexts").is_some())
 }
 
 /// uses_perspectives says whether contributions use ADR 0011's fields,

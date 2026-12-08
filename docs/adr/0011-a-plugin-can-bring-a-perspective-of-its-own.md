@@ -210,6 +210,58 @@ so in `engines.thatch` (a range that takes no version before 0.3.0),
 or it is refused. Thatch 0.2 refuses such a manifest anyway; the range
 makes it say why.
 
+### Contract changes 0.4
+
+What a plugin may rely on with `engines.thatch` from **0.4.0**. A
+manifest that asks for `kubeconfigs` or `contexts` permissions must not
+take a Thatch before 0.4.0 (as for 0.3.0 above); the rest is read by
+0.3 as before, or refused with a problem that says which field.
+
+- **Discovery reads every version of a group.** A kind is found in the
+  preferred version when it serves it, else in the newest by
+  Kubernetes's order (v1 > v1beta2 > v1beta1 > v1alpha1). A `kinds[]`
+  entry, a query or a widget may name a `version`; the kind is used in
+  it when the cluster serves it there.
+- **Contexts from a plugin** (ADR 0008, `docs/bridge.md`):
+  `addKubeconfig(text, { name, ttl })` and
+  `addLinkedContext({ name, badge, request, kubeconfigPath, expiresPath })`,
+  each confirmed by the person. Linked contexts show under their source
+  on the start page and in the cluster menu, with their role.
+- **`clipboard.writeText(text)`** for a frame, on a click in it.
+- **Actions** have `primary` and `order`. The page header shows up to
+  three as buttons (primary ones first, then by order); the rest go in
+  a ⋯ menu, destructive ones last, apart and red.
+- **A `view` widget without a `query`** renders its view.
+- **Forms:** `enumLabels` (a list beside `enum`, or an object by value)
+  and `oneOf` of `{ const, title }` give a select its words. An ask
+  step's `schemaFrom` may be a source: `get` (one object) or `query` (a
+  list, with `where`), its `fields`' choices read by JSONPath (`enum`,
+  or `items` with `value`, `label`, `where`, `default`), and then a
+  `function` of the plugin's code that gets `ctx.source` and
+  `ctx.schema`. A flow step may have `schemaFrom` without `ask`. Hidden
+  fields (`x-hidden`) take their default each time the form is made,
+  and `x-derive` fields are worked out anew whenever the form changes,
+  also after Back.
+- **Templates:** the filters `eq:x`, `ne:x`, `not` and `omitIf:x`
+  (`{{ answers.confine | bool | omitIf:false }}` leaves a field out of
+  a patch, and so out of its diff, when it is not set).
+- **Predicates:** `notEquals`, `atLeast`, `atMost`, `after`, `before`
+  (values may be templates), `within` (a time before now and a
+  duration), and `conditions`, the list a `condition` is looked for in
+  (`.status.constraints`; `.status.conditions` by default).
+- **Follow after this change:** a follow step's `afterChange` is
+  `generation` (`.status.observedGeneration` ≥ the generation the change
+  made) or a time's path (later than the change, by the server's
+  clock: Thatch's `managedFields` entry). Its `until` holds only then;
+  its templates read `change.generation` and `change.at`.
+- **The namespace picker:** `namespace.from` may be one query, and a
+  query's `path` reads the namespace in each object (a Project's
+  `.spec.namespace`).
+- **Attention rules** may have a `lookup` (one or a list): the object
+  of a kind whose name is at a path of this one, and a value in it at a
+  JSONPath template, read by `when` and `title` as `lookup.<as>` (a
+  Shoot's Kubernetes version's `expirationDate` in its CloudProfile).
+
 ## Consequences
 
 - Thatch's top left is a switcher; the brand moves into it.

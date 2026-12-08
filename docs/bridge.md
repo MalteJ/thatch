@@ -48,6 +48,11 @@ directly.
     `marketplaceInspect`, `marketplaceInstall`, `removePlugin`,
     `setPluginEnabled`, and no file dialog. It may list the plugins and
     read the marketplace's index (`marketplaceIndex`).
+  - Since 0.4, a `ctx-<n>` window may add what a plugin hands it and the
+    person confirms there (`pluginAddKubeconfig`,
+    `pluginAddLinkedContext`, `describePluginKubeconfig`): the dialog is
+    in the window whose plugin asked. The backend checks the plugin's
+    grant again; a linked context's source is that window's context.
 - **Every window loads the same `index.html`.** The window asks
   `thatch.window()` which context it has, if any.
 - **Routing** in the window uses the hash: `#/`,
@@ -123,7 +128,10 @@ function.
 | `pathForFile(file)` | | dropping is done with Tauri's drag-drop event instead: `onFileDrop(cb)` |
 | `onFileDrop(cb)` | `getCurrentWebview().onDragDropEvent` | `cb([paths])` when files are dropped on the window |
 | `addKubeconfigText(text, label)` | `invoke('contexts_add_text', { text, label })` | `ContextsState`. The text is kept encrypted (ADR 0003). If it is not a kubeconfig, it is rejected with a message |
-| `removeSource(id)` | `invoke('contexts_remove_source', { id })` | `ContextsState`. Only sources of the kind `file` and `pasted` can be removed |
+| `removeSource(id)` | `invoke('contexts_remove_source', { id })` | `ContextsState`. Only sources of the kind `file`, `pasted` and `linked` can be removed; removing a linked context drops its recipe and the credentials in memory |
+| `describePluginKubeconfig(text)` | `invoke('plugin_describe_kubeconfig', { text })` | `{ contexts: [{ name, renamedFrom, cluster, server, user, namespace, insecure }], tokenExpiresAt, problem }` of a kubeconfig a plugin hands the window, for its dialog: no secret comes back. `problem`: why a plugin may not add it (an exec or auth-provider user, a file it names); `renamedFrom`: its name is taken, so it gets `name (2)`; `tokenExpiresAt`: a bearer token's JWT `exp` (seconds), else `null` |
+| `pluginAddKubeconfig(plugin, text, { name, session, ttl })` | `invoke('plugin_add_kubeconfig', …)` | `{ state: ContextsState, contexts: [names] }`. Only for a plugin granted `kubeconfigs: { add: true }` (checked again), with a kubeconfig without exec or files. `session: true`: kept in memory only, and gone after `ttl` seconds (at most 30 days); else kept encrypted as a pasted source. Either source carries its `plugin` |
+| `pluginAddLinkedContext(plugin, { name, badge, path, body, kubeconfigPath, expiresPath })` | `invoke('plugin_add_linked_context', …)` | `{ state, name, existed }`. A linked context: its source is the calling window's context; the backend keeps only the recipe, a POST of `body` to `path` (an object's subresource, within one of the grant's `contexts.link` patterns, checked again), and reads the kubeconfig at `kubeconfigPath` of the answer (base64 or plain) when it needs one: when the context is first used, shortly before the credentials end (`expiresPath`, else the token's `exp`, else 10 minutes), and on a 401. It is held in memory only. Its name is `<source> › <name> (<badge>)`; one with the same source and path `existed` |
 | `setContextPrefs(name, { readOnly?, color? })` | `invoke('contexts_set_prefs', { name, prefs })` | `ContextsState` |
 | `openContext(name, { newWindow }?)` | `invoke('contexts_open', { name, newWindow })` | `undefined`. Without `newWindow`, this window switches to the context (its streams are cancelled first, then it reloads). With `newWindow: true`, it opens or focuses a window of its own for that context |
 | `openStart()` | `invoke('start_open')` | `undefined`. This window switches back to the list of contexts: its streams are cancelled, its context dropped, and it reloads. In a `ctx-<n>` window opened on request, it closes that window instead and focuses `main` |
@@ -168,17 +176,22 @@ type ContextsState = {
     exec: boolean;         // its user has an exec plugin
     execCommand: string | null; // e.g. 'gardenlogin', 'kubectl-oidc_login'
     source: string;        // the id of its source
+    linked: { id: string; from: string; plugin: string; badge: string | null } | null;
+                           // 0.4: a linked context, whose credentials come through the context from
     readOnly: boolean;     // the person's preference
     color: string | null;  // a CSS colour, the person's preference
   }>;
   current: string | null;  // current-context of the first source that has one
   sources: Array<{
-    id: string;            // 'env:<path>' | 'default:<path>' | 'file:<path>' | 'pasted:<uuid>' | 'wsl:<distro>'
-    kind: 'env' | 'default' | 'file' | 'pasted' | 'wsl';
+    id: string;            // 'env:<path>' | 'default:<path>' | 'file:<path>' | 'pasted:<uuid>' | 'wsl:<distro>' | 'linked:<uuid>'
+    kind: 'env' | 'default' | 'file' | 'pasted' | 'wsl' | 'linked';
     path: string | null;   // the file read; null for pasted
     label: string;         // for the person: the file's path, the label given, 'WSL: Ubuntu'
     error: string | null;  // why it could not be read
     contexts: number;
+    plugin?: string;       // 0.4: the plugin that handed it (pasted, linked)
+    session?: boolean;     // 0.4: kept for this session only
+    expiresAt?: number;    // 0.4: when a session's source goes (seconds)
   }>;
   encryption: boolean;     // pasted kubeconfigs are kept encrypted (the OS keychain); false: only for the session
 };
@@ -248,7 +261,15 @@ directories `THATCH_DEV_PLUGINS` names (`vite.config.js`).
 A frame reaches the window only with `postMessage`, the RPC that
 `src/plugin-host/frames.js` describes; its requests go through
 `src/plugin-host/relay.js` and then the backend, both of which check the
-plugin's permissions. Tauri's IPC is not open to a frame
+plugin's permissions.
+
+Since 0.4 a frame may also call (`@thatch/plugin-api`):
+
+| Call | What |
+|------|------|
+| `thatch.addKubeconfig(text, { name, ttl? })` | asks the person, in a dialog of the window: "The plugin … wants to add a kubeconfig for the cluster … (server, user, valid until)": Add for this session, Keep it, or Cancel; then offers Open and Open in a new window. Answers `{ added, contexts, kept: 'session' \| 'kept' }` or `{ added: false }`. Needs `permissions.kubeconfigs: { add: true }` |
+| `thatch.addLinkedContext({ name, badge?, request: { method: 'POST', path, body }, kubeconfigPath, expiresPath? })` | asks the person once, with source (this window's context), target and role, then keeps the recipe (`pluginAddLinkedContext`). One there already is offered to open instead. Answers `{ added, existed, name, opened? }`. Needs a pattern of `permissions.contexts.link` (`*` is one path segment) that the path matches |
+| `thatch.clipboard.writeText(text)` | copies a text (at most 1 MB), only while the frame is the window's focused element and the window has the person's activation from a click in it | Tauri's IPC is not open to a frame
 (`src-tauri/src/plugin_host.rs`): its init scripts, with
 `__TAURI_INTERNALS__` and the invoke key, run only in the main frame;
 every document of the protocol is sandboxed by its CSP (`sandbox

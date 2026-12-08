@@ -456,7 +456,7 @@
     "version": "1.0.0",
     "publisher": "acme",
     "engines": {
-     "thatch": ">=0.2.0"
+     "thatch": ">=0.4.0"
     },
     "activation": {
      "apiGroups": [
@@ -473,6 +473,32 @@
    "problems": []
   },
   {
+   "why": "kubeconfigs: add, but for a Thatch before 0.4.0",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.3.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "permissions": {
+     "kubeconfigs": {
+      "add": true,
+      "why": "open a shoot"
+     }
+    }
+   },
+   "problems": [
+    "engines.thatch takes a Thatch before 0.4.0, which cannot add kubeconfigs or linked contexts"
+   ]
+  },
+  {
    "why": "kubeconfigs not { add }",
    "manifest": {
     "id": "acme.widgets",
@@ -480,7 +506,7 @@
     "version": "1.0.0",
     "publisher": "acme",
     "engines": {
-     "thatch": ">=0.2.0"
+     "thatch": ">=0.4.0"
     },
     "activation": {
      "apiGroups": [
@@ -505,7 +531,7 @@
     "version": "1.0.0",
     "publisher": "acme",
     "engines": {
-     "thatch": ">=0.2.0"
+     "thatch": ">=0.4.0"
     },
     "activation": {
      "apiGroups": [
@@ -531,7 +557,7 @@
     "version": "1.0.0",
     "publisher": "acme",
     "engines": {
-     "thatch": ">=0.2.0"
+     "thatch": ">=0.4.0"
     },
     "activation": {
      "apiGroups": [

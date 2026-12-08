@@ -203,6 +203,10 @@ function stepProblems(s, at, hasMain) {
 // sidebar section (it has entries), read as a sidebarSections item.
 export const isLegacySection = (s) => isObj(s) && s.entries !== undefined && s.sidebar === undefined;
 
+// handsContexts says whether permissions ask for what Thatch 0.4 brought:
+// to add kubeconfigs or linked contexts (ADR 0011, Contract changes 0.4).
+export const handsContexts = (perm) => isObj(perm) && (perm.kubeconfigs !== undefined || perm.contexts !== undefined);
+
 // usesPerspectives says whether contributions use ADR 0011's fields,
 // which need Thatch 0.3.0.
 export const usesPerspectives = (c) => isObj(c) && (c.flows !== undefined || c.sidebarSections !== undefined

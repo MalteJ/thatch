@@ -140,7 +140,24 @@ code that runs.
     `core/secrets: list` (no values);
   - `portForward` and `exec`, with the pods' selector they are for;
   - `serviceAccountTokens`, to get a token through TokenRequest, as
-    FeOS's door needs.
+    FeOS's door needs;
+  - since 0.4, `kubeconfigs: { add: true }`, to hand the window a
+    kubeconfig it made ("add kubeconfigs as contexts, each one after you
+    confirm it"), which may not run a program or read a file;
+  - since 0.4, `contexts: { link: [path patterns] }`, to make linked
+    contexts: a context whose credentials Thatch gets, when it needs
+    them, with a POST to an object's subresource through the window's
+    context, such as
+    `/apis/core.gardener.cloud/v1beta1/namespaces/*/shoots/*/viewerkubeconfig`
+    ("add contexts that get their credentials through this window's
+    context, each one after you confirm it, with" the path). Thatch keeps only that request,
+    never the credentials it answers, which stay in memory. The backend
+    checks each path against the patterns again; nothing else of the
+    request comes from the plugin.
+  - Either is confirmed again by the person, each time a kubeconfig is
+    added, and once for each linked context, in a dialog that names the
+    plugin, the cluster or the source and target, the user or role, and
+    when it ends.
 - **The person sees them before the install**, in words ("read and
   change sandboxes; forward a port to the leader of the FeOS control
   plane"), and grants them or does not.
