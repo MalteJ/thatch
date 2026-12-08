@@ -31,12 +31,12 @@ function useHashNow() {
 export function Perspectives({ current }) {
   const { d, navigate } = usePluginHost();
   const hash = useHashNow();
-  if (!d.perspectives.length) return null;
+  if (!d.sections.length) return null;
   const route = parsePluginRoute(hash);
   const curKey = current ? kindKey(current) : '';
   return (
     <div className="perspectives">
-      {d.perspectives.map((s) => (
+      {d.sections.map((s) => (
         <div key={s.key} className="perspective">
           <div className="nav-label" title={`From the plugin ${s.plugin.name}`}><Icon name={s.icon || 'plug'} size={12} /> {s.title}</div>
           {s.entries.map((e) => {

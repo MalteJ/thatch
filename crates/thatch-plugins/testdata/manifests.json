@@ -1282,7 +1282,7 @@
     "contributions.actions[0].steps is not a list of steps",
     "contributions.actions[1].id is there twice",
     "contributions.actions[1].kinds is not a list of { group, kind }",
-    "contributions.actions[1].on is not a list of page, row, perspective, notice",
+    "contributions.actions[1].on is not a list of page, row, perspective, notice, flow",
     "contributions.actions[1].entries is not a list of perspective entries",
     "contributions.actions[1].when tests nothing",
     "contributions.actions[1].steps[0].type is not one of explain, ask, check, change, follow",
@@ -1686,7 +1686,7 @@
     "contributions.kinds[0].notices[1].text is not a string",
     "contributions.kinds[0].notices[1].tone is not one of good, wait, warn, sleep, bad, off",
     "contributions.kinds[0].notices[2].action is not an action's id",
-    "contributions.actions[0].on is not a list of page, row, perspective, notice",
+    "contributions.actions[0].on is not a list of page, row, perspective, notice, flow",
     "contributions.actions[0].finally[0] is not a change",
     "contributions.actions[0].finally[1].objects is not a list of changes",
     "contributions.kinds[0].notices[1].action is not one of its actions"
@@ -1710,6 +1710,868 @@
    },
    "problems": [
     "engines.thatch is not a version range"
+   ]
+  },
+  {
+   "why": "a perspective, a section and a flow, fine (ADR 0011)",
+   "manifest": {
+    "id": "example.shop",
+    "name": "Shop",
+    "version": "0.3.0",
+    "publisher": "example",
+    "description": "A minimal plugin with a perspective of its own (ADR 0011): a sidebar, a home, a page and a flow.",
+    "engines": {
+     "thatch": ">=0.3.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "shop.example.io"
+     ]
+    },
+    "permissions": {
+     "kube": [
+      {
+       "group": "shop.example.io",
+       "resources": [
+        "stores",
+        "orders"
+       ],
+       "verbs": [
+        "get",
+        "list",
+        "watch",
+        "create",
+        "patch"
+       ]
+      },
+      {
+       "group": "",
+       "resources": [
+        "namespaces",
+        "serviceaccounts"
+       ],
+       "verbs": [
+        "get",
+        "list",
+        "watch",
+        "create"
+       ]
+      },
+      {
+       "group": "",
+       "resources": [
+        "events"
+       ],
+       "verbs": [
+        "list",
+        "watch"
+       ]
+      }
+     ],
+     "serviceAccountTokens": [
+      {
+       "audiences": [],
+       "maxSeconds": 86400,
+       "why": "a kubeconfig for the store's robot"
+      }
+     ]
+    },
+    "contributions": {
+     "perspectives": [
+      {
+       "id": "shop",
+       "title": "Shop",
+       "description": "Stores and their orders",
+       "icon": "box",
+       "namespace": {
+        "label": "Store",
+        "all": "All stores",
+        "from": [
+         {
+          "group": "shop.example.io",
+          "kind": "Store",
+          "namespace": "all"
+         }
+        ]
+       },
+       "sidebar": [
+        {
+         "items": [
+          {
+           "id": "overview",
+           "label": "Overview",
+           "icon": "home",
+           "home": true
+          },
+          {
+           "id": "orders",
+           "label": "Orders",
+           "icon": "list",
+           "kind": {
+            "group": "shop.example.io",
+            "kind": "Order"
+           }
+          },
+          {
+           "id": "open",
+           "label": "Open orders",
+           "list": {
+            "group": "shop.example.io",
+            "kind": "Order",
+            "where": {
+             "path": ".status.phase",
+             "equals": "Open"
+            }
+           }
+          },
+          {
+           "id": "report",
+           "label": "Report",
+           "page": "report"
+          }
+         ]
+        },
+        {
+         "title": "Do",
+         "items": [
+          {
+           "id": "new-store",
+           "label": "Open a store",
+           "icon": "plus",
+           "flow": "open-store"
+          }
+         ]
+        }
+       ],
+       "home": {
+        "widgets": [
+         {
+          "widget": "stat",
+          "title": "Orders",
+          "query": {
+           "group": "shop.example.io",
+           "kind": "Order"
+          },
+          "link": "orders"
+         },
+         {
+          "widget": "distribution",
+          "title": "Orders by phase",
+          "span": 3,
+          "query": {
+           "group": "shop.example.io",
+           "kind": "Order"
+          },
+          "by": ".status.phase",
+          "order": [
+           "Open",
+           "Shipped",
+           "Failed"
+          ],
+          "tones": {
+           "Open": "wait",
+           "Shipped": "good",
+           "Failed": "bad"
+          }
+         },
+         {
+          "widget": "attention",
+          "title": "Needs attention",
+          "query": {
+           "group": "shop.example.io",
+           "kind": "Order"
+          },
+          "rules": [
+           {
+            "when": {
+             "path": ".status.phase",
+             "equals": "Failed"
+            },
+            "title": "Failed: {{ object.status.message }}",
+            "tone": "bad"
+           }
+          ],
+          "empty": "Nothing needs you."
+         },
+         {
+          "widget": "activity",
+          "title": "Recent activity",
+          "query": {
+           "group": "shop.example.io",
+           "kind": "Order"
+          },
+          "limit": 10
+         }
+        ]
+       },
+       "homeAll": {
+        "widgets": [
+         {
+          "widget": "breakdown",
+          "title": "Orders per store",
+          "span": 4,
+          "query": {
+           "group": "shop.example.io",
+           "kind": "Order"
+          },
+          "by": ".metadata.namespace",
+          "keys": {
+           "query": {
+            "group": "shop.example.io",
+            "kind": "Store",
+            "namespace": "all"
+           },
+           "path": ".metadata.namespace"
+          }
+         }
+        ]
+       },
+       "pages": [
+        {
+         "id": "report",
+         "title": "Report",
+         "widgets": [
+          {
+           "widget": "list",
+           "title": "Orders",
+           "span": 4,
+           "filter": true,
+           "query": {
+            "group": "shop.example.io",
+            "kind": "Order"
+           },
+           "columns": [
+            {
+             "name": "Phase",
+             "path": ".status.phase"
+            }
+           ],
+           "sort": {
+            "path": ".metadata.creationTimestamp",
+            "desc": true
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "sidebarSections": [
+      {
+       "id": "shop",
+       "title": "Shop",
+       "entries": [
+        {
+         "id": "orders",
+         "label": "Orders",
+         "kind": {
+          "group": "shop.example.io",
+          "kind": "Order"
+         }
+        }
+       ]
+      }
+     ],
+     "actions": [
+      {
+       "id": "create-store",
+       "title": "Create a store",
+       "on": [
+        "flow"
+       ],
+       "steps": [
+        {
+         "type": "ask",
+         "schema": {
+          "type": "object",
+          "required": [
+           "name"
+          ],
+          "properties": {
+           "name": {
+            "type": "string",
+            "title": "Name"
+           }
+          }
+         }
+        },
+        {
+         "type": "change",
+         "objects": [
+          {
+           "op": "create",
+           "object": {
+            "apiVersion": "shop.example.io/v1",
+            "kind": "Store",
+            "metadata": {
+             "name": "{{ answers.name }}",
+             "namespace": "{{ answers.name }}"
+            }
+           }
+          }
+         ]
+        },
+        {
+         "type": "follow",
+         "until": {
+          "path": ".status.phase",
+          "equals": "Ready"
+         }
+        }
+       ]
+      }
+     ],
+     "flows": [
+      {
+       "id": "open-store",
+       "title": "Open a store",
+       "perspective": "shop",
+       "steps": [
+        {
+         "id": "where",
+         "title": "Its namespace",
+         "choose": {
+          "query": {
+           "group": "",
+           "kind": "Namespace"
+          },
+          "new": "A new namespace"
+         }
+        },
+        {
+         "id": "store",
+         "title": "The store",
+         "action": "create-store",
+         "answers": {
+          "name": "{{ steps.where.object.metadata.name }}"
+         }
+        },
+        {
+         "id": "note",
+         "title": "Done soon",
+         "if": "{{ steps.store.object.metadata.name }}",
+         "explain": "The store *{{ steps.store.object.metadata.name }}* is being made."
+        }
+       ],
+       "end": {
+        "title": "{{ steps.store.object.metadata.name }} is open",
+        "links": [
+         {
+          "label": "The store",
+          "group": "shop.example.io",
+          "kind": "Store",
+          "namespace": "{{ steps.where.object.metadata.name }}",
+          "name": "{{ steps.store.object.metadata.name }}"
+         }
+        ],
+        "results": [
+         {
+          "type": "kubeconfig",
+          "label": "A kubeconfig for its robot",
+          "serviceAccount": {
+           "namespace": "{{ steps.where.object.metadata.name }}",
+           "name": "robot"
+          },
+          "expirationSeconds": 86400
+         },
+         {
+          "type": "text",
+          "label": "Or with kubectl",
+          "value": "kubectl -n {{ steps.where.object.metadata.name }} create token robot"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "problems": []
+  },
+  {
+   "why": "ADR 0011's fields need Thatch 0.3.0",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "sidebarSections": [
+      {
+       "id": "w",
+       "title": "W",
+       "entries": [
+        {
+         "id": "a",
+         "label": "A",
+         "kind": {
+          "group": "widgets.acme.io",
+          "kind": "Widget"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "problems": [
+    "engines.thatch takes a Thatch before 0.3.0, which has no perspectives, flows or sidebarSections"
+   ]
+  },
+  {
+   "why": "a range with a set before 0.3.0",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0 <0.3.0 || >=0.4.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "flows": []
+    }
+   },
+   "problems": [
+    "engines.thatch takes a Thatch before 0.3.0, which has no perspectives, flows or sidebarSections"
+   ]
+  },
+  {
+   "why": "a range that takes nothing before 0.3.0",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": "^0.3.1 || >=1.0.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "flows": []
+    }
+   },
+   "problems": []
+  },
+  {
+   "why": "a perspective of the wrong shape",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.3.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "perspectives": [
+      {
+       "id": "P",
+       "title": "x",
+       "sidebar": [],
+       "home": {}
+      },
+      {
+       "id": "p",
+       "title": "P",
+       "namespace": {
+        "label": 3,
+        "from": [
+         {
+          "group": "x"
+         }
+        ]
+       },
+       "sidebar": [
+        {
+         "items": []
+        },
+        {
+         "title": "S",
+         "items": [
+          {
+           "id": "a",
+           "label": "A",
+           "home": true
+          },
+          {
+           "id": "a",
+           "label": "A2",
+           "kind": {
+            "group": "widgets.acme.io",
+            "kind": "Widget"
+           },
+           "page": "x"
+          },
+          {
+           "id": "b",
+           "label": "B",
+           "page": "nope"
+          },
+          {
+           "id": "c",
+           "label": "C",
+           "flow": "nope"
+          },
+          {
+           "id": "d",
+           "label": "D",
+           "home": 1
+          },
+          {
+           "id": "e",
+           "label": "E",
+           "list": {
+            "group": "widgets.acme.io",
+            "kind": "Widget",
+            "where": {}
+           },
+           "count": "yes"
+          }
+         ]
+        }
+       ],
+       "home": {
+        "widgets": [
+         {
+          "widget": "pie"
+         },
+         {
+          "widget": "stat"
+         },
+         {
+          "widget": "distribution",
+          "query": {
+           "group": "widgets.acme.io",
+           "kind": "Widget"
+          },
+          "by": "status.phase",
+          "tones": {
+           "Running": "green"
+          },
+          "span": 5
+         },
+         {
+          "widget": "meter",
+          "query": {
+           "group": "widgets.acme.io",
+           "kind": "Widget"
+          },
+          "max": ".status.capacity"
+         },
+         {
+          "widget": "attention",
+          "query": {
+           "group": "widgets.acme.io",
+           "kind": "Widget"
+          },
+          "rules": [
+           {
+            "title": "T",
+            "when": {}
+           },
+           {
+            "when": {
+             "path": ".x",
+             "exists": true
+            }
+           }
+          ]
+         },
+         {
+          "widget": "list",
+          "query": {
+           "group": "widgets.acme.io",
+           "kind": "Widget",
+           "where": {
+            "path": ".x"
+           }
+          },
+          "columns": [
+           {
+            "name": "N"
+           }
+          ],
+          "limit": 0
+         },
+         {
+          "widget": "view",
+          "view": "v"
+         },
+         {
+          "widget": "breakdown",
+          "query": {
+           "group": "widgets.acme.io",
+           "kind": "Widget"
+          },
+          "by": ".metadata.namespace",
+          "keys": {
+           "path": ".metadata.name"
+          }
+         }
+        ]
+       },
+       "homeAll": {
+        "widgets": [],
+        "view": "v"
+       },
+       "pages": [
+        {
+         "id": "x",
+         "title": "X",
+         "widgets": [
+          {
+           "widget": "text",
+           "text": "hi"
+          }
+         ]
+        },
+        {
+         "id": "x",
+         "title": "X2",
+         "view": "y"
+        },
+        {
+         "title": "no id"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.perspectives[0] has no id and title",
+    "contributions.perspectives[1].namespace.label is not a string",
+    "contributions.perspectives[1].namespace.from[0] has no group and kind",
+    "contributions.perspectives[1].pages[1].id is there twice",
+    "contributions.perspectives[1].pages[1] needs the plugin's code (main)",
+    "contributions.perspectives[1].pages[2] has no id and title",
+    "contributions.perspectives[1].home.widgets[0].widget is not one of stat, distribution, breakdown, list, meter, attention, activity, text, view",
+    "contributions.perspectives[1].home.widgets[1] has no query",
+    "contributions.perspectives[1].home.widgets[2].span is not 1, 2, 3 or 4",
+    "contributions.perspectives[1].home.widgets[2].by is not a JSONPath",
+    "contributions.perspectives[1].home.widgets[2].tones is not a map of values to tones",
+    "contributions.perspectives[1].home.widgets[3] has not exactly one of value and count",
+    "contributions.perspectives[1].home.widgets[4].rules[0].when tests nothing",
+    "contributions.perspectives[1].home.widgets[4].rules[1] has no title",
+    "contributions.perspectives[1].home.widgets[5].columns[0] has no name and path",
+    "contributions.perspectives[1].home.widgets[5].limit is not a number from 1",
+    "contributions.perspectives[1].home.widgets[6] needs the plugin's code (main)",
+    "contributions.perspectives[1].home.widgets[7].keys.query has no group and kind",
+    "contributions.perspectives[1].homeAll has not exactly one of widgets and view",
+    "contributions.perspectives[1].sidebar[0].items is not a list of entries",
+    "contributions.perspectives[1].sidebar[1].items[1].id is there twice",
+    "contributions.perspectives[1].sidebar[1].items[1] is not one of home, kind, list, page, flow",
+    "contributions.perspectives[1].sidebar[1].items[2].page is not one of its pages",
+    "contributions.perspectives[1].sidebar[1].items[3].flow is not one of the plugin's flows",
+    "contributions.perspectives[1].sidebar[1].items[4].home is not true",
+    "contributions.perspectives[1].sidebar[1].items[5].list.where tests nothing",
+    "contributions.perspectives[1].sidebar[1].items[5].count is not true or false"
+   ]
+  },
+  {
+   "why": "flows of the wrong shape",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.3.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "actions": [
+      {
+       "id": "make",
+       "title": "Make",
+       "on": [
+        "flow"
+       ],
+       "steps": [
+        {
+         "type": "explain",
+         "text": "x"
+        }
+       ]
+      }
+     ],
+     "perspectives": [
+      {
+       "id": "p",
+       "title": "P",
+       "sidebar": [
+        {
+         "items": [
+          {
+           "id": "h",
+           "label": "H",
+           "home": true
+          }
+         ]
+        }
+       ],
+       "home": {
+        "widgets": [
+         {
+          "widget": "text",
+          "text": "x"
+         }
+        ]
+       }
+      }
+     ],
+     "flows": [
+      {
+       "id": "f",
+       "title": "F",
+       "perspective": "nope",
+       "steps": [
+        {
+         "id": "a",
+         "title": "A",
+         "action": "make"
+        },
+        {
+         "id": "a",
+         "title": "A2",
+         "action": "nope"
+        },
+        {
+         "id": "b",
+         "title": "B"
+        },
+        {
+         "id": "c",
+         "title": "C",
+         "ask": {
+          "type": "object"
+         },
+         "if": 3
+        },
+        {
+         "id": "d",
+         "title": "D",
+         "flow": "f"
+        },
+        {
+         "id": "e",
+         "title": "E",
+         "flow": "g",
+         "answers": []
+        },
+        {
+         "id": "g",
+         "title": "G",
+         "choose": {
+          "query": {
+           "group": ""
+          }
+         }
+        },
+        {
+         "title": "no id",
+         "explain": "x"
+        }
+       ],
+       "end": {
+        "title": "Done",
+        "links": [
+         {
+          "label": "L"
+         }
+        ],
+        "results": [
+         {
+          "type": "text",
+          "label": "T"
+         },
+         {
+          "type": "kubeconfig",
+          "label": "K",
+          "serviceAccount": {
+           "namespace": "n"
+          },
+          "expirationSeconds": 60
+         },
+         {
+          "type": "secret",
+          "label": "S"
+         }
+        ]
+       }
+      },
+      {
+       "id": "g",
+       "title": "G",
+       "steps": [],
+       "end": {}
+      },
+      {
+       "id": "g",
+       "title": "G2",
+       "steps": [
+        {
+         "id": "x",
+         "title": "X",
+         "explain": "x"
+        }
+       ],
+       "end": {
+        "title": "x"
+       }
+      },
+      {
+       "title": "no id"
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.flows[2].id is there twice",
+    "contributions.flows[0].perspective is not one of the plugin's perspectives",
+    "contributions.flows[0].steps[1].id is there twice",
+    "contributions.flows[0].steps[1].action is not one of the plugin's actions",
+    "contributions.flows[0].steps[2] is not one of ask, explain, action, choose, flow",
+    "contributions.flows[0].steps[3].if is not a template",
+    "contributions.flows[0].steps[3].ask is not an object's schema with properties",
+    "contributions.flows[0].steps[4].flow is not another of the plugin's flows",
+    "contributions.flows[0].steps[5].answers is not an object",
+    "contributions.flows[0].steps[6].choose.query has no group and kind",
+    "contributions.flows[0].steps[7] has no id and title",
+    "contributions.flows[0].end.links[0] has no label and kind",
+    "contributions.flows[0].end.results[0] has no value",
+    "contributions.flows[0].end.results[1] has no serviceAccount { namespace, name }",
+    "contributions.flows[0].end.results[1].expirationSeconds is not a number from 600",
+    "contributions.flows[0].end.results[2] has no label and type text or kubeconfig",
+    "contributions.flows[1].steps is not a list of steps",
+    "contributions.flows[1].end has no title",
+    "contributions.flows[3] has no id and title"
    ]
   }
  ]

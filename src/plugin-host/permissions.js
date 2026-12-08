@@ -168,7 +168,7 @@ export function kubeWords(r) {
 const WORDS = {
   portForward: (e) => `forward a port (${(e.ports || []).join(', ')}) to the pods ${e.selector} in ${e.namespace}${e.why ? `: ${e.why}` : ''}`,
   exec: (e) => `run commands in the pods ${e.selector} in ${e.namespace}${e.why ? `: ${e.why}` : ''}`,
-  serviceAccountTokens: (e) => `get tokens of service accounts for ${(e.audiences || []).join(', ')}${e.why ? `: ${e.why}` : ''}`,
+  serviceAccountTokens: (e) => `get tokens of service accounts for ${(e.audiences || []).length ? e.audiences.join(', ') : 'the API server (a kubeconfig)'}${e.why ? `: ${e.why}` : ''}`,
 };
 
 // words are a plugin's permissions in words, one line each.

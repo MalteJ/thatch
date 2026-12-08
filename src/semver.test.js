@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { incompatible, needs, parseRange, satisfies } from './semver.js';
+import { incompatible, needs, parseRange, satisfies, takesBefore } from './semver.js';
 import { active, load } from './plugins.js';
 
 const cases = JSON.parse(readFileSync(new URL('../crates/thatch-plugins/testdata/engines.json', import.meta.url), 'utf8'));
@@ -45,5 +45,14 @@ describe('a plugin for another Thatch', () => {
   it('whose range is not one has a problem', () => {
     const [p] = load([{ id: 'acme.widgets', version: '1.0.0', enabled: true, manifest: manifest('soon') }], () => {}, '0.2.4');
     expect(p.problems).toContain('engines.thatch is not a version range');
+  });
+});
+
+describe('takesBefore (ADR 0011: perspectives need Thatch 0.3.0)', () => {
+  it('says whether a range takes a version before another', () => {
+    const t = (r) => takesBefore(r, '0.3.0');
+    expect([t('>=0.3.0'), t('^0.3.1'), t('0.3.x'), t('>0.2.99'), t('>=1.0.0 || ^0.3'), t('>=0.2.0 <0.2.5')]).toEqual([false, false, false, true, false, true]);
+    expect([t('>=0.2.0'), t('*'), t('<1.0.0'), t('>=0.2.0 <0.3.0 || >=0.4.0'), t('=0.2.1')]).toEqual([true, true, true, true, true]);
+    expect([t('>=0.4.0 <0.3.0'), t('nonsense')]).toEqual([false, false]);
   });
 });

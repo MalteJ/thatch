@@ -76,7 +76,7 @@ export function DeclaredList({ kind, entry = null }) {
   const live = full ? objs.live : tab.live;
   const rowActions = d.actionsFor(kind, 'row');
   // A kind's list has the actions of the perspectives' entries that are it.
-  const kindEntries = entry ? [entry] : d.perspectives.flatMap((s) => s.entries).filter((e) => e.type === 'kind' && e.kind && e.kind.group === kind.group && e.kind.kind === kind.kind);
+  const kindEntries = entry ? [entry] : d.sections.flatMap((s) => s.entries).filter((e) => e.type === 'kind' && e.kind && e.kind.group === kind.group && e.kind.kind === kind.kind);
   const headActions = [...new Set([
     ...kindEntries.flatMap((e) => d.actionsOfEntry(e.plugin.id, e.id)),
     ...(entry ? [] : d.actionsFor(kind, 'perspective').filter((a) => !a.entries)),
