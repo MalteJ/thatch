@@ -264,6 +264,16 @@ take a Thatch before 0.4.0 (as for 0.3.0 above); the rest is read by
   install. A plugin brings a skill when its objects are not general
   knowledge; its actions and flows reach Claude as tools anyway, with
   their descriptions.
+- **Diffs** (actions, flows, Claude's proposals) leave out what the
+  server sets (`generation`, `resourceVersion`, `uid`,
+  `creationTimestamp`, `managedFields`, `selfLink`, and `status` unless
+  the change sets it), and never show a Secret's values: each is
+  `••• (N bytes)`, one that changed `••• (M bytes, changed)`.
+- **Secret answers** are not kept with a flow's run in the window's
+  storage: a field with `secret: true` (or `format: password`,
+  `writeOnly`), or an answer that an action puts into a Secret's `data`
+  or `stringData`. It is typed hidden; after a reload the flow goes back
+  to the step that asked for it.
 - **Attention rules** may have a `lookup` (one or a list): the object
   of a kind whose name is at a path of this one, and a value in it at a
   JSONPath template, read by `when` and `title` as `lookup.<as>` (a

@@ -34,7 +34,7 @@ export function cardModel(item) {
       title: d.title || `${d.op} ${d.kind} ${d.name}`,
       diff: df,
       danger: d.op === 'delete',
-      edit: d.op !== 'delete',
+      edit: d.op !== 'delete' && !d.secret, // a Secret's card has masks, not its values
       note: d.op === 'delete' && Array.isArray(d.finalizers) && d.finalizers.length ? `Finalizers hold it until they are done: ${d.finalizers.join(', ')}` : '',
       edited: !!d.edited,
     };

@@ -43,6 +43,50 @@ pub fn redact_secret(obj: &mut Value) {
     }
 }
 
+/// MASK starts a Secret's value as a diff shows it (src/plugin-host/diff.js,
+/// maskSecrets): "••• (N bytes)", "••• (N bytes, changed)".
+pub const MASK: &str = "•••";
+
+fn value_bytes(v: &Value, field: &str) -> usize {
+    let s = v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
+    if field == "data" {
+        let t: String = s.chars().filter(|c| !c.is_whitespace()).collect();
+        t.trim_end_matches('=').len() * 3 / 4
+    } else {
+        s.len()
+    }
+}
+
+fn mask_of(v: &Value, field: &str, changed: bool) -> Value {
+    if v.as_str().is_some_and(|s| s.starts_with(MASK)) {
+        return v.clone();
+    }
+    Value::String(format!("{MASK} ({} bytes{})", value_bytes(v, field), if changed { ", changed" } else { "" }))
+}
+
+/// mask_secrets masks the values under `data` and `stringData` of a
+/// Secret's before and after (either may be missing or null), as the
+/// window's diff does: a value that changed is marked so after, without
+/// either value. Other objects are left as they are.
+pub fn mask_secrets(before: &mut Value, after: &mut Value) {
+    let old: Map<String, Value> = ["data", "stringData"]
+        .iter()
+        .filter_map(|f| before.get(*f).and_then(Value::as_object).map(|m| m.iter().map(|(k, v)| (format!("{f}/{k}"), v.clone())).collect::<Vec<_>>()))
+        .flatten()
+        .collect();
+    for (obj, is_after) in [(before, false), (after, true)] {
+        let Some(o) = obj.as_object_mut() else { continue };
+        for field in ["data", "stringData"] {
+            if let Some(Value::Object(m)) = o.get_mut(field) {
+                for (k, v) in m.iter_mut() {
+                    let changed = is_after && old.get(&format!("{field}/{k}")).is_some_and(|b| b != v);
+                    *v = mask_of(v, field, changed);
+                }
+            }
+        }
+    }
+}
+
 /// for_session is an object as the session sees it.
 pub fn for_session(mut obj: Value, secret: bool) -> Value {
     clean(&mut obj);
