@@ -45,7 +45,7 @@ function emphasise(os) {
 
 function showScreenshot() {
   const img = $('shot-img');
-  img.addEventListener('load', () => { $('shot').hidden = false; }, { once: true });
+  img.addEventListener('load', () => $('shot').classList.add('real'), { once: true });
   img.src = 'screenshot.png';
 }
 
@@ -114,6 +114,21 @@ async function release() {
 emphasise(platform());
 showScreenshot();
 release();
+
+// ↑ ↑ ↓ ↓ ← → ← → B A: the poster (site.css) at full power, and back.
+const KONAMI = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'];
+
+function turbo() {
+  let keys = [];
+  addEventListener('keydown', (e) => {
+    keys = [...keys, e.key.length === 1 ? e.key.toLowerCase() : e.key].slice(-KONAMI.length);
+    if (keys.join() !== KONAMI.join()) return;
+    keys = [];
+    document.documentElement.classList.toggle('turbo');
+  });
+}
+
+turbo();
 
 // The plugins: the marketplace's index (ADR 0010), which the catalogue's
 // CI builds and Pages serves to any origin. Each plugin is a card; the
