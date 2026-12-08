@@ -15,7 +15,7 @@ const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'te
 const frameCsp = (o, id) => {
   const own = id ? ` ${o}/${id}/` : '';
   return `default-src 'none'; script-src ${o}/_host/${own}; style-src ${o}/_host/${own} 'unsafe-inline'; img-src${own || " 'none'"} data: blob:; `
-    + `font-src ${o}/_host/${own} data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'`;
+    + `font-src ${o}/_host/${own} data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; sandbox allow-scripts`;
 };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
