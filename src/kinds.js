@@ -86,12 +86,26 @@ export function sidebar(kinds, { review = null, q = '' } = {}) {
   return { sections, custom, more, hidden: all.length - shown.length };
 }
 
-// findKind is the kind of an apiVersion and kind (an owner reference's),
-// or of a group and resource.
+// findKind is the kind of an apiVersion and kind (an owner reference's, an
+// object's): in that version when the cluster serves the kind in it (so a
+// body of that version goes to a path of that version), else in the
+// version discovery chose.
 export function findKind(kinds, apiVersion, kind) {
   const [g, v] = apiVersion.includes('/') ? apiVersion.split('/') : ['', apiVersion];
-  return kinds.find((k) => k.group === g && k.kind === kind && k.version === v)
-    || kinds.find((k) => k.group === g && k.kind === kind && !k.resource.includes('/')) || null;
+  const k = kinds.find((x) => x.group === g && x.kind === kind && x.version === v)
+    || kinds.find((x) => x.group === g && x.kind === kind && !x.resource.includes('/'));
+  if (!k) return null;
+  return k.version !== v && (k.versions || []).includes(v) ? { ...k, version: v } : k;
+}
+
+// servedKind is the kind a plugin names, { group, kind, version? }, as the
+// cluster serves it: in that version when one is named and served, else in
+// the version discovery chose; null when the cluster does not serve it.
+export function servedKind(kinds, gk) {
+  if (!gk || !gk.kind) return null;
+  const k = (kinds || []).find((x) => x.group === (gk.group || '') && x.kind === gk.kind && !x.resource.includes('/'));
+  if (!k) return null;
+  return gk.version && k.version !== gk.version && (k.versions || []).includes(gk.version) ? { ...k, version: gk.version } : k;
 }
 
 export function byResource(kinds, group, resource) {

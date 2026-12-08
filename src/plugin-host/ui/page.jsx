@@ -22,6 +22,7 @@ import { holds } from '../predicate.js';
 import { noticesOf, statusOf } from '../declared.js';
 import { useBusyWith } from '../../views/actions/FlowLayer.jsx';
 import { Gloss, PluginView, usePluginHost } from './host.jsx';
+import { servedKind } from '../../kinds.js';
 
 const TAB = {
   overview: { label: 'Overview', icon: 'dashboard' },
@@ -50,7 +51,7 @@ export function useRelations(decl, obj) {
     let alive = true;
     const ctx = { object: obj, ns: obj.metadata.namespace || '' };
     Promise.all(rels.map(async (rel) => {
-      const k = kinds.find((x) => x.group === (rel.target.group || '') && x.kind === rel.target.kind && !x.resource.includes('/'));
+      const k = servedKind(kinds, rel.target);
       if (!k) return { rel, kind: null, items: [], err: `the cluster serves no ${rel.target.kind}` };
       const ns = k.namespaced ? (rel.namespace !== undefined ? renderText(rel.namespace, ctx) : ctx.ns) : '';
       const link = (name, n = ns) => ({ name, namespace: n, to: objectPath(k, n, name) });

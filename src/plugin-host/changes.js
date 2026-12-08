@@ -9,14 +9,14 @@
 // for the plugin (relay.js), held to what it declares and was granted.
 
 import { pathOf } from '../kube.js';
-import { apiVersionOf, findKind } from '../kinds.js';
+import { apiVersionOf, findKind, servedKind } from '../kinds.js';
 import { renderObject, renderText, truthy } from './template.js';
 import { diff } from './diff.js';
 import * as relay from './relay.js';
 
 const MERGE = 'application/merge-patch+json';
 
-const served = (kinds, group, kind) => kinds.find((x) => x.group === group && x.kind === kind && !x.resource.includes('/'));
+const served = (kinds, group, kind, version) => servedKind(kinds, { group, kind, version });
 
 // target is the object a change names: the action's own, or one its
 // target says (group, kind, namespace, name: templates). ctx.kind is the
@@ -26,13 +26,13 @@ function target(op, ctx, kinds) {
   const t = op.target;
   if (!t) {
     if (!ctx.object || !ctx.kind) throw new Error('the change names no object, and the action has none');
-    const k = served(kinds, ctx.kind.group || '', ctx.kind.kind);
+    const k = served(kinds, ctx.kind.group || '', ctx.kind.kind, ctx.kind.version);
     if (!k) throw new Error(`the cluster serves no ${ctx.kind.kind}`);
     return { kind: k, ns: ctx.object.metadata.namespace || '', name: ctx.object.metadata.name };
   }
   const group = t.group !== undefined ? t.group : ctx.kind ? ctx.kind.group : '';
   const kindName = t.kind || (ctx.kind && ctx.kind.kind);
-  const k = served(kinds, group, kindName);
+  const k = served(kinds, group, kindName, t.version);
   if (!k) throw new Error(`the cluster serves no ${kindName}${group ? ' of ' + group : ''}`);
   return { kind: k, ns: k.namespaced ? renderText(t.namespace || '{{ ns }}', ctx) : '', name: renderText(t.name || '{{ object.metadata.name }}', ctx) };
 }

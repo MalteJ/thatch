@@ -12,10 +12,11 @@
 import { pathOf } from '../kube.js';
 import { apply, dryRun, plan } from './changes.js';
 import * as relay from './relay.js';
+import { servedKind } from '../kinds.js';
 
 const TRIES = 3;
 
-const served = (kinds, k) => k && kinds.find((x) => x.group === (k.group || '') && x.kind === k.kind && !x.resource.includes('/'));
+const served = (kinds, k) => servedKind(kinds, k);
 
 // runFinally runs an action's finally steps; ctx is the flow's (object,
 // started, answers, ns, kind). It gives what each did: [{ title, ok,

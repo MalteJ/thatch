@@ -266,24 +266,69 @@ export async function discover({ signal } = {}) {
   return legacyDiscovery(core, groups, signal);
 }
 
-// fromAggregated makes kinds of an APIGroupDiscoveryList: the preferred
-// (first) version of each group.
+// kubeVersionOrder compares two versions of a group as Kubernetes ranks
+// them: GA before beta before alpha, a higher major and then a higher
+// minor first (v1 > v1beta2 > v1beta1 > v1alpha1); versions not of this
+// form after them, by name. Negative when a comes first.
+export function kubeVersionOrder(a, b) {
+  const rank = (v) => {
+    const m = /^v(\d+)(?:(alpha|beta)(\d+))?$/.exec(v);
+    if (!m) return null;
+    return [m[2] === 'alpha' ? 0 : m[2] === 'beta' ? 1 : 2, Number(m[1]), m[3] ? Number(m[3]) : 0];
+  };
+  const x = rank(a);
+  const y = rank(b);
+  if (x && !y) return -1;
+  if (!x && y) return 1;
+  if (!x && !y) return a < b ? -1 : a > b ? 1 : 0;
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return y[i] - x[i];
+  return 0;
+}
+
+// mergeVersions makes one list of a group's kinds out of the kinds of each
+// of its versions (lists in the order the server gives, the preferred one
+// first): a kind is taken from the preferred version when it serves it,
+// else from the first other one by kubeVersionOrder. Each kind keeps
+// every version that serves it, in that order, in versions; so a kind
+// served only in v1beta1 of a group that prefers v1 is still found.
+export function mergeVersions(perVersion) {
+  if (!perVersion.length) return [];
+  const [preferred, ...rest] = perVersion;
+  const order = [preferred, ...rest.slice().sort((a, b) => kubeVersionOrder(a.version, b.version))];
+  const out = new Map();
+  for (const { version, kinds } of order) {
+    for (const k of kinds) {
+      const key = k.kind || k.resource;
+      const had = out.get(key);
+      if (had) {
+        if (!had.versions.includes(version)) had.versions.push(version);
+      } else {
+        out.set(key, { ...k, version, versions: [version] });
+      }
+    }
+  }
+  return [...out.values()];
+}
+
+const fromDiscoveryResource = (group, version, r) => ({
+  group, version, resource: r.resource,
+  kind: (r.responseKind && r.responseKind.kind) || '',
+  singular: r.singularResource || '',
+  namespaced: r.scope === 'Namespaced',
+  verbs: r.verbs || [], shortNames: r.shortNames || [], categories: r.categories || [],
+  subresources: (r.subresources || []).map((s) => s.subresource),
+});
+
+// fromAggregated makes kinds of an APIGroupDiscoveryList: the resources of
+// all versions of each group, merged (mergeVersions); the server lists a
+// group's versions with its preferred one first.
 export function fromAggregated(list) {
   const out = [];
   for (const g of (list && list.items) || []) {
     const group = (g.metadata && g.metadata.name) || '';
-    const v = (g.versions || [])[0];
-    if (!v) continue;
-    for (const r of v.resources || []) {
-      out.push({
-        group, version: v.version, resource: r.resource,
-        kind: (r.responseKind && r.responseKind.kind) || '',
-        singular: r.singularResource || '',
-        namespaced: r.scope === 'Namespaced',
-        verbs: r.verbs || [], shortNames: r.shortNames || [], categories: r.categories || [],
-        subresources: (r.subresources || []).map((s) => s.subresource),
-      });
-    }
+    out.push(...mergeVersions((g.versions || []).map((v) => ({
+      version: v.version, kinds: (v.resources || []).map((r) => fromDiscoveryResource(group, v.version, r)),
+    }))));
   }
   return out;
 }
@@ -305,14 +350,17 @@ export function fromResourceList(group, version, l) {
 
 async function legacyDiscovery(core, groups, signal) {
   const lists = [];
-  for (const v of (core && core.versions) || ['v1']) {
-    lists.push(call(`/api/${v}`, { signal }).then((l) => fromResourceList('', v, l)).catch(() => []));
-    break; // the core group has one version
-  }
+  const coreV = ((core && core.versions) || ['v1'])[0]; // the core group has one version
+  lists.push(call(`/api/${coreV}`, { signal }).then((l) => mergeVersions([{ version: coreV, kinds: fromResourceList('', coreV, l) }])).catch(() => []));
   for (const g of (groups && groups.groups) || []) {
     const pv = g.preferredVersion || (g.versions || [])[0];
     if (!pv) continue;
-    lists.push(call(`/apis/${pv.groupVersion}`, { signal }).then((l) => fromResourceList(g.name, pv.version, l)).catch(() => []));
+    // every version of the group, the preferred one first
+    const vs = [pv, ...(g.versions || []).filter((v) => v.version !== pv.version)];
+    lists.push(Promise.all(vs.map((v) => call(`/apis/${v.groupVersion}`, { signal })
+      .then((l) => ({ version: v.version, kinds: fromResourceList(g.name, v.version, l) }))
+      .catch(() => ({ version: v.version, kinds: [] }))))
+      .then(mergeVersions));
   }
   return (await Promise.all(lists)).flat();
 }

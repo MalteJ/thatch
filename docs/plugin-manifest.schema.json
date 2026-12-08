@@ -48,7 +48,8 @@
       "required": ["group", "kind"],
       "properties": {
         "group": { "description": "The API group; \"\" is the core group.", "type": "string" },
-        "kind": { "type": "string", "minLength": 1 }
+        "kind": { "type": "string", "minLength": 1 },
+        "version": { "description": "A version of the group to use, when the cluster serves the kind in it; else the version discovery chose (the preferred one when it serves the kind, else the newest).", "type": "string", "pattern": "^v[0-9a-z]+$" }
       }
     },
     "jsonPath": {

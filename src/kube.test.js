@@ -64,6 +64,23 @@ describe('the client', () => {
     const kinds = await discover();
     expect(kinds.map((x) => `${x.group}/${x.resource}`)).toEqual(['/pods', 'apps/deployments']);
   });
+
+  it('reads every version of a group in legacy discovery', async () => {
+    const answers = {
+      '/kube/api': { kind: 'APIVersions', versions: ['v1'] },
+      '/kube/apis': { kind: 'APIGroupList', groups: [{ name: 'core.gardener.cloud', preferredVersion: { groupVersion: 'core.gardener.cloud/v1', version: 'v1' },
+        versions: [{ groupVersion: 'core.gardener.cloud/v1', version: 'v1' }, { groupVersion: 'core.gardener.cloud/v1beta1', version: 'v1beta1' }] }] },
+      '/kube/api/v1': { resources: [] },
+      '/kube/apis/core.gardener.cloud/v1': { resources: [{ name: 'controllerdeployments', kind: 'ControllerDeployment', namespaced: false, verbs: ['list'] }] },
+      '/kube/apis/core.gardener.cloud/v1beta1': { resources: [{ name: 'shoots', kind: 'Shoot', namespaced: true, verbs: ['list'] },
+        { name: 'shoots/viewerkubeconfig', kind: 'ViewerKubeconfigRequest', namespaced: true, verbs: ['create'] },
+        { name: 'controllerdeployments', kind: 'ControllerDeployment', namespaced: false, verbs: ['list'] }] },
+    };
+    vi.stubGlobal('fetch', async (url) => ok([JSON.stringify(answers[url])]));
+    const kinds = await discover();
+    expect(kinds.map((x) => `${x.kind}@${x.version}`)).toEqual(['ControllerDeployment@v1', 'Shoot@v1beta1']);
+    expect(kinds[1].subresources).toEqual(['viewerkubeconfig']);
+  });
 });
 
 describe('a watch', () => {

@@ -127,7 +127,7 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    proxy: { '/kube': { target: 'http://127.0.0.1:8001', rewrite: (p) => p.replace(/^\/kube/, ''), ws: true } },
+    proxy: { '/kube': { target: process.env.THATCH_KUBE_PROXY || 'http://127.0.0.1:8001', rewrite: (p) => p.replace(/^\/kube/, ''), ws: true } },
   },
   build: { outDir: 'dist', emptyOutDir: true, target: ['es2022', 'chrome120', 'safari16'] },
   test: { environment: 'node', include: ['src/**/*.test.js'] },
