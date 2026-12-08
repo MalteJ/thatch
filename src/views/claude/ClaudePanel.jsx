@@ -223,6 +223,7 @@ export function ClaudePanel({ onClose, ask = null, onAsked }) {
       <div className="claude-head">
         <Icon name="message" size={15} />
         <span className="strong">Claude Agent</span>
+        <span className="tab-badge" title="A preview: it may change, and it has had little use against a real Claude yet">Preview</span>
         <Dot tone={pendingCount ? 'warn' : STATE_TONE[s.status] || 'off'} title={STATE_WORDS[s.status]} />
         <span className="small muted">{pendingCount ? 'Waits for you' : STATE_WORDS[s.status] || s.status}</span>
         <span className="spacer" />
