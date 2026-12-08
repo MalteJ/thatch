@@ -75,6 +75,8 @@ function listOf(v, at, p) {
   return v;
 }
 
+// namesOrName: a nonempty name, or a list of them (columns' names).
+const namesOrName = (v) => (isStr(v) ? !!v : Array.isArray(v) && v.every((x) => isStr(x) && x));
 const needsCode = (hasMain, at, p) => { if (!hasMain) p.push(`${at} needs the plugin's code (main)`); };
 
 function kindProblems(k, at, hasMain) {
@@ -86,7 +88,9 @@ function kindProblems(k, at, hasMain) {
     if (c.path === undefined && c.value === undefined) p.push(`${ca} has neither path nor value`);
     if (c.path !== undefined && !shape(c.path)) p.push(`${ca}.path is not a JSONPath`);
     if (c.value !== undefined) { if (!isStr(c.value)) p.push(`${ca}.value is not a name`); else needsCode(hasMain, ca, p); }
+    if (c.replaces !== undefined && !namesOrName(c.replaces)) p.push(`${ca}.replaces is not a column's name or a list of them`);
   });
+  if (k.hideColumns !== undefined && !(Array.isArray(k.hideColumns) && namesOrName(k.hideColumns))) p.push(`${at}.hideColumns is not a list of columns' names`);
   listOf(k.status, `${at}.status`, p).forEach((r, j) => {
     const ra = `${at}.status[${j}]`;
     if (!isObj(r)) { p.push(`${ra} is not a rule`); return; }
@@ -118,6 +122,9 @@ function kindProblems(k, at, hasMain) {
         if (isObj(t) && isStr(t.id) && ID.test(t.id) && isStr(t.label) && isStr(t.view)) { ids.push(t.id); needsCode(hasMain, `${at}.layout.tabs[${j}]`, p); return; }
         p.push(`${at}.layout.tabs[${j}] is not a tab`);
       });
+      // each tab once: its id is its key on the page (timeline and events
+      // are two tabs since Thatch 0.4.0)
+      ids.forEach((id, j) => { if (ids.slice(0, j).includes(id)) p.push(`${at}.layout.tabs lists ${id} twice`); });
       if (l.first !== undefined && !(isStr(l.first) && (!ids.length || ids.includes(l.first)))) p.push(`${at}.layout.first is not one of its tabs`);
       listOf(l.overview, `${at}.layout.overview`, p).forEach((w, j) => {
         const wa = `${at}.layout.overview[${j}]`;

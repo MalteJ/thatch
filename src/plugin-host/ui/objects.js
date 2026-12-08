@@ -48,7 +48,7 @@ export function useObjects(kind, ns, { labelSelector, fieldSelector, enabled = t
 
 // useTableRows lists a kind as the server's Table, each row with its
 // object's metadata only.
-export function useTableRows(kind, ns, { labelSelector, fieldSelector, enabled = true } = {}) {
+export function useTableRows(kind, ns, { labelSelector, fieldSelector, enabled = true, includeObject = 'Metadata' } = {}) {
   const [state, setState] = useState({ table: null, rows: null, err: null, live: '' });
   const path = kind ? pathOf(kind, kind.namespaced ? ns : '') : '';
   useEffect(() => {
@@ -56,7 +56,7 @@ export function useTableRows(kind, ns, { labelSelector, fieldSelector, enabled =
     let alive = true;
     let stop = () => {};
     const first = async () => {
-      const t = await kube.table(path, { labelSelector, fieldSelector });
+      const t = await kube.table(path, { labelSelector, fieldSelector, includeObject });
       const seen = Date.now();
       (t.rows || []).forEach((r) => { r.seen = seen; });
       if (alive) setState((s) => ({ ...s, table: t, rows: t.rows || [], err: null }));
@@ -71,12 +71,12 @@ export function useTableRows(kind, ns, { labelSelector, fieldSelector, enabled =
         if (row) row.seen = Date.now();
         setState((s) => (s.rows ? { ...s, rows: applyEvent(s.rows, ev) } : s));
       }, {
-        resourceVersion: rv, table: true, relist: first, query: { labelSelector, fieldSelector },
+        resourceVersion: rv, table: true, relist: first, query: { labelSelector, fieldSelector, includeObject },
         onState: (live) => alive && setState((s) => ({ ...s, live })),
       });
     }, (e) => alive && setState({ table: null, rows: [], err: e, live: '' }));
     return () => { alive = false; stop(); };
-  }, [path, labelSelector, fieldSelector, enabled]);
+  }, [path, labelSelector, fieldSelector, enabled, includeObject]);
   return state;
 }
 
