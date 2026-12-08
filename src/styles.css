@@ -341,7 +341,6 @@ kbd { font: 500 10.5px/1 var(--sans); color: var(--muted); background: var(--pan
   :root { --side-w: 208px; }
   .topbar { padding: 0 var(--s3); grid-template-columns: auto minmax(120px, 1fr) auto; }
   .content { padding-left: var(--s5); padding-right: var(--s5); }
-  .grid2 { grid-template-columns: minmax(0, 1fr); } .span2 { grid-column: auto; }
   .cmdk-trigger .cmdk-hint { display: none; }
 }
 @media (max-width: 700px) { .app { grid-template-columns: 1fr; } .sidebar { display: none; } }
@@ -369,6 +368,7 @@ kbd { font: 500 10.5px/1 var(--sans); color: var(--muted); background: var(--pan
 .pane-foot { padding: 8px 14px; border-top: 1px solid var(--border-soft); }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
 .span2 { grid-column: span 2; }
+@media (max-width: 1100px) { .grid2 { grid-template-columns: minmax(0, 1fr); } .span2 { grid-column: auto; } }
 .search { display: flex; align-items: center; gap: 6px; color: var(--muted); }
 .search input { width: 320px; }
 .notice { display: flex; align-items: center; gap: 8px; background: rgba(var(--accent-rgb), .08); border: 1px solid rgba(var(--accent-rgb), .22); border-radius: var(--r); padding: 8px 12px; color: var(--text); }
@@ -531,10 +531,18 @@ td .code.secret { margin: 0; white-space: pre-wrap; word-break: break-all; max-h
 .obj-kind a { color: var(--muted); }
 .obj-kind a:hover { color: var(--text); }
 .obj-kind .sep { color: var(--faint); }
+.obj-name { font-family: var(--mono); font-weight: 600; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.obj-kind a { display: inline-flex; align-items: center; gap: 4px; }
+.obj-page { gap: var(--s3); }
+.obj-page > .tabs { margin-top: var(--s2); }
+.obj-page .grid2 { margin-top: var(--s2); }
+.facts-strip .skel { display: block; }
 .facts-strip { display: flex; flex-wrap: wrap; gap: 6px 28px; margin-top: var(--s3); padding: 0; }
 .facts-strip > div { display: grid; gap: 0; min-width: 0; max-width: 340px; }
 .facts-strip span { font-size: var(--fs-xs); color: var(--faint); font-weight: 500; }
 .facts-strip b { font-weight: 500; font-size: var(--fs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.facts-strip b * { font-size: inherit; color: inherit; }
+h3.gap { margin-top: var(--s5); }
 
 /* an object's events */
 .events { list-style: none; margin: 0; padding: 0; }
