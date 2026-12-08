@@ -420,6 +420,23 @@ impl Kube {
         self.save_settings()
     }
 
+    /// theme is the theme the windows last applied: `light`, `dark`, or
+    /// none for the system's.
+    pub fn theme(&self) -> Option<String> {
+        self.inner.settings.lock().unwrap().theme.clone()
+    }
+
+    pub fn set_theme(&self, theme: Option<&str>) -> Result<(), String> {
+        {
+            let mut s = self.inner.settings.lock().unwrap();
+            if s.theme.as_deref() == theme {
+                return Ok(());
+            }
+            s.theme = theme.map(str::to_string);
+        }
+        self.save_settings()
+    }
+
     /// plugin_enabled says whether an installed plugin is on.
     pub fn plugin_enabled(&self, id: &str) -> bool {
         !self.inner.settings.lock().unwrap().disabled_plugins.iter().any(|d| d == id)

@@ -2,14 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The commands of docs/bridge.md. A kube command takes its context from
-//! the label of the window that calls it, never from its arguments, so
-//! that a window reaches its own cluster and no other.
+//! the current binding of the window that calls it (bindings.rs), never
+//! from its arguments, so that a window reaches its own cluster and no
+//! other.
 
 use serde::Serialize;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Emitter, Manager, Runtime, State, Webview};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State, Theme, Webview};
 use thatch_kube::{ConnectResult, ContextsState, KubeRequest, KubeResponse, PrefsPatch, StreamEvent};
 
+use crate::bindings::is_context_window;
 use crate::state::{AppState, ExecLine};
 use crate::updater::UpdateState;
 use crate::windows;
@@ -38,17 +40,39 @@ pub struct WindowInfo {
     label: String,
 }
 
+/// window_info is a page's first call (`thatch.ready()`), and starts the
+/// page: what the page before it in this window started ends here.
 #[tauri::command]
 pub fn window_info<R: Runtime>(webview: Webview<R>, state: State<'_, AppState>) -> WindowInfo {
     let label = webview.label().to_string();
-    WindowInfo { context: state.context_of(&label).ok(), label }
+    WindowInfo { context: state.page(&label), label }
 }
 
-/// start_open is async, as every command that makes a window: one made
-/// in a synchronous command deadlocks on Windows.
+/// start_open shows the list of contexts: in the main window, in place;
+/// a window opened on request closes instead, and the main window shows.
+/// It is async, as every command that makes a window: one made in a
+/// synchronous command deadlocks on Windows.
 #[tauri::command]
-pub async fn start_open<R: Runtime>(app: AppHandle<R>) -> Res<()> {
-    windows::show_start(&app).map_err(|e| e.to_string())
+pub async fn start_open<R: Runtime>(webview: Webview<R>, state: State<'_, AppState>) -> Res<()> {
+    if is_context_window(webview.label()) {
+        return windows::close_context_window(&webview);
+    }
+    windows::switch(&webview, &state, None)
+}
+
+/// window_set_theme turns the calling window's native title bar to the
+/// theme its page applies (`'light'`, `'dark'`, or none for the system's),
+/// and makes the windows opened next with it.
+#[tauri::command]
+pub async fn window_set_theme<R: Runtime>(webview: Webview<R>, state: State<'_, AppState>, theme: Option<String>) -> Res<()> {
+    let t = match theme.as_deref() {
+        Some("light") => Some(Theme::Light),
+        Some("dark") => Some(Theme::Dark),
+        None => None,
+        Some(other) => return Err(format!("{other:?} is not a theme")),
+    };
+    windows::set_theme(&webview, &state, t)?;
+    state.kube().await.set_theme(theme.as_deref())
 }
 
 // --- Contexts ----------------------------------------------------------------
@@ -78,12 +102,17 @@ pub async fn contexts_set_prefs(state: State<'_, AppState>, name: String, prefs:
     state.kube().await.set_prefs(&name, &prefs)
 }
 
+/// contexts_open shows a context in the calling window, in place; with
+/// `new_window`, in a window of its own, or focuses the one open for it.
 #[tauri::command]
-pub async fn contexts_open<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>, name: String) -> Res<()> {
+pub async fn contexts_open<R: Runtime>(webview: Webview<R>, state: State<'_, AppState>, name: String, new_window: Option<bool>) -> Res<()> {
     if !state.kube().await.has_context(&name) {
         return Err(format!("There is no context {name}."));
     }
-    windows::open_context(&app, &state, &name)
+    if new_window.unwrap_or(false) {
+        return windows::open_context(webview.app_handle(), &state, &name);
+    }
+    windows::switch(&webview, &state, Some(&name))
 }
 
 // --- The window's cluster ------------------------------------------------------
@@ -91,32 +120,36 @@ pub async fn contexts_open<R: Runtime>(app: AppHandle<R>, state: State<'_, AppSt
 #[tauri::command]
 pub async fn cluster_connect<R: Runtime>(webview: Webview<R>, state: State<'_, AppState>) -> Res<ConnectResult> {
     let label = webview.label().to_string();
-    let context = state.context_of(&label)?;
-    let sink = state.exec_sink(&label);
+    let (context, generation) = state.current(&label)?;
+    let sink = state.exec_sink(&label, generation);
     Ok(state.kube().await.connect(&context, &sink).await)
 }
 
 #[tauri::command]
 pub async fn kube_request<R: Runtime>(webview: Webview<R>, state: State<'_, AppState>, req: KubeRequest) -> Res<KubeResponse> {
     let label = webview.label().to_string();
-    let context = state.context_of(&label)?;
-    let sink = state.exec_sink(&label);
+    let (context, generation) = state.current(&label)?;
+    let sink = state.exec_sink(&label, generation);
     Ok(state.kube().await.request(&context, &req, &sink).await)
 }
 
 /// kube_stream starts a stream and returns its id at once; the stream's
-/// events come over `on_event` until it ends or `kube_cancel` ends it.
+/// events come over `on_event` until it ends, `kube_cancel` ends it, or
+/// the window switches. An event is sent only while the window is still in
+/// the generation the stream was started in, so that nothing of it reaches
+/// the page of another context, even when it is on its way at the switch.
 #[tauri::command]
 pub async fn kube_stream<R: Runtime>(webview: Webview<R>, state: State<'_, AppState>, req: KubeRequest, on_event: Channel<StreamEvent>) -> Res<u64> {
     let label = webview.label().to_string();
-    let context = state.context_of(&label)?;
-    let sink = state.exec_sink(&label);
+    let (context, generation) = state.current(&label)?;
+    let sink = state.exec_sink(&label, generation);
     let kube = state.kube().await.clone();
-    let (id, cancel) = state.add_stream(&label);
+    let (id, cancel) = state.add_stream(&label, generation)?;
     let app = webview.app_handle().clone();
     tauri::async_runtime::spawn(async move {
-        kube.stream(&context, &req, &sink, &cancel, |e| on_event.send(e).is_ok()).await;
-        app.state::<AppState>().end_stream(id);
+        let st = app.state::<AppState>();
+        kube.stream(&context, &req, &sink, &cancel, |e| st.is_current(&label, generation) && on_event.send(e).is_ok()).await;
+        st.end_stream(id);
     });
     Ok(id)
 }

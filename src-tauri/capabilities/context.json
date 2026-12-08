@@ -1,18 +1,18 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "context",
-  "description": "A context's window: it reaches its own cluster, sees the contexts and their preferences, and may open another context's window or the start window. It cannot add or remove kubeconfigs.",
+  "description": "A window opened on request for a context: it reaches its own cluster, sees the contexts and their preferences, switches to another context, and may open another context's window or go back to the main window. It cannot add or remove kubeconfigs, nor install, remove, or turn plugins on or off.",
   "windows": ["ctx-*"],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
-    "core:window:allow-set-theme",
     {
       "identifier": "opener:allow-open-url",
       "allow": [{ "url": "https://*" }]
     },
     "allow-app-info",
     "allow-window-info",
+    "allow-window-set-theme",
     "allow-start-open",
     "allow-contexts-list",
     "allow-contexts-set-prefs",

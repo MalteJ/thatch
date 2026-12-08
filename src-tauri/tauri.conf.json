@@ -38,7 +38,7 @@
         "form-action": "'none'",
         "frame-src": "'none'"
       },
-      "capabilities": ["start", "context"]
+      "capabilities": ["main", "context"]
     }
   },
   "bundle": {

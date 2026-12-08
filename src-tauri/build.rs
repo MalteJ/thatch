@@ -9,6 +9,7 @@ const COMMANDS: &[&str] = &[
     "app_info",
     "window_info",
     "start_open",
+    "window_set_theme",
     "contexts_list",
     "contexts_add_file",
     "contexts_add_text",
