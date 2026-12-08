@@ -32,7 +32,8 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .manage(AppState::default())
         .register_asynchronous_uri_scheme_protocol(plugin_host::SCHEME, plugin_host::protocol)
-        .invoke_handler(tauri::generate_handler![
+        // No command runs for an invoke from a plugin's origin (plugin_host.rs).
+        .invoke_handler(plugin_host::guard(tauri::generate_handler![
             commands::app_info,
             commands::window_info,
             commands::start_open,
@@ -60,7 +61,7 @@ pub fn run() {
             plugin_host::plugins_grant,
             plugin_host::plugin_kube_request,
             plugin_host::plugin_kube_stream,
-        ])
+        ]))
         .setup(|app| {
             let handle = app.handle().clone();
             let data_dir = app.path().app_data_dir()?;
