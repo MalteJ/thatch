@@ -218,10 +218,16 @@ directories `THATCH_DEV_PLUGINS` names (`vite.config.js`).
 A frame reaches the window only with `postMessage`, the RPC that
 `src/plugin-host/frames.js` describes; its requests go through
 `src/plugin-host/relay.js` and then the backend, both of which check the
-plugin's permissions. Tauri's IPC is not open to a frame: its init
-scripts, with `__TAURI_INTERNALS__` and the invoke key, run only in the
-main frame, and on Windows the frame's CSP blocks `ipc.localhost`. On
-Linux, WebKitGTK's `ipc` message handler is reachable from a frame, so
-the invoke key is the last line: the window's code must never hand
-`__TAURI_INTERNALS__` or the key to a frame.
+plugin's permissions. Tauri's IPC is not open to a frame
+(`src-tauri/src/plugin_host.rs`): its init scripts, with
+`__TAURI_INTERNALS__` and the invoke key, run only in the main frame;
+every document of the protocol is sandboxed by its CSP (`sandbox
+allow-scripts`), so its origin is opaque even outside a sandboxed iframe,
+and Tauri refuses an invoke with `Origin: null`; its `connect-src 'none'`
+blocks `ipc:` besides; the app's commands refuse an invoke whose `Origin`
+or `Referer` is `thatch-plugin://…`, `http(s)://thatch-plugin.localhost`
+or `null`. On Linux, WebKitGTK gives the `ipc` script message handler to
+every frame, and Tauri sees the page's URL for its messages, not the
+frame's; so the handler is unregistered: Tauri's scripts invoke over the
+`ipc` protocol, and the handler was only their fallback.
 

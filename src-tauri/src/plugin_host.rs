@@ -15,8 +15,8 @@
 use std::collections::BTreeMap;
 
 use serde::Serialize;
-use tauri::http::{Request, Response};
-use tauri::ipc::Channel;
+use tauri::http::{HeaderMap, Request, Response, header};
+use tauri::ipc::{Channel, Invoke};
 use tauri::{AppHandle, Manager, Runtime, State, UriSchemeContext, UriSchemeResponder, Webview};
 use thatch_kube::request::Query;
 use thatch_kube::{KubeRequest, KubeResponse, StreamEvent};
@@ -51,17 +51,98 @@ pub fn is_frame_url(url: &url::Url) -> bool {
 /// requests to the protocol; WebKitGTK answers those only for a scheme
 /// registered as CORS-enabled, which wry does not do for custom schemes.
 /// Elsewhere the protocol's `Access-Control-Allow-Origin: *` is enough.
+///
+/// And it takes the `ipc` script message handler away on WebKitGTK. WebKit
+/// gives such a handler to every frame of the page, and wry hands Tauri a
+/// message with the page's URL, not the frame's (wry webkitgtk
+/// attach_ipc_handler), so neither Tauri nor `guard` could tell a frame's
+/// message from the window's: only the invoke key would stand in its way.
+/// Tauri's scripts invoke over the `ipc` protocol, whose `Origin` tells
+/// the frame apart; the handler is only their fallback when that protocol
+/// fails, which the app's CSP (`connect-src ipc:`) does not let happen.
 pub fn allow_frames<R: Runtime>(window: &tauri::WebviewWindow<R>) {
     #[cfg(target_os = "linux")]
     let _ = window.with_webview(|w| {
-        use webkit2gtk::{SecurityManagerExt, WebContextExt, WebViewExt};
-        if let Some(sm) = w.inner().context().and_then(|c| c.security_manager()) {
+        use webkit2gtk::{SecurityManagerExt, UserContentManagerExt, WebContextExt, WebViewExt};
+        let view = w.inner();
+        if let Some(sm) = view.context().and_then(|c| c.security_manager()) {
             sm.register_uri_scheme_as_cors_enabled(SCHEME);
+        }
+        if let Some(m) = view.user_content_manager() {
+            m.unregister_script_message_handler("ipc");
         }
     });
     #[cfg(not(target_os = "linux"))]
     let _ = window;
 }
+
+// --- No IPC for frames ----------------------------------------------------------
+//
+// Tauri admits an invoke by its invoke key, which its scripts hold in the
+// window's top frame only (tauri manager/webview.rs: main-frame scripts),
+// and by its origin (tauri webview/mod.rs, Webview::on_message): over the
+// `ipc` protocol that is the `Origin` header (ipc/protocol.rs,
+// parse_invoke_request), deemed local when it is the app's or that of a
+// custom protocol the app registered, as `thatch-plugin` is; capabilities
+// then hold for a local origin as for the window. So a plugin's documents
+// must never get the protocol's origin, nor any way to invoke:
+//
+// - every document the protocol serves is sandboxed by its CSP
+//   (FRAME_SANDBOX), of an opaque origin in whatever frame it is: Tauri
+//   refuses `Origin: null` before any command, its own plugins' included;
+// - the same CSP's `connect-src 'none'` keeps a frame from fetching `ipc:`;
+// - the app's commands refuse an invoke whose `Origin` or `Referer` is a
+//   plugin's, should one get there (`guard`);
+// - on WebKitGTK the `ipc` script message handler, which every frame of
+//   the page could post to, is taken away (`allow_frames`).
+
+/// is_plugin_origin says whether an origin (or a URL) is a plugin's: the
+/// protocol's, in either form, or an opaque one (`null`), which in Thatch
+/// only a sandboxed document has. One that cannot be read counts as one.
+pub fn is_plugin_origin(origin: &str) -> bool {
+    let o = origin.trim();
+    if o.eq_ignore_ascii_case("null") {
+        return true;
+    }
+    match url::Url::parse(o) {
+        Ok(u) => match u.scheme() {
+            SCHEME => true,
+            "http" | "https" => u.host_str().is_some_and(|h| h.trim_end_matches('.') == "thatch-plugin.localhost"),
+            _ => false,
+        },
+        Err(_) => true,
+    }
+}
+
+/// refused_invoke says why an invoke with these headers is refused, if it
+/// is: when its `Origin` or `Referer` is a plugin's.
+pub fn refused_invoke(headers: &HeaderMap) -> Option<String> {
+    for name in [header::ORIGIN, header::REFERER] {
+        for v in headers.get_all(&name) {
+            if v.to_str().map_or(true, is_plugin_origin) {
+                return Some(format!("no IPC for plugins: the {name} of this call is a plugin's"));
+            }
+        }
+    }
+    None
+}
+
+/// guard wraps the app's commands: an invoke from a plugin's origin is
+/// refused before any of them runs.
+pub fn guard<R: Runtime>(commands: impl Fn(Invoke<R>) -> bool + Send + Sync + 'static) -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
+    move |invoke: Invoke<R>| {
+        if let Some(why) = refused_invoke(invoke.message.headers()) {
+            tracing::warn!("{}: {why}", invoke.message.command());
+            invoke.resolver.reject(why);
+            return true;
+        }
+        commands(invoke)
+    }
+}
+
+/// FRAME_SANDBOX is added to the protocol's CSP: every document it serves
+/// is sandboxed, of an opaque origin, also outside a sandboxed frame.
+const FRAME_SANDBOX: &str = "sandbox allow-scripts";
 
 /// grants are the person's grants, beside the app's settings.
 pub fn grants(state: &AppState) -> Grants {
@@ -243,6 +324,7 @@ pub fn protocol<R: Runtime>(ctx: UriSchemeContext<'_, R>, request: Request<Vec<u
         };
         let mut b = Response::builder().status(s.status).header("Content-Type", s.content_type);
         for (k, v) in s.headers {
+            let v = if k.eq_ignore_ascii_case("Content-Security-Policy") { format!("{v}; {FRAME_SANDBOX}") } else { v };
             b = b.header(k, v);
         }
         responder.respond(b.body(s.body).unwrap_or_else(|_| Response::new(Vec::new())));
@@ -263,5 +345,47 @@ mod tests {
         assert!(!is_frame_url(&u("thatch-plugin://evil/x")));
         assert!(!is_frame_url(&u("thatch-plugin://localhost/maltej.feos/page.html")));
         assert!(!is_frame_url(&u("thatch-plugin://localhost/maltej.feos/x/.thatch-frame.html")));
+    }
+
+    #[test]
+    fn knows_plugins_origins() {
+        for o in [
+            "null",
+            "NULL",
+            "thatch-plugin://localhost",
+            "thatch-plugin://localhost/maltej.feos/.thatch-frame.html",
+            "thatch-plugin://evil",
+            "http://thatch-plugin.localhost",
+            "https://thatch-plugin.localhost/x",
+            "http://thatch-plugin.localhost./x",
+            "not a url",
+        ] {
+            assert!(is_plugin_origin(o), "{o}");
+        }
+        for o in ["tauri://localhost", "http://tauri.localhost", "http://localhost:5173", "ipc://localhost", "http://thatch-plugin.localhost.evil.io"] {
+            assert!(!is_plugin_origin(o), "{o}");
+        }
+    }
+
+    #[test]
+    fn refuses_plugins_invokes() {
+        let h = |pairs: &[(header::HeaderName, &str)]| {
+            let mut m = HeaderMap::new();
+            for (k, v) in pairs {
+                m.append(k, v.parse().unwrap());
+            }
+            m
+        };
+        assert!(refused_invoke(&h(&[])).is_none());
+        assert!(refused_invoke(&h(&[(header::ORIGIN, "tauri://localhost")])).is_none());
+        assert!(refused_invoke(&h(&[(header::ORIGIN, "http://tauri.localhost"), (header::REFERER, "http://tauri.localhost/#/x")])).is_none());
+        assert!(refused_invoke(&h(&[(header::ORIGIN, "null")])).is_some());
+        assert!(refused_invoke(&h(&[(header::ORIGIN, "thatch-plugin://localhost")])).is_some());
+        assert!(refused_invoke(&h(&[(header::ORIGIN, "http://thatch-plugin.localhost")])).is_some());
+        assert!(refused_invoke(&h(&[(header::ORIGIN, "tauri://localhost"), (header::REFERER, "thatch-plugin://localhost/a.b/.thatch-frame.html")])).is_some());
+        assert!(refused_invoke(&h(&[(header::ORIGIN, "tauri://localhost"), (header::ORIGIN, "null")])).is_some());
+        let mut bad = HeaderMap::new();
+        bad.insert(header::ORIGIN, tauri::http::HeaderValue::from_bytes(b"\xff").unwrap());
+        assert!(refused_invoke(&bad).is_some());
     }
 }
