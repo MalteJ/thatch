@@ -118,7 +118,7 @@ export async function dryRun(plugin, planned) {
       // there yet: it checks it when the namespace is made, in order.
       r.after = c.body;
       r.note = `${c.ns} is made first: the server checks this when it is there`;
-      r.diff = diff(null, c.body);
+      r.diff = diff(null, c.body, { body: c.body });
       r.title = `Create ${c.kind.kind} ${c.ns}/${c.name}`;
       r.apiVersion = apiVersionOf(c.kind);
       r.finalizers = [];
@@ -147,7 +147,7 @@ export async function dryRun(plugin, planned) {
         r.note = 'it is there already: left as it is';
       } else r.error = e;
     }
-    r.diff = diff(r.before, r.after);
+    r.diff = diff(r.before, r.after, { body: c.body });
     r.title = r.exists ? `${c.kind.kind} ${c.ns ? c.ns + '/' : ''}${c.name}` : `${c.op === 'create' ? 'Create' : c.op === 'patch' ? 'Change' : 'Delete'} ${c.kind.kind} ${c.ns ? c.ns + '/' : ''}${c.name || (c.body && c.body.metadata && c.body.metadata.generateName) || ''}`;
     r.apiVersion = apiVersionOf(c.kind);
     out.push(r);

@@ -28,7 +28,7 @@ const OUTCOME = {
 export function cardModel(item) {
   const d = item.data || {};
   if (item.kind === 'change') {
-    const df = diff(d.before || null, d.after || null);
+    const df = diff(d.before || null, d.after || null, { body: d.body });
     return {
       icon: d.op === 'delete' ? 'trash' : d.op === 'create' ? 'plus' : 'layers',
       title: d.title || `${d.op} ${d.kind} ${d.name}`,

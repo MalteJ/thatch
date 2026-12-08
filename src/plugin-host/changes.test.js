@@ -70,10 +70,8 @@ describe('the diff', () => {
     // only in the diff: the server's answer itself is as it was
     expect(answer.metadata.uid).toBe('u-1');
     expect(answer.status).toEqual({});
-    // a status with something in it stays
-    expect(diff(null, { ...answer, status: { phase: 'Active' } }).lines.map((l) => l.text).join('\n')).toContain('phase: Active');
-    // a change keeps them: they are what changed
-    expect(diff({ metadata: { resourceVersion: '1' } }, { metadata: { resourceVersion: '2' } }).added).toBe(1);
+    // a status the server filled in is not the person's either
+    expect(diff(null, { ...answer, status: { phase: 'Active' } }).lines.map((l) => l.text).join('\n')).not.toContain('phase: Active');
   });
 });
 
@@ -110,7 +108,7 @@ describe('a change', () => {
     ]);
     expect(calls[1].contentType).toBe('application/merge-patch+json');
     expect(calls[1].body.metadata.resourceVersion).toBe('7');
-    expect(r.diff.lines.filter((l) => l.op !== ' ').map((l) => l.op + l.text.trim())).toEqual(['-resourceVersion: "7"', '+resourceVersion: "8"', '-pauseAfter: "30m"', '+pauseAfter: "1s"']);
+    expect(r.diff.lines.filter((l) => l.op !== ' ').map((l) => l.op + l.text.trim())).toEqual(['-pauseAfter: "30m"', '+pauseAfter: "1s"']);
     calls.length = 0;
     const done = await apply(plugin, [r]);
     expect(calls).toHaveLength(1);
