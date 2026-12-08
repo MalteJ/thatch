@@ -15,6 +15,7 @@ import { ObjectPage } from './ObjectPage.jsx';
 import { PluginsDialog, usePlugins } from './Plugins.jsx';
 import { active } from '../plugins.js';
 import { newWindowKey, openContext, openStart } from './open.js';
+import { PaletteButton } from './CommandPalette.jsx';
 
 // ContextApp is a context's window: it connects to the cluster, and then
 // shows its kinds, their lists and their objects.
@@ -200,7 +201,7 @@ function TopBar() {
   return (
     <header className={'topbar' + (color ? ' colored' : '')} style={color ? { '--ctx': color } : undefined}>
       <NsPicker />
-      <span className="spacer" />
+      <PaletteButton />
       <ClusterMenu />
     </header>
   );
@@ -229,7 +230,7 @@ function NsPicker() {
     <div className="switcher" ref={ref}>
       <button className={'switch' + (open ? ' on' : '')} onClick={() => setOpen(!open)} title="The namespace">
         <Icon name={ns === ALL ? 'layers' : 'building'} size={15} />
-        <span className="switch-name mono">{ns === ALL ? 'all namespaces' : ns}</span>
+        <span className="switch-name">{ns === ALL ? 'All namespaces' : ns}</span>
         <Icon name="chevronDown" size={14} />
       </button>
       {open && (
@@ -239,11 +240,11 @@ function NsPicker() {
             onKeyDown={(e) => { if (e.key === 'Enter' && valid) go(names.includes(typed) || nss.canList === false ? typed : names[0] || typed); }} />
           <div className="switch-list">
             <button className={'switch-item' + (ns === ALL ? ' on' : '')} onClick={() => go(ALL)}>
-              <Icon name="layers" size={14} /> all namespaces
+              <Icon name="layers" size={14} /> All namespaces
             </button>
             {names.map((n) => (
               <button key={n} className={'switch-item' + (n === ns ? ' on' : '')} onClick={() => go(n)}>
-                <Icon name="building" size={14} /> <span className="mono">{n}</span>
+                <Icon name="building" size={14} /> <span>{n}</span>
               </button>
             ))}
             {typed && valid && !names.includes(typed) && (
@@ -274,6 +275,12 @@ function ClusterMenu() {
   const { context, info, conn } = React.useContext(ClusterCtx);
   const [open, setOpen] = useState(false);
   const [showPlugins, setShowPlugins] = useState(false);
+  // The command palette's "Plugins…" opens them here.
+  useEffect(() => {
+    const show = () => setShowPlugins(true);
+    window.addEventListener('thatch:plugins', show);
+    return () => window.removeEventListener('thatch:plugins', show);
+  }, []);
   const [up, setUp] = useState(null);
   const [version, setVersion] = useState('');
   const [err, setErr] = useState('');
@@ -302,7 +309,7 @@ function ClusterMenu() {
       <button className={'user-btn ctx-btn' + (open ? ' on' : '')} onClick={() => setOpen(!open)}
         title={`${context}\n${conn.server}${user ? '\n' + user : ''}`} style={color ? { '--ctx': color } : undefined}>
         <span className={'avatar' + (color ? ' colored' : '')}>{(context[0] || '?').toUpperCase()}</span>
-        <span className="user-name mono">{context}</span>
+        <span className="user-name">{context}</span>
         {readOnly && <span className="chip ro" title="This context is marked read-only: the window offers no change."><Icon name="lock" size={10} /> read-only</span>}
         <Icon name="chevronDown" size={14} />
       </button>
@@ -311,10 +318,10 @@ function ClusterMenu() {
           <div className="menu-head menu-here" style={color ? { '--ctx': color } : undefined}>
             <span className={'ctx-stripe' + (color ? ' on' : '')} />
             <div className="menu-here-text">
-              <div className="mono strong break">{context}</div>
-              <div className="small muted break mono">{conn.server}</div>
-              <div className="small muted mono">Kubernetes {conn.version}</div>
-              <div className="small muted break mono">{user || <>user: {info ? info.user : '—'}</>}</div>
+              <div className="strong break">{context}</div>
+              <div className="small muted break">{conn.server}</div>
+              <div className="small muted">Kubernetes {conn.version}</div>
+              <div className="small muted break">{user ? <span className="mono">{user}</span> : <>user: <span className="mono">{info ? info.user : '—'}</span></>}</div>
               {groups.length > 0 && <div className="small muted break">groups: {groups.join(', ')}</div>}
             </div>
           </div>
