@@ -22,7 +22,7 @@
     "engines": {
       "type": "object",
       "required": ["thatch"],
-      "properties": { "thatch": { "description": "A semver range, e.g. >=0.2.0.", "type": "string" } }
+      "properties": { "thatch": { "description": "The versions of Thatch it works with, a semver range: >=0.2.0, ^0.2, ~0.2.1, 0.2.x, >=0.2.0 <0.4.0, a || b. Thatch installs and activates it only when its own version is in it; else it says which it needs.", "type": "string" } }
     },
     "activation": {
       "type": "object",
@@ -56,7 +56,7 @@
       "type": "string", "minLength": 1
     },
     "template": {
-      "description": "Text with {{ expressions }}: object.… (the object now), started.… (the object as the action began), answers.…, result.… (the last change's answer), ns, kind.apiVersion, now; filters after |: default:x, int, number, lines, list, names, keyValues, lower, upper, trim, json, bool, orNull.",
+      "description": "Text with {{ expressions }}: object.… (the object now), started.… (the object as the action began), answers.…, result.… (the last change's answer), ns, kind.apiVersion, now; filters after |: default:x, int, number, lines, list, names, keyValues, lower, upper, trim, json, bool, orNull, fromJson (a JSON text's value), get:'.a.b' (a path into the value).",
       "type": "string"
     },
     "tone": { "enum": ["good", "wait", "warn", "sleep", "bad", "off"] },
@@ -225,6 +225,21 @@
         "columns": { "type": "array", "items": { "$ref": "#/$defs/column" } },
         "status": { "description": "The first rule that holds says the object's tone and words.", "type": "array", "items": { "$ref": "#/$defs/statusRule" } },
         "relations": { "type": "array", "items": { "$ref": "#/$defs/relation" } },
+        "notices": {
+          "description": "Said above an object's page while their when holds and no action runs on it: something left as it should not be, with the action that sets it right.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["when", "title"],
+            "properties": {
+              "when": { "$ref": "#/$defs/predicate" },
+              "title": { "$ref": "#/$defs/template" },
+              "text": { "$ref": "#/$defs/template" },
+              "tone": { "$ref": "#/$defs/tone" },
+              "action": { "description": "One of the plugin's actions' ids, offered in the notice (its on may be just notice).", "type": "string" }
+            }
+          }
+        },
         "layout": {
           "type": "object",
           "properties": {
@@ -331,12 +346,17 @@
         "icon": { "type": "string" },
         "description": { "type": "string" },
         "kinds": { "description": "The kinds whose pages and rows it is on.", "type": "array", "items": { "$ref": "#/$defs/groupKind" } },
-        "on": { "type": "array", "items": { "enum": ["page", "row", "perspective"] } },
+        "on": { "type": "array", "items": { "enum": ["page", "row", "perspective", "notice"] } },
         "entries": { "description": "The perspective entries it is on.", "type": "array", "items": { "type": "string" } },
         "when": { "description": "It is offered for objects of which this holds.", "$ref": "#/$defs/predicate" },
         "danger": { "type": "boolean" },
         "first": { "description": "It comes first among the kind's actions.", "type": "boolean" },
-        "steps": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/step" } }
+        "steps": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/step" } },
+        "finally": {
+          "description": "Change steps that put back what the steps changed for a while. Once one of its changes was made, they run when the flow ends, however it ends (done, stopped, timed out, failed or closed), without asking: each is a dry run and then the change, on the object as it is then, tried again on a conflict. A window that goes away cannot run them: a kind's notice says what was left.",
+          "type": "array",
+          "items": { "allOf": [{ "$ref": "#/$defs/step" }, { "properties": { "type": { "const": "change" } } }] }
+        }
       }
     },
     "contributions": {

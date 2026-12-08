@@ -14,7 +14,8 @@
 //                                   keyValues ([{ name, value }]), lower,
 //                                   upper, trim, json, bool, orNull (null
 //                                   when empty: a merge patch removes the
-//                                   field)
+//                                   field), fromJson (a JSON text's value),
+//                                   get:'.a.b' (a path into the value)
 //   {{ 'text' }}                    a string
 //
 // renderText makes text: a value that is missing is empty. renderObject
@@ -23,7 +24,7 @@
 // is missing or empty is left out, with the objects that are then empty.
 // A literal null stays: in a merge patch it removes a field.
 
-import { get } from './jsonpath.js';
+import { get, shape } from './jsonpath.js';
 
 const EXPR = /\{\{\s*([\s\S]*?)\s*\}\}/g;
 const WHOLE = /^\{\{\s*([\s\S]*?)\s*\}\}$/;
@@ -83,6 +84,14 @@ const FILTERS = {
   upper: (v) => (empty(v) ? v : String(v).toUpperCase()),
   trim: (v) => (typeof v === 'string' ? v.trim() : v),
   json: (v) => JSON.stringify(v === undefined ? null : v),
+  fromJson: (v) => {
+    if (typeof v !== 'string' || !v.trim()) return undefined;
+    try { return JSON.parse(v); } catch { return undefined; }
+  },
+  get: (v, path) => {
+    if (v == null || typeof v !== 'object' || !shape(path || '')) return undefined;
+    return get(v, path);
+  },
   bool: (v) => (empty(v) ? undefined : v === true || v === 'true' || v === 'on' || v === 1),
 };
 

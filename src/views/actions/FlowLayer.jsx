@@ -31,7 +31,31 @@ export function updateFlow(id, obj) {
 
 export const flowRunning = (id) => !!running && running.id === id;
 
+// An action's finally steps may go on after its dialog closed: until they
+// are done, its object is still in its hands.
+const finishing = new Map(); // uid → count
+export function trackFinally(uid, promise) {
+  if (!uid) return promise;
+  finishing.set(uid, (finishing.get(uid) || 0) + 1);
+  emit();
+  const end = () => {
+    const n = (finishing.get(uid) || 1) - 1;
+    if (n) finishing.set(uid, n); else finishing.delete(uid);
+    emit();
+  };
+  promise.then(end, end);
+  return promise;
+}
+
 const subscribe = (cb) => { listeners.add(cb); return () => listeners.delete(cb); };
+
+// busyWith says whether an action runs on an object (its uid), in its
+// dialog or in its finally steps.
+export const busyWith = (uid) => !!uid && ((!!running && !!running.obj && running.obj.metadata.uid === uid) || finishing.has(uid));
+
+export function useBusyWith(uid) {
+  return useSyncExternalStore(subscribe, () => busyWith(uid));
+}
 
 export function FlowLayer() {
   const r = useSyncExternalStore(subscribe, () => running);

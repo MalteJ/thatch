@@ -98,3 +98,12 @@ th.act-col, td.act-cell { width: 44px; text-align: right; }
 .grant-dialog .dialog-foot { position: sticky; bottom: -16px; background: var(--panel); padding-bottom: 12px; margin-bottom: -12px; }
 .grant-dialog h3 { margin: 6px 0 0; }
 .grant-who p { margin-top: 6px; }
+
+/* A kind's notices, above an object's page */
+.plugin-notice { display: flex; gap: 10px; align-items: center; margin: 0 0 14px; padding: 10px 14px; border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 11%, transparent); }
+.plugin-notice > .icon { color: var(--warn); flex: none; }
+.plugin-notice.tone-bad { border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.plugin-notice.tone-bad > .icon { color: var(--danger); }
+.plugin-notice-body { flex: 1; display: grid; gap: 2px; }
+.plugin-notice .actions-bar { flex: none; }

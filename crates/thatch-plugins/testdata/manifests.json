@@ -1282,7 +1282,7 @@
     "contributions.actions[0].steps is not a list of steps",
     "contributions.actions[1].id is there twice",
     "contributions.actions[1].kinds is not a list of { group, kind }",
-    "contributions.actions[1].on is not a list of page, row, perspective",
+    "contributions.actions[1].on is not a list of page, row, perspective, notice",
     "contributions.actions[1].entries is not a list of perspective entries",
     "contributions.actions[1].when tests nothing",
     "contributions.actions[1].steps[0].type is not one of explain, ask, check, change, follow",
@@ -1480,6 +1480,216 @@
    },
    "problems": [
     "contributions.kinds[0].status[0].when.matches is not a regular expression"
+   ]
+  },
+  {
+   "why": "notices and finally, fine",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "kinds": [
+      {
+       "group": "widgets.acme.io",
+       "kind": "Widget",
+       "notices": [
+        {
+         "when": {
+          "path": ".metadata.annotations['acme.io/left']",
+          "exists": true
+         },
+         "title": "Left as it should not be",
+         "text": "{{ object.metadata.name }}",
+         "tone": "warn",
+         "action": "fix"
+        }
+       ]
+      }
+     ],
+     "actions": [
+      {
+       "id": "shorten",
+       "title": "Shorten",
+       "kinds": [
+        {
+         "group": "widgets.acme.io",
+         "kind": "Widget"
+        }
+       ],
+       "steps": [
+        {
+         "type": "change",
+         "objects": [
+          {
+           "op": "patch",
+           "patch": {
+            "spec": {
+             "x": "{{ started.spec.x | orNull }}"
+            }
+           }
+          }
+         ]
+        }
+       ],
+       "finally": [
+        {
+         "type": "change",
+         "objects": [
+          {
+           "op": "patch",
+           "patch": {
+            "spec": {
+             "x": "{{ started.spec.x | orNull }}"
+            }
+           }
+          }
+         ],
+         "title": "Put back"
+        }
+       ]
+      },
+      {
+       "id": "fix",
+       "title": "Fix",
+       "on": [
+        "notice"
+       ],
+       "kinds": [
+        {
+         "group": "widgets.acme.io",
+         "kind": "Widget"
+        }
+       ],
+       "steps": [
+        {
+         "type": "change",
+         "objects": [
+          {
+           "op": "patch",
+           "patch": {
+            "spec": {
+             "x": "{{ started.spec.x | orNull }}"
+            }
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "problems": []
+  },
+  {
+   "why": "notices and finally of the wrong shape",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "contributions": {
+     "kinds": [
+      {
+       "group": "widgets.acme.io",
+       "kind": "Widget",
+       "notices": [
+        {
+         "when": {
+          "path": ".a"
+         }
+        },
+        {
+         "title": "x",
+         "when": {
+          "nothing": 1
+         },
+         "tone": "loud",
+         "text": 3,
+         "action": "nope"
+        },
+        {
+         "title": "y",
+         "when": {
+          "path": ".a"
+         },
+         "action": 4
+        }
+       ]
+      }
+     ],
+     "actions": [
+      {
+       "id": "shorten",
+       "title": "Shorten",
+       "kinds": [
+        {
+         "group": "widgets.acme.io",
+         "kind": "Widget"
+        }
+       ],
+       "steps": [
+        {
+         "type": "change",
+         "objects": [
+          {
+           "op": "patch",
+           "patch": {
+            "spec": {
+             "x": "{{ started.spec.x | orNull }}"
+            }
+           }
+          }
+         ]
+        }
+       ],
+       "finally": [
+        {
+         "type": "follow",
+         "until": {
+          "path": ".a"
+         }
+        },
+        {
+         "type": "change",
+         "objects": []
+        }
+       ],
+       "on": [
+        "menu"
+       ]
+      }
+     ]
+    }
+   },
+   "problems": [
+    "contributions.kinds[0].notices[0] has no title",
+    "contributions.kinds[0].notices[1].when tests nothing",
+    "contributions.kinds[0].notices[1].text is not a string",
+    "contributions.kinds[0].notices[1].tone is not one of good, wait, warn, sleep, bad, off",
+    "contributions.kinds[0].notices[2].action is not an action's id",
+    "contributions.actions[0].on is not a list of page, row, perspective, notice",
+    "contributions.actions[0].finally[0] is not a change",
+    "contributions.actions[0].finally[1].objects is not a list of changes",
+    "contributions.kinds[0].notices[1].action is not one of its actions"
    ]
   }
  ]

@@ -69,6 +69,12 @@ The first release that someone installs on Windows and uses.
 - [ ] The FeOS plugin, in `MalteJ/thatch-plugin-feos`: the perspective,
   sandboxes with the door, templates, tenants and credentials, with their
   guided actions. Published as `maltej.feos`.
+- [ ] FeOS: native requests to pause, hibernate and wake a sandbox (for
+  example an annotation `sandbox.feos.neonephos.org/request`), so that
+  Thatch does not have to shorten its idle times for *Pause now* and
+  *Hibernate now* and put them back after (the plugin's `finally`, with
+  the note `thatch-plugin-feos.maltej.github.io/idle-before`). In
+  gardener-feos.
 - [ ] feos-admin takes the shared views from the plugin.
 
 ## Later
