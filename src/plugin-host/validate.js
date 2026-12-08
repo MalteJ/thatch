@@ -199,7 +199,7 @@ function stepProblems(s, at, hasMain) {
   if (s.type === 'follow') {
     if (s.until === undefined && s.gone !== true) p.push(`${at} has neither until nor gone`);
     if (s.until !== undefined) p.push(...predicateProblems(s.until, `${at}.until`));
-    // a duration, or (Thatch 0.4.1) a template that gives one
+    // a duration, or (Thatch 0.4.2) a template that gives one
     if (s.timeout !== undefined && !(isStr(s.timeout) && (/^(\d+(\.\d+)?(ms|s|m|h))+$/.test(s.timeout) || s.timeout.includes('{{')))) p.push(`${at}.timeout is not a duration`);
     if (s.progress !== undefined && !shape(s.progress)) p.push(`${at}.progress is not a JSONPath`);
     if (s.afterChange !== undefined && !(s.afterChange === 'generation' || shape(s.afterChange))) p.push(`${at}.afterChange is not generation nor a JSONPath`);

@@ -119,7 +119,7 @@ export function suggestionOf(entry, groups) {
 }
 
 // pageActions are what a marketplace plugin's page offers, in the
-// dialog's foot (Thatch 0.4.1): { installed } when its newest version is
+// dialog's foot (Thatch 0.4.2): { installed } when its newest version is
 // installed; else { main } (Install or Update to the newest released
 // version, disabled with why when it needs another Thatch), { thatch }
 // (how to get a Thatch it fits: restart into the update that is ready,

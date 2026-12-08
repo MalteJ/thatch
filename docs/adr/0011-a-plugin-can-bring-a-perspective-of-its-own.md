@@ -291,7 +291,7 @@ take a Thatch before 0.4.0 (as for 0.3.0 above); the rest is read by
   JSONPath template, read by `when` and `title` as `lookup.<as>` (a
   Shoot's Kubernetes version's `expirationDate` in its CloudProfile).
 
-### Contract changes 0.4.1
+### Contract changes 0.4.2
 
 - **A kind's list columns are added** to the server's (its Table's), after
   the name, instead of taking their place. A column takes the place of a
