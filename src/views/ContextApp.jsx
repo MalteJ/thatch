@@ -15,6 +15,7 @@ import { ObjectPage } from './ObjectPage.jsx';
 import { PluginsDialog, usePlugins } from './Plugins.jsx';
 import { active } from '../plugins.js';
 import { newWindowKey, openContext, openStart } from './open.js';
+import { initial } from './initial.js';
 import { PaletteButton } from './CommandPalette.jsx';
 
 // ContextApp is a context's window: it connects to the cluster, and then
@@ -308,7 +309,7 @@ function ClusterMenu() {
     <div className="usermenu" ref={ref}>
       <button className={'user-btn ctx-btn' + (open ? ' on' : '')} onClick={() => setOpen(!open)}
         title={`${context}\n${conn.server}${user ? '\n' + user : ''}`} style={color ? { '--ctx': color } : undefined}>
-        <span className={'avatar' + (color ? ' colored' : '')}>{(context[0] || '?').toUpperCase()}</span>
+        <span className={'avatar' + (color ? ' colored' : '')}>{initial(context)}</span>
         <span className="user-name">{context}</span>
         {readOnly && <span className="chip ro" title="This context is marked read-only: the window offers no change."><Icon name="lock" size={10} /> read-only</span>}
         <Icon name="chevronDown" size={14} />
