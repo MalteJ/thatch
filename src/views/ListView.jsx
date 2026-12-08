@@ -260,7 +260,7 @@ export function ListView({ kind, ns, search }) {
 }
 
 // Skeleton stands in for a list while it loads, in the list's shape.
-function Skeleton() {
+export function Skeleton() {
   const widths = [[46, 14, 10, 12], [38, 16, 10, 12], [52, 12, 10, 10], [42, 18, 10, 12], [34, 14, 10, 12], [48, 12, 10, 10]];
   return (
     <section className="pane" aria-busy="true" aria-label="Loading">

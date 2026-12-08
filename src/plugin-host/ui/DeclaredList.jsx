@@ -13,9 +13,9 @@ import { objectPath } from '../../routes.js';
 import { cellText, columns, rowTone, rowUid, statusColumn } from '../../tables.js';
 import { profileFor } from '../../profiles/index.js';
 import { Icon } from '../../Icon.jsx';
-import { Ago, Dot, Empty, ErrBox, PageHead, useNow } from '../../components.jsx';
+import { Ago, Dot, Empty, ErrBox, PageHead, Phase, useNow } from '../../components.jsx';
 import { ALL, pluralLabel, useCluster } from '../../views/cluster.jsx';
-import { Cell } from '../../views/ListView.jsx';
+import { Cell, Skeleton } from '../../views/ListView.jsx';
 import { ActionsBar } from '../../views/actions/ActionsBar.jsx';
 import { get } from '../jsonpath.js';
 import { holds } from '../predicate.js';
@@ -69,6 +69,7 @@ export function DeclaredList({ kind, entry = null }) {
   const valueNames = useMemo(() => (full ? decl.columns.filter((c) => c.value).map((c) => c.value) : []), [full, decl]);
   const vals = useValues(decl && decl.plugin, valueNames, full ? items : null, { ns: where });
   const cols = full ? decl.columns : [];
+  const hasStatus = cols.some((c) => c.type === 'status');
   const tcols = !full && tab.table ? columns(tab.table).filter((c) => c.i !== 0) : [];
   const tstatus = !full && tab.table ? statusColumn(columns(tab.table)) : null;
   const err = full ? objs.err : tab.err;
@@ -104,9 +105,9 @@ export function DeclaredList({ kind, entry = null }) {
       </div>
       {forbidden && <Empty icon="lock" title={`Your user may not list these ${kind.namespaced && !all ? 'in ' + where : 'here'}`}><span className="mono small">{err.message}</span></Empty>}
       {err && !forbidden && <ErrBox err={err.message} />}
-      {!items && !err && <p className="muted">Loading…</p>}
+      {!items && !err && <Skeleton />}
       {items && !forbidden && (
-        <section className="pane">
+        <section className={'pane' + (items.length ? ' list-pane' : '')}>
           {items.length === 0 ? <Empty icon="inbox" title={q ? 'Nothing matches' : `No ${title.toLowerCase()}`}>{q ? 'Change the filter.' : <>There are none {scope}.</>}</Empty> : (
             <div className="table-wrap">
               <table className="table hover list">
@@ -126,15 +127,16 @@ export function DeclaredList({ kind, entry = null }) {
                     const to = objectPath(kind, o.metadata.namespace || '', o.metadata.name);
                     return (
                       <tr key={o.row ? rowUid(o.row) : o.metadata.uid} onClick={(e) => { if (!window.getSelection().toString()) navigate(to); e.preventDefault(); }}>
-                        <td className="name-cell"><a href={to} onClick={(e) => e.preventDefault()} className="mono">{(st || tstatus) && <Dot tone={tone || 'off'} title={st && st.text} />}{o.metadata.name}</a></td>
-                        {all && <td className="mono small">{o.metadata.namespace}</td>}
+                        <td className="name-cell"><a href={to} onClick={(e) => e.preventDefault()} className="mono">{!hasStatus && (st || tstatus) && <Dot tone={tone || 'off'} title={st && st.text} />}{o.metadata.name}</a></td>
+                        {all && <td className="ns-cell">{o.metadata.namespace}</td>}
                         {cols.map((c) => (
-                          <td key={c.name} className={c.type === 'status' ? 'status-cell nowrap' : 'small'}>
-                            {c.type === 'status' && st ? <span title={st.text}>{st.label || show(get(o, c.path))}</span>
+                          <td key={c.name} className={c.type === 'status' ? 'status-cell nowrap' : 'nowrap'}>
+                            {c.type === 'status'
+                              ? <Phase phase={(st && st.label) || show(get(o, c.path)) || '—'} tone={tone || 'off'} title={st ? st.text : undefined} />
                               : <DeclCell c={c} o={o} vals={vals} now={now} />}
                           </td>
                         ))}
-                        {o.row && tcols.map((c) => <td key={c.i} className={c.age ? 'nowrap small' : 'small'}><Cell col={c} row={o.row} now={now} /></td>)}
+                        {o.row && tcols.map((c) => <td key={c.i} className="nowrap"><Cell col={c} row={o.row} now={now} /></td>)}
                         {rowActions.length > 0 && <td className="act-cell"><ActionsBar actions={rowActions} kind={kind} obj={o} compact /></td>}
                       </tr>
                     );
