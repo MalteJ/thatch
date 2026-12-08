@@ -11,6 +11,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
+import { tauriAgent } from './views/claude/tauri-agent.js';
 
 // unlistening turns a promise of an unlisten function into an unsubscribe
 // function that works at once, even before the promise is settled.
@@ -126,6 +127,8 @@ export const thatch = {
     invoke('plugin_add_linked_context', { plugin, name, badge: badge ?? null, path, body: body || {}, kubeconfigPath, expiresPath: expiresPath ?? null }),
   // The skills for Claude of the plugins that run in this window's context.
   pluginSkills: () => invoke('plugin_skills'),
+  // The Claude Agent of this window (ADR 0012).
+  agent: tauriAgent,
   setContextPrefs: (name, prefs) => invoke('contexts_set_prefs', { name, prefs: prefs || {} }),
   // Without newWindow, this window switches to the context and its page
   // loads again; with it, the context opens in a window of its own.

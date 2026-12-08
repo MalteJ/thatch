@@ -18,6 +18,7 @@ import { useDeclaredPage } from '../plugin-host/ui/page.jsx';
 import { ContainersCard, VolumesCard } from './Containers.jsx';
 import { containerLanes, podContainers, templateOf } from '../containers.js';
 import { setPageCommands } from './listed.js';
+import { AskButtons } from './claude/AskButtons.jsx';
 
 // useObject is an object, kept current by a watch on its name, and its
 // row of the server's Table (the list's columns).
@@ -140,7 +141,7 @@ export function ObjectPage({ kind, ns, name, tab: routeTab, search }) {
       {crumbs}
       <PageHead title={title}
         state={dp.status ? <span title={dp.status.text}><Phase phase={dp.status.label || phase} tone={dp.status.tone} /></span> : phase && <Phase phase={phase} tone={tone} />}
-        actions={<>{dp.actions}{back}</>}
+        actions={<>{dp.actions}<AskButtons kind={kind} obj={obj} />{back}</>}
         sub={<span className="muted"><span className="mono">{apiVersionOf(kind)}</span> · {(dp.decl && dp.decl.displayName) || kind.kind} · created <Ago t={obj.metadata.creationTimestamp} now={now} />{dp.status && dp.status.text && <> · {dp.status.text}</>}</span>} />
       <FactsStrip cols={cols} row={row} skip={sc} now={now} />
       {dp.notices}

@@ -6,6 +6,7 @@ import { thatch } from '../bridge.js';
 import { Icon } from '../Icon.jsx';
 import { ArmButton, Brand, ErrBox, ThemePicker } from '../components.jsx';
 import { PluginsDialog } from './Plugins.jsx';
+import { SetupDialog } from './claude/SetupDialog.jsx';
 import { newWindowKey, openContext } from './open.js';
 import { initial } from './initial.js';
 
@@ -30,6 +31,7 @@ const hostOf = (url) => { try { return new URL(url).host; } catch { return url; 
 // and removing kubeconfigs, and each context's preferences.
 export function Start() {
   const [showPlugins, setShowPlugins] = useState(false);
+  const [showClaude, setShowClaude] = useState(false);
   const [st, setSt] = useState(null);
   const [err, setErr] = useState('');
   const [version, setVersion] = useState('');
@@ -99,9 +101,11 @@ export function Start() {
           <span className="spacer" />
           {version && <span className="version">{version}</span>}
           <button className="ghost small" onClick={() => setShowPlugins(true)} title="Settings: plugins"><Icon name="plug" size={14} /> Plugins</button>
+          <button className="ghost small" onClick={() => setShowClaude(true)} title="Settings: Hook up Claude"><Icon name="message" size={14} /> Hook up Claude</button>
           <ThemePicker compact />
         </div>
         {showPlugins && <PluginsDialog onClose={() => setShowPlugins(false)} />}
+        {showClaude && <SetupDialog onClose={() => setShowClaude(false)} />}
         <div className="start-title">
           <h1>Open a cluster</h1>
           <p className="start-lead">Pick a context. It opens here; with Ctrl or ⌘, in a window of its own.</p>

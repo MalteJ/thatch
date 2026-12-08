@@ -19,9 +19,11 @@
 //   ?noplugins  no plugins (else those that THATCH_DEV_PLUGINS names)
 //   ?grant    the dev plugins are granted what they declare
 //   ?version=<v>  Thatch's version, as plugins' engines.thatch see it
+//   ?claude=<…>  the Claude Agent's stand-in (views/claude/devagent.js)
 // openContext and openStart keep ?demo, ?noplugins, ?noencrypt, ?update, ?grant, ?version.
 
 import pkg from '../package.json';
+import { makeDevAgent } from './views/claude/devagent.js';
 
 const params = new URLSearchParams(location.search);
 const PREFS = 'thatch-dev-prefs';
@@ -207,7 +209,7 @@ async function zipEntry(buf, want) {
 }
 
 // devURL is this page's URL for another view, with the dev flags kept.
-const FLAGS = ['demo', 'noplugins', 'noencrypt', 'update', 'grant', 'version'];
+const FLAGS = ['demo', 'noplugins', 'noencrypt', 'update', 'grant', 'version', 'claude'];
 function devURL(set) {
   const q = new URLSearchParams();
   for (const f of FLAGS) if (params.has(f)) q.set(f, params.get(f));
@@ -333,6 +335,8 @@ export const thatch = {
   },
   // The dev server reads the skills (vite.config.js, /__dev/skills),
   // without the activation check: those of every dev plugin.
+  // The Claude Agent plays recorded sessions (views/claude/devagent.js).
+  agent: makeDevAgent(CONTEXT),
   pluginSkills: async () => {
     const r = await fetch('/__dev/skills');
     return r.ok ? r.json() : [];
