@@ -1,0 +1,33 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "start",
+  "description": "The start window: it lists the kubeconfigs and their contexts, adds and removes kubeconfigs, and opens a context's window. It reaches no cluster.",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-set-theme",
+    "dialog:allow-open",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://*" }]
+    },
+    "allow-app-info",
+    "allow-window-info",
+    "allow-start-open",
+    "allow-contexts-list",
+    "allow-contexts-add-file",
+    "allow-contexts-add-text",
+    "allow-contexts-remove-source",
+    "allow-contexts-set-prefs",
+    "allow-contexts-open",
+    "allow-update-state",
+    "allow-update-check",
+    "allow-update-restart",
+    "allow-update-set-auto",
+    "allow-plugins-list",
+    "allow-plugins-install-file",
+    "allow-plugins-remove",
+    "allow-plugins-set-enabled"
+  ]
+}

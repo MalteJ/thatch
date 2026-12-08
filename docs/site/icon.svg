@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- SPDX-FileCopyrightText: Malte Janduda -->
+  <!-- SPDX-License-Identifier: Apache-2.0 -->
+  <!-- Thatch's mark: a thatched roof, its straw in strokes from the ridge
+       down to the eaves, over a dark hull. The app icon is made from it
+       (scripts/icons.mjs); the window draws it as BrandMark. -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#1b2230"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10 36 L32 13 L54 36" stroke="#e2a93b" stroke-width="5"/>
+    <path d="M32 19 L23 36 M32 19 L28 36 M32 19 L32 36 M32 19 L36 36 M32 19 L41 36 M32 19 L18 36 M32 19 L46 36"
+          stroke="#e2a93b" stroke-width="2.2" opacity=".85"/>
+    <path d="M17 42 L47 42" stroke="#7fb7e8" stroke-width="4"/>
+    <path d="M21 49 L43 49" stroke="#7fb7e8" stroke-width="4" opacity=".7"/>
+  </g>
+</svg>

@@ -1,0 +1,320 @@
+// SPDX-FileCopyrightText: Malte Janduda
+// SPDX-License-Identifier: Apache-2.0
+
+import React, { useEffect, useMemo, useState } from 'react';
+import { allows, kube, pathOf } from '../kube.js';
+import { apiVersionOf, byResource, findKind, listable } from '../kinds.js';
+import { cellText, columns, rowTone, rowUid, statusColumn, toneOfWord } from '../tables.js';
+import { profileFor } from '../profiles/index.js';
+import { listPath, objectPath } from '../routes.js';
+import { fmtDate } from '../format.js';
+import { Icon } from '../Icon.jsx';
+import { Ago, Conditions, CopyBtn, Dot, Empty, ErrBox, KV, Link, PageHead, Phase, Tabs, useNow, YamlView } from '../components.jsx';
+import { pluralLabel, useCluster } from './cluster.jsx';
+import { Cell } from './ListView.jsx';
+import { Events, EventsTab, useObjectEvents } from './Events.jsx';
+import { Logs } from './Logs.jsx';
+
+// useObject is an object, kept current by a watch on its name, and its
+// row of the server's Table (the list's columns).
+function useObject(kind, ns, name) {
+  const [obj, setObj] = useState(null);
+  const [row, setRow] = useState(null);
+  const [table, setTable] = useState(null);
+  const [err, setErr] = useState(null);
+  const [gone, setGone] = useState(false);
+  const path = pathOf(kind, ns, name);
+  const listP = pathOf(kind, ns);
+
+  useEffect(() => {
+    let alive = true;
+    let stop = () => {};
+    const load = async () => {
+      const o = await kube.get(path);
+      if (alive) { setObj(o); setErr(null); setGone(false); }
+      return o.metadata.resourceVersion;
+    };
+    load().then((rv) => {
+      if (!alive) return;
+      stop = kube.watch(listP, (ev) => {
+        if (!alive || !ev.object) return;
+        if (ev.type === 'DELETED') setGone(true);
+        else setObj(ev.object);
+      }, { resourceVersion: rv, query: { fieldSelector: `metadata.name=${name}` }, relist: load });
+    }, (e) => {
+      if (!alive) return;
+      if (e.status === 404) setGone(true);
+      setErr(e);
+    });
+    return () => { alive = false; stop(); };
+  }, [path, listP, name]);
+
+  // The Table row, read again when the object changes.
+  const rv = obj && obj.metadata.resourceVersion;
+  useEffect(() => {
+    if (!rv) return undefined;
+    let alive = true;
+    kube.table(path).then((t) => {
+      if (!alive) return;
+      const r = t.rows && t.rows[0];
+      if (r) r.seen = Date.now();
+      setTable(t);
+      setRow(r || null);
+    }, () => {});
+    return () => { alive = false; };
+  }, [path, rv]);
+
+  return { obj, row, table, err, gone };
+}
+
+const at = (o, path) => path.split('.').reduce((v, k) => (v == null ? v : v[k]), o);
+
+// ObjectPage is one object: what it is, its conditions, its events on a
+// timeline, its children, its YAML, and a pod's logs.
+export function ObjectPage({ kind, ns, name, tab }) {
+  const { navigate, kinds, plugins } = useCluster();
+  const { obj, row, table, err, gone } = useObject(kind, ns, name);
+  const now = useNow(1000);
+  const profile = profileFor(kind.group, kind.kind, plugins);
+  const [events, eventsErr] = useObjectEvents(kind, obj);
+  const isPod = kind.group === '' && kind.kind === 'Pod';
+
+  const back = <Link to={listPath(kind)} navigate={navigate} className="button ghost"><Icon name="arrowLeft" size={14} /> {pluralLabel(kind)}</Link>;
+  const title = <>{ns && <span className="muted mono small-title">{ns} /</span>} <span className="mono">{name}</span></>;
+  if (gone) {
+    return <div className="page"><PageHead title={title} actions={back} />
+      <Empty icon="box" title={`No such ${kind.kind}`}>There is no {kind.kind} <span className="mono">{name}</span>{ns && <> in {ns}</>} (any more).</Empty></div>;
+  }
+  if (!obj) {
+    return <div className="page"><PageHead title={title} actions={back} />
+      {err && err.status === 403 ? <Empty icon="lock" title={`Your user may not read this ${kind.kind}`}><span className="mono small">{err.message}</span></Empty>
+        : <ErrBox err={err && err.message} />}
+      {!err && <p className="muted">Loading…</p>}</div>;
+  }
+
+  const cols = columns(table, { all: true });
+  const sc = statusColumn(cols);
+  const phase = (row && sc && cellText(row.cells[sc.i])) || (profile && profile.phaseField && at(obj, profile.phaseField)) || at(obj, 'status.phase');
+  const tone = row && sc ? rowTone(cols, row, profile) : phase ? toneOfWord(phase, profile) : null;
+  const warnings = (events || []).filter((e) => e.type === 'Warning').length;
+  const tabs = [
+    { key: 'overview', label: 'Overview', icon: 'dashboard' },
+    { key: 'events', label: 'Events', icon: 'history', badge: events && events.length ? (warnings ? `${warnings} ⚠` : events.length) : undefined },
+    { key: 'children', label: 'Children', icon: 'layers' },
+    isPod && { key: 'logs', label: 'Logs', icon: 'terminal' },
+    { key: 'yaml', label: 'YAML', icon: 'file' },
+  ].filter(Boolean);
+  const go = (t) => navigate(objectPath(kind, ns, name, t === 'overview' ? '' : t), { replace: true });
+
+  return (
+    <div className="page">
+      <PageHead title={title}
+        state={phase && <Phase phase={phase} tone={tone} />}
+        actions={back}
+        sub={<span className="muted"><span className="mono">{apiVersionOf(kind)}</span> · {kind.kind} · created <Ago t={obj.metadata.creationTimestamp} now={now} /></span>} />
+      <Tabs tabs={tabs} active={tab} onSelect={go} />
+      {tab === 'overview' && <Overview kind={kind} obj={obj} row={row} cols={cols} kinds={kinds} navigate={navigate} now={now}
+        events={events} profile={profile} onEvents={() => go('events')} />}
+      {tab === 'events' && <EventsTab events={events} err={eventsErr} now={now} profile={profile}
+        conditions={(obj.status && obj.status.conditions) || []} created={obj.metadata.creationTimestamp} />}
+      {tab === 'children' && <Children kind={kind} obj={obj} profile={profile} />}
+      {tab === 'logs' && isPod && <Logs pod={obj} />}
+      {tab === 'yaml' && <Yaml obj={obj} />}
+    </div>
+  );
+}
+
+// Chips shows labels or annotations as key=value chips; long values fold.
+function Chips({ map, long = false }) {
+  const [open, setOpen] = useState(false);
+  const entries = Object.entries(map || {});
+  if (!entries.length) return <span className="muted">—</span>;
+  if (long) {
+    const shown = open ? entries : entries.slice(0, 8);
+    return (
+      <div className="annos">
+        {shown.map(([k, v]) => (
+          <div key={k} className="anno"><span className="mono anno-k" title={k}>{k}</span>
+            <span className="mono anno-v" title={v.length > 300 ? 'Copy it to read it whole' : undefined}>{v.length > 300 ? v.slice(0, 300) + '…' : v}</span>
+            <span>{v.length > 60 && <CopyBtn text={v} />}</span></div>
+        ))}
+        {entries.length > 8 && <button className="ghost small" onClick={() => setOpen(!open)}>{open ? 'Fewer' : `All ${entries.length}`}</button>}
+      </div>
+    );
+  }
+  return <div className="labels">{entries.map(([k, v]) => <span key={k} className="chip label mono" title={`${k}=${v}`}>{k}{v ? '=' + v : ''}</span>)}</div>;
+}
+
+function Overview({ kind, obj, row, cols, kinds, navigate, now, events, profile, onEvents }) {
+  const m = obj.metadata;
+  const st = obj.status || {};
+  const owners = (m.ownerReferences || []).map((o) => {
+    const k = findKind(kinds, o.apiVersion, o.kind);
+    const label = <><span className="muted">{o.kind}</span> <span className="mono">{o.name}</span>{o.controller && <span className="chip">controller</span>}</>;
+    return k ? <Link key={o.uid} to={objectPath(k, k.namespaced ? m.namespace : '', o.name)} navigate={navigate} className="owner">{label}</Link>
+      : <span key={o.uid} className="owner">{label}</span>;
+  });
+  const nsKind = byResource(kinds, '', 'namespaces');
+  const gen = m.generation;
+  const seen = st.observedGeneration;
+  return (
+    <div className="grid2">
+      <section className="pane pad">
+        <h3>{kind.kind}</h3>
+        <KV rows={[
+          ['Name', <span className="mono break">{m.name} <CopyBtn text={m.name} /></span>],
+          kind.namespaced && ['Namespace', nsKind ? <Link to={objectPath(nsKind, '', m.namespace)} navigate={navigate} className="mono">{m.namespace}</Link> : <span className="mono">{m.namespace}</span>],
+          ['Created', <span title={fmtDate(m.creationTimestamp)}><Ago t={m.creationTimestamp} now={now} /> <span className="muted small">· {fmtDate(m.creationTimestamp)}</span></span>],
+          owners.length > 0 && ['Owned by', <div className="owners">{owners}</div>],
+          gen != null && ['Generation', seen == null ? <span className="mono">{gen}</span>
+            : seen < gen ? <span className="warn"><Icon name="alert" size={13} /> The controller has not seen the latest change: generation {gen}, observed {seen}.</span>
+              : <span><span className="mono">{gen}</span> <span className="muted small">· seen by its controller</span></span>],
+          m.deletionTimestamp && ['Deleting', <span className="warn">since <Ago t={m.deletionTimestamp} now={now} />{m.finalizers && m.finalizers.length ? `, waiting for ${m.finalizers.join(', ')}` : ''}</span>],
+          ['UID', <span className="mono small muted">{m.uid}</span>],
+        ]} />
+      </section>
+      <section className="pane pad">
+        <h3>As listed</h3>
+        {row ? (
+          <KV rows={cols.filter((c) => c.i !== 0).map((c) => [c.name, <span className={c.age ? '' : 'mono small break'} title={c.description}>
+            {c === statusColumn(cols) && <Dot tone={rowTone(cols, row, profile) || 'off'} />}<Cell col={c} row={row} now={now} /></span>])} />
+        ) : <p className="muted small">The server's columns are read…</p>}
+      </section>
+      <section className="pane pad span2">
+        <h3>Labels</h3>
+        <Chips map={m.labels} />
+        <h3 className="gap">Annotations</h3>
+        <Chips map={m.annotations} long />
+      </section>
+      {Array.isArray(st.conditions) && (
+        <section className="pane pad span2">
+          <h3>Conditions</h3>
+          <Conditions conditions={st.conditions} now={now} />
+        </section>
+      )}
+      <section className="pane pad span2">
+        <h3 className="row">Latest events<span className="spacer" />
+          {events && events.length > 0 && <button className="ghost small" onClick={onEvents}>All {events.length} <Icon name="arrowRight" size={12} /></button>}</h3>
+        {events && events.length === 0 ? <p className="muted small">None. The cluster keeps events for an hour by default.</p>
+          : <Events events={events} now={now} profile={profile} limit={5} compact />}
+      </section>
+    </div>
+  );
+}
+
+const PARALLEL = 8;
+
+// mapLimit runs fn on each item, at most n at a time.
+async function mapLimit(items, n, fn) {
+  let i = 0;
+  const run = async () => { while (i < items.length) { const it = items[i++]; await fn(it); } };
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, run));
+}
+
+// Children are the objects whose owner reference names this one: in the
+// kinds its profile names, or else in every kind the person may list in
+// its namespace (cluster-scoped kinds, for a cluster-scoped owner).
+function Children({ kind, obj, profile }) {
+  const { kinds, review, navigate, plugins } = useCluster();
+  const [found, setFound] = useState([]);
+  const [progress, setProgress] = useState({ done: 0, of: 0, denied: 0 });
+  const now = useNow(5000);
+  const uid = obj.metadata.uid;
+  const ns = obj.metadata.namespace || '';
+
+  const candidates = useMemo(() => {
+    const named = profile && profile.children && profile.children.length
+      ? profile.children.map((c) => kinds.find((k) => k.group === c.group && k.kind === c.kind)).filter(Boolean) : null;
+    if (named) return named;
+    return listable(kinds).filter((k) => (ns ? k.namespaced : !k.namespaced) && k.resource !== 'events'
+      && allows(review, 'list', k.group, k.resource) !== false);
+  }, [kinds, review, profile, ns]);
+
+  useEffect(() => {
+    let alive = true;
+    const ctl = new AbortController();
+    setFound([]);
+    setProgress({ done: 0, of: candidates.length, denied: 0 });
+    mapLimit(candidates, PARALLEL, async (k) => {
+      if (!alive) return;
+      let denied = 0;
+      try {
+        const t = await kube.table(pathOf(k, k.namespaced ? ns : ''), { signal: ctl.signal });
+        const seen = Date.now();
+        const rows = (t.rows || []).filter((r) => ((r.object && r.object.metadata && r.object.metadata.ownerReferences) || []).some((o) => o.uid === uid));
+        rows.forEach((r) => { r.seen = seen; });
+        if (rows.length && alive) setFound((f) => [...f, { kind: k, table: t, rows }]);
+      } catch (e) {
+        if (e.name === 'AbortError') return;
+        denied = 1;
+      }
+      if (alive) setProgress((p) => ({ ...p, done: p.done + 1, denied: p.denied + denied }));
+    });
+    return () => { alive = false; ctl.abort(); };
+  }, [candidates, uid, ns]);
+
+  const busy = progress.done < progress.of;
+  const sorted = found.slice().sort((a, b) => a.kind.kind.localeCompare(b.kind.kind));
+  return (
+    <>
+      <div className="row ev-filter">
+        <span className="muted small">
+          {busy ? <><span className="spinner small" /> Looking in {progress.done} of {progress.of} kinds…</>
+            : <>Looked in {progress.of} kind{progress.of === 1 ? '' : 's'}{profile && profile.children && profile.children.length ? ', as the profile names them' : ns ? ` in ${ns}` : ' (cluster-scoped)'}
+              {progress.denied ? `; ${progress.denied} could not be read` : ''}.</>}
+        </span>
+      </div>
+      {!busy && sorted.length === 0 && <Empty icon="layers" title="No children">No object names this one as its owner.</Empty>}
+      {sorted.map(({ kind: k, table, rows }) => {
+        const cols = columns(table);
+        const sc = statusColumn(cols);
+        const prof = profileFor(k.group, k.kind, plugins);
+        const age = cols.find((c) => c.age && c.name === 'Age');
+        return (
+          <section key={k.group + '/' + k.resource} className="pane">
+            <div className="pane-toolbar"><h3>{pluralLabel(k)}</h3><span className="muted small mono">{apiVersionOf(k)}</span><span className="chip">{rows.length}</span></div>
+            <table className="table hover compact">
+              <thead><tr><th>Name</th>{sc && <th>{sc.name}</th>}<th>Age</th></tr></thead>
+              <tbody>
+                {rows.map((r) => {
+                  const m = r.object.metadata;
+                  const to = objectPath(k, m.namespace || '', m.name);
+                  return (
+                    <tr key={rowUid(r)} onClick={() => navigate(to)}>
+                      <td className="name-cell"><a href={to} onClick={(e) => e.preventDefault()} className="mono">{sc && <Dot tone={rowTone(cols, r, prof) || 'off'} />}{m.name}</a></td>
+                      {sc && <td className="small nowrap">{cellText(r.cells[sc.i])}</td>}
+                      <td className="small nowrap">{age ? <Cell col={age} row={r} now={now} /> : <Ago t={m.creationTimestamp} now={now} />}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </section>
+        );
+      })}
+    </>
+  );
+}
+
+// Yaml is the object as the API server has it, managedFields left out
+// unless asked for.
+function Yaml({ obj }) {
+  const [managed, setManaged] = useState(false);
+  const clean = useMemo(() => {
+    if (managed) return obj;
+    const c = JSON.parse(JSON.stringify(obj));
+    if (c.metadata) delete c.metadata.managedFields;
+    return c;
+  }, [obj, managed]);
+  const has = !!(obj.metadata && obj.metadata.managedFields);
+  return (
+    <>
+      {has && (
+        <div className="row ev-filter">
+          <label className="check"><input type="checkbox" checked={managed} onChange={(e) => setManaged(e.target.checked)} /> show managedFields</label>
+        </div>
+      )}
+      <YamlView value={clean} note={managed || !has ? 'The object as the API server has it.' : 'The object as the API server has it, without managedFields.'} />
+    </>
+  );
+}

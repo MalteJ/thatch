@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Malte Janduda
+# SPDX-License-Identifier: Apache-2.0
+
+# The Rust side of Thatch (ADR 0002): the Tauri app in src-tauri/, and
+# what it does with clusters in crates/thatch-kube/, which builds and
+# tests without Tauri.
+
+[workspace]
+resolver = "3"
+members = ["crates/thatch-kube", "crates/thatch-plugins", "src-tauri"]
+default-members = ["crates/thatch-kube", "crates/thatch-plugins"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "Apache-2.0"
+authors = ["Malte Janduda"]
+repository = "https://github.com/MalteJ/thatch"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

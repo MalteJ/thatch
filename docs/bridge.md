@@ -1,0 +1,165 @@
+# The bridge between the backend and the window
+
+ADR 0002 decides the shape; this is the contract in detail.
+
+- `src-tauri/` (Rust, Tauri 2) implements the backend side.
+- `src/tauri-bridge.js` and `src/tauri-transport.js` implement the
+  window's side on top of `@tauri-apps/api`.
+- `src/devbridge.js` and the fetch transport fake both for a browser on
+  `npm run dev`.
+
+The rest of `src/` uses only `src/bridge.js` (`thatch`) and
+`src/transport.js` (`request`, `stream`), never `@tauri-apps/api`
+directly.
+
+## Windows
+
+- **The start window** has the label `main`. It lists the kubeconfigs
+  and their contexts, and opens a context's window.
+- **A context's window** has the label `ctx-<n>`. The backend keeps the
+  map from label to context. Every kube command takes the context from
+  the calling window's label, never from an argument, so a window can
+  reach its own cluster and no other.
+- **What a window may call** is set by its capability
+  (`src-tauri/capabilities/`). The start window reaches no cluster: no
+  `connect`, `kube_*` or exec output. A context's window cannot add or
+  remove kubeconfigs, nor install, remove, or turn plugins on or off:
+  no `addKubeconfigFile`, `addKubeconfigText`, `removeSource`,
+  `installPluginFile`, `removePlugin`, `setPluginEnabled`, and no file
+  dialog. It may list the plugins.
+- `thatch.openContext(name)` opens the window or focuses it when it is
+  open.
+- **Both kinds load the same `index.html`.** The window asks
+  `thatch.window()` which one it is.
+- **Routing** in the window uses the hash: `#/`,
+  `#/kinds/<group>/<version>/<plural>`, and so on.
+
+## The transport: `src/transport.js`
+
+```js
+// One request. The body is text: JSON as the server sent it.
+request({ method = 'GET', path, query, headers, body, signal })
+  -> Promise<{ status: number, contentType: string, text: string }>
+
+// A streaming request: a watch, or a log that follows. onChunk gets the
+// body as it comes, as text, in pieces that need not end at a line.
+// Resolves when the server ends the body; aborting the signal ends it,
+// and then it resolves too.
+stream({ method = 'GET', path, query, headers, signal }, onChunk, onStart?)
+  -> Promise<{ status: number, contentType: string }>
+// onStart({ status, contentType }) is called once, before the first chunk,
+// so that the caller can tell an error's body from data.
+```
+
+- `path` starts with `/api`, `/apis`, `/openapi` or `/version`. `query`
+  is an object or a `URLSearchParams`. Only the headers `Accept` and
+  `Content-Type` are passed on.
+- **When the server cannot be reached**, or the exec plugin fails, the
+  result has `status: 502` and `text` holds a `Status`
+  (`{kind: 'Status', status: 'Failure', message, reason: 'ThatchConnect'}`).
+- **Paths outside the allowlist** give `400` with a `Status`.
+- **In a stream**, a status other than 2xx comes as its result. The body
+  of an error goes to `onChunk` like any other body.
+- **Outside Tauri** (dev in a browser), `transport.js` uses
+  `fetch('/kube' + path)`, which Vite proxies to `kubectl proxy`.
+- **Inside Tauri** it uses `src/tauri-transport.js`:
+  - `request` is `invoke('kube_request', { req: { method, path, query, headers, body } })`
+    and returns `{ status, contentType, text }`.
+  - `stream` is `invoke('kube_stream', { req: {…}, onEvent: channel })`
+    with a `Channel`. The channel's messages are:
+    - `{ event: 'start', status, contentType }`
+    - `{ event: 'chunk', text }`
+    - `{ event: 'end' }`
+    - `{ event: 'error', message }`
+
+    The invoke returns a stream `id`. `signal` aborting calls
+    `invoke('kube_cancel', { id })`. The promise resolves on `end`, and
+    on `error` after `start`. It rejects on `error` before `start`.
+
+## The bridge: `thatch` from `src/bridge.js`
+
+`bridge.js` exports `thatch`: `src/tauri-bridge.js`'s inside Tauri
+(`'__TAURI_INTERNALS__' in window`), `src/devbridge.js`'s outside. All
+calls return promises, and `on…` registrations return an unsubscribe
+function.
+
+| Call | Backend | Returns |
+|------|---------|---------|
+| `platform` | `invoke('app_info')` once | `'windows' \| 'macos' \| 'linux'` (a string, set before first use: `bridge.js` awaits `ready()`) |
+| `ready()` | | resolves when `platform` and `window()` are known |
+| `version()` | `app_info` | `'0.1.0'` |
+| `openExternal(url)` | opener plugin | opens an `https:` URL in the system's browser |
+| `window()` | `invoke('window_info')` | `{ context: string \| null, label }` |
+| `contexts()` | `invoke('contexts_list')` | `ContextsState` |
+| `onContexts(cb)` | event `contexts-changed` | `cb(ContextsState)` when a kubeconfig changes, one is added or one is removed |
+| `addKubeconfigFile(path?)` | dialog plugin, then `invoke('contexts_add_file', { path })` | `ContextsState`. Without a path, a file dialog opens. A path that is already there is not added twice |
+| `pathForFile(file)` | | dropping is done with Tauri's drag-drop event instead: `onFileDrop(cb)` |
+| `onFileDrop(cb)` | `getCurrentWebview().onDragDropEvent` | `cb([paths])` when files are dropped on the window |
+| `addKubeconfigText(text, label)` | `invoke('contexts_add_text', { text, label })` | `ContextsState`. The text is kept encrypted (ADR 0003). If it is not a kubeconfig, it is rejected with a message |
+| `removeSource(id)` | `invoke('contexts_remove_source', { id })` | `ContextsState`. Only sources of the kind `file` and `pasted` can be removed |
+| `setContextPrefs(name, { readOnly?, color? })` | `invoke('contexts_set_prefs', { name, prefs })` | `ContextsState` |
+| `openContext(name)` | `invoke('contexts_open', { name })` | `undefined` |
+| `openStart()` | `invoke('start_open')` | `undefined`: shows and focuses the start window |
+| `plugins()` | `invoke('plugins_list')` | `[{ id, version, enabled, manifest }]`: the plugins installed in the app's data directory (`plugins/<id>/`), each with its parsed `thatch-plugin.json` (ADR 0008) |
+| `onPlugins(cb)` | event `plugins-changed` | `cb(plugins)` when one is installed, removed, enabled or disabled |
+| `installPluginFile(path?)` | dialog plugin, then `invoke('plugins_install_file', { path })` | the plugins. Takes a `.thatch` package (a zip with `thatch-plugin.json` at its root) or a `thatch-plugin.json` file. Rejects a manifest that does not parse or lacks `id`/`version` |
+| `removePlugin(id)` | `invoke('plugins_remove', { id })` | the plugins |
+| `setPluginEnabled(id, on)` | `invoke('plugins_set_enabled', { id, on })` | the plugins |
+| `setTheme(theme)` | `getCurrentWindow().setTheme(theme)` | `undefined`: `'light'`, `'dark'`, or `null` to follow the system. The window's native title bar and frame match the theme the window applies |
+| `connect()` | `invoke('cluster_connect')` | see below |
+| `onExecOutput(cb)` | `invoke('exec_output_listen', { onEvent: channel })` once per window, with a `Channel`: an event emitted to one window also reaches listeners in others | `cb({ text })` for each line an exec plugin writes to stderr while it runs for this window |
+| `update.state()` | `invoke('update_state')` | `UpdateState` |
+| `update.onState(cb)` | event `update-changed` | `cb(UpdateState)` |
+| `update.check()` | `invoke('update_check')` | `UpdateState` |
+| `update.restart()` | `invoke('update_restart')` | installs a downloaded update and restarts |
+| `update.setAuto(on)` | `invoke('update_set_auto', { on })` | `UpdateState`, with the checks turned on or off |
+
+`connect()`, only in a context's window, returns one of:
+
+- `{ ok: true, server, version, user: { username, groups }, namespace }`.
+  `version` is `/version`'s `gitVersion`. `user` comes from a
+  `SelfSubjectReview`, or `{ username: null, groups: [] }` when the
+  cluster does not serve one.
+- `{ ok: false, error, kind }`, where `kind` is `'unreachable'`,
+  `'unauthorized'`, `'exec'` or `'config'`.
+
+```ts
+type ContextsState = {
+  contexts: Array<{
+    name: string;          // unique over all sources; a duplicate in a later source is left out
+    cluster: string;
+    server: string;        // https://…
+    user: string;          // the kubeconfig's user entry's name
+    namespace: string | null;
+    exec: boolean;         // its user has an exec plugin
+    execCommand: string | null; // e.g. 'gardenlogin', 'kubectl-oidc_login'
+    source: string;        // the id of its source
+    readOnly: boolean;     // the person's preference
+    color: string | null;  // a CSS colour, the person's preference
+  }>;
+  current: string | null;  // current-context of the first source that has one
+  sources: Array<{
+    id: string;            // 'env:<path>' | 'default:<path>' | 'file:<path>' | 'pasted:<uuid>' | 'wsl:<distro>'
+    kind: 'env' | 'default' | 'file' | 'pasted' | 'wsl';
+    path: string | null;   // the file read; null for pasted
+    label: string;         // for the person: the file's path, the label given, 'WSL: Ubuntu'
+    error: string | null;  // why it could not be read
+    contexts: number;
+  }>;
+  encryption: boolean;     // pasted kubeconfigs are kept encrypted (the OS keychain); false: only for the session
+};
+
+type UpdateState = {
+  status: 'disabled' | 'idle' | 'checking' | 'none' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported';
+  auto: boolean;           // the checks are on
+  version?: string;        // the update's
+  notes?: string;          // its release notes
+  percent?: number;        // while downloading
+  error?: string;
+  url?: string;            // the release's page, for builds that cannot install it themselves
+};
+```
+
+`unsupported` is the status of a build that cannot update itself, such
+as a development run (`tauri dev`). `url` then links to the release,
+when one is known.

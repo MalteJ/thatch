@@ -1,0 +1,144 @@
+<!doctype html>
+<!--
+SPDX-FileCopyrightText: Malte Janduda
+SPDX-License-Identifier: Apache-2.0
+
+Thatch's site on GitHub Pages (ADR 0009), deployed by
+.github/workflows/pages.yml. Static, without a framework: site.js finds
+the latest release's installers (Thatch_<version>_x64-setup.exe and
+Thatch_<version>_universal.dmg, as tauri-action names them) through
+GitHub's API.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; connect-src https://api.github.com; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Thatch: a desktop app for Kubernetes</title>
+  <meta name="description" content="Thatch is a desktop app for Kubernetes: every kind the API server serves, custom resources too, and each object's life on a timeline. For Windows and macOS.">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="./"><img src="icon.svg" alt="" width="28" height="28"><span>Thatch</span></a>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/MalteJ/thatch">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <img class="mark" src="icon.svg" alt="Thatch's mark: a thatched roof over a hull" width="112" height="112">
+      <h1>Thatch</h1>
+      <p class="lead">A desktop app for Kubernetes. Every kind the API server serves,
+        custom resources too, and each object's life on a timeline.</p>
+
+      <div class="downloads" id="downloads">
+        <div class="dl" data-os="windows">
+          <a class="button primary big" id="dl-windows" href="https://github.com/MalteJ/thatch/releases/latest">
+            <svg class="os" viewBox="0 0 16 16" aria-hidden="true"><path d="M0 2.3 6.5 1.4v6.2H0zM7.3 1.3 16 0v7.6H7.3zM0 8.4h6.5v6.2L0 13.7zM7.3 8.4H16V16l-8.7-1.2z"/></svg>
+            Download for Windows
+          </a>
+          <span class="sub" id="dl-windows-sub">x64 · Windows 10 and 11 · no administrator needed</span>
+        </div>
+        <div class="dl" data-os="mac">
+          <a class="button big" id="dl-mac" href="https://github.com/MalteJ/thatch/releases/latest">
+            <svg class="os" viewBox="0 0 16 16" aria-hidden="true"><path d="M11.2 0c.1 1-.3 1.9-.9 2.6-.6.7-1.5 1.2-2.4 1.1-.1-.9.3-1.9.9-2.5C9.4.5 10.4 0 11.2 0zM14 5.5c-.2.1-1.6 1-1.6 2.9 0 2.2 1.9 3 2 3-.2.7-1.1 3.6-3 3.6-.9 0-1.3-.6-2.5-.6S7.4 15 6.6 15c-1.8 0-3.6-3.3-3.6-6.1 0-2.8 1.8-4.2 3.4-4.2 1 0 1.8.6 2.4.6.6 0 1.6-.7 2.7-.7.4 0 1.9 0 2.5.9z"/></svg>
+            Download for macOS
+          </a>
+          <span class="sub" id="dl-mac-sub">Apple silicon and Intel · macOS 11 or later</span>
+        </div>
+      </div>
+      <p class="release" id="release" aria-live="polite">Looking for the latest release…</p>
+    </section>
+
+    <figure class="shot" id="shot" hidden>
+      <img id="shot-img" alt="Thatch showing a cluster's pods and the timeline of one of them">
+    </figure>
+
+    <section id="features" class="features">
+      <h2>What it does</h2>
+      <div class="grid">
+        <article>
+          <h3>Every kind</h3>
+          <p>The sidebar is the API server's discovery: the built-in kinds and
+            every custom resource, with the columns its definition names, and
+            updated as they change.</p>
+        </article>
+        <article>
+          <h3>A timeline</h3>
+          <p>An object's events, conditions and its children's lives on one
+            timeline you zoom and pan, so you see what happened, in what order,
+            and how long it took.</p>
+        </article>
+        <article>
+          <h3>Your kubeconfig</h3>
+          <p>The kubeconfig is the sign-in: its contexts, exec plugins such as
+            gardenlogin and kubelogin, and on Windows the kubeconfigs in WSL.
+            RBAC decides what you see, and what it denies is not offered. The
+            window never holds a credential.</p>
+        </article>
+        <article>
+          <h3>Logs and a console</h3>
+          <p>Into a pod: its logs, followed; a console in a container; and its
+            files.</p>
+        </article>
+        <article>
+          <h3>Small</h3>
+          <p>A download of about 10 MB. Thatch draws with the web view your
+            system has, WebView2 on Windows and WebKit on macOS, and talks to
+            your clusters from a small Rust core.</p>
+        </article>
+        <article>
+          <h3>Updates itself</h3>
+          <p>Thatch checks for a new release, downloads it in the background,
+            checks its signature, and installs it when you restart it. You can
+            turn the checks off.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="install" class="install">
+      <h2>Installing it</h2>
+      <div class="grid two">
+        <article>
+          <h3>Windows</h3>
+          <p>The installer is not signed yet, so SmartScreen says
+            <em>Windows protected your PC</em>. Click <strong>More info</strong>,
+            then <strong>Run anyway</strong>. It installs for you alone, into
+            <code>%LOCALAPPDATA%\Thatch</code>, without an administrator. On the
+            rare Windows without WebView2, it fetches it first.</p>
+        </article>
+        <article>
+          <h3>macOS</h3>
+          <p>Open the disk image and drag Thatch to Applications. The app is
+            not signed with a Developer ID yet, so macOS says it cannot verify
+            it. Right-click Thatch in Applications and choose <strong>Open</strong>;
+            on macOS 15 and later, open it once, then choose
+            <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>.
+            Or, in a terminal:</p>
+          <pre><code>xattr -dr com.apple.quarantine /Applications/Thatch.app</code></pre>
+          <p class="muted">You do this once: the updates Thatch installs itself
+            are checked against the project's signature and open without asking.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>Thatch is open source, under the
+      <a href="https://github.com/MalteJ/thatch/blob/main/LICENSE">Apache License 2.0</a>.</span>
+    <span class="links">
+      <a href="https://github.com/MalteJ/thatch">Repository</a>
+      <a href="https://github.com/MalteJ/thatch/releases">Releases</a>
+      <a href="https://github.com/MalteJ/thatch/tree/main/docs/adr">Design decisions (ADRs)</a>
+    </span>
+  </footer>
+</body>
+</html>
