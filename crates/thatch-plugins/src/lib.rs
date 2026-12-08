@@ -14,6 +14,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
 
+pub mod engines;
 pub mod grants;
 pub mod permits;
 pub mod protocol;
@@ -172,12 +173,29 @@ pub fn inspect_file(path: &Path) -> Result<Manifest, String> {
 /// The plugins of an app, in their directory.
 pub struct Plugins {
     dir: PathBuf,
+    thatch: Option<String>,
 }
 
 impl Plugins {
     /// new is the plugins in `<data_dir>/plugins`.
     pub fn new(data_dir: &Path) -> Self {
-        Self { dir: data_dir.join("plugins") }
+        Self { dir: data_dir.join("plugins"), thatch: None }
+    }
+
+    /// for_thatch holds the plugins installed from now on to this version
+    /// of Thatch: one whose `engines.thatch` does not take it is refused.
+    pub fn for_thatch(mut self, version: &str) -> Self {
+        self.thatch = Some(version.to_string());
+        self
+    }
+
+    /// fits refuses a manifest whose `engines.thatch` does not take this
+    /// Thatch, with what it needs.
+    fn fits(&self, m: &Manifest) -> Result<(), String> {
+        match self.thatch.as_deref().and_then(|t| engines::incompatible(&m.manifest, t)) {
+            Some(why) => Err(format!("{} {} cannot be installed: it {why}", m.id, m.version)),
+            None => Ok(()),
+        }
     }
 
     pub fn dir(&self) -> &Path {
@@ -246,6 +264,7 @@ impl Plugins {
                 std::fs::write(staging.join(MANIFEST), &bytes).map_err(|e| e.to_string())?;
                 m
             };
+            self.fits(&m)?;
             self.replace(&staging, &m.id)?;
             Ok(m)
         })();
@@ -399,5 +418,23 @@ mod tests {
         assert_eq!(std::fs::read_dir(p.dir()).unwrap().count(), 1, "no staging is left behind");
         std::fs::write(&pkg, b"PK not a zip").unwrap();
         assert!(p.install_file(&pkg).unwrap_err().contains("not a zip"));
+    }
+
+    #[test]
+    fn refuses_a_plugin_for_another_thatch() {
+        let data = tempfile::tempdir().unwrap();
+        let p = Plugins::new(data.path()).for_thatch("0.1.1");
+        let bare = data.path().join("thatch-plugin.json");
+        std::fs::write(&bare, br#"{"id":"feos.sandboxes","version":"1.4.0","engines":{"thatch":">=0.2.0"}}"#).unwrap();
+        let e = p.install_file(&bare).unwrap_err();
+        assert_eq!(e, "feos.sandboxes 1.4.0 cannot be installed: it needs Thatch ≥ 0.2.0; this is Thatch 0.1.1");
+        assert!(p.list().is_empty());
+        assert_eq!(std::fs::read_dir(p.dir()).unwrap().count(), 0, "no staging is left behind");
+        // inspecting still reads it, for the window to say why
+        assert_eq!(inspect_file(&bare).unwrap().version, "1.4.0");
+        // a Thatch it takes installs it; a dev build of that version too
+        assert!(Plugins::new(data.path()).for_thatch("0.2.0-dev").install_file(&bare).is_ok());
+        std::fs::write(&bare, br#"{"id":"feos.sandboxes","version":"1.5.0","engines":{"thatch":"^0.2"}}"#).unwrap();
+        assert!(Plugins::new(data.path()).for_thatch("0.2.7").install_file(&bare).is_ok());
     }
 }

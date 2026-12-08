@@ -1691,6 +1691,26 @@
     "contributions.actions[0].finally[1].objects is not a list of changes",
     "contributions.kinds[0].notices[1].action is not one of its actions"
    ]
+  },
+  {
+   "why": "engines.thatch that is not a range",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": "soon"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    }
+   },
+   "problems": [
+    "engines.thatch is not a version range"
+   ]
   }
  ]
 }

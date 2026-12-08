@@ -18,7 +18,10 @@
 //             one, and a file that cannot be read
 //   ?noplugins  no plugins (else those that THATCH_DEV_PLUGINS names)
 //   ?grant    the dev plugins are granted what they declare
-// openContext and openStart keep ?demo, ?noplugins, ?noencrypt, ?update, ?grant.
+//   ?version=<v>  Thatch's version, as plugins' engines.thatch see it
+// openContext and openStart keep ?demo, ?noplugins, ?noencrypt, ?update, ?grant, ?version.
+
+import pkg from '../package.json';
 
 const params = new URLSearchParams(location.search);
 const PREFS = 'thatch-dev-prefs';
@@ -105,7 +108,7 @@ async function devPlugins() {
 }
 
 // devURL is this page's URL for another view, with the dev flags kept.
-const FLAGS = ['demo', 'noplugins', 'noencrypt', 'update', 'grant'];
+const FLAGS = ['demo', 'noplugins', 'noencrypt', 'update', 'grant', 'version'];
 function devURL(set) {
   const q = new URLSearchParams();
   for (const f of FLAGS) if (params.has(f)) q.set(f, params.get(f));
@@ -117,7 +120,8 @@ export const thatch = {
   dev: true,
   platform: /Win/.test(navigator.userAgent) ? 'windows' : /Mac/.test(navigator.userAgent) ? 'macos' : 'linux',
   ready: async () => {},
-  version: async () => '0.1.0-dev',
+  // ?version=<v> plays another version, for plugins' engines.thatch.
+  version: async () => params.get('version') || `${pkg.version}-dev`,
   openExternal: async (url) => { window.open(url, '_blank', 'noopener'); },
   setTheme: async () => {}, // a browser has no title bar of its own
   // ?start is the list of contexts; ?context=<name> a context (any of them

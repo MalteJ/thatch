@@ -73,7 +73,7 @@ pub fn run() {
                 _ => None,
             };
             let st = app.state::<AppState>();
-            st.init(data_dir, app.config().identifier.clone());
+            st.init(data_dir, app.config().identifier.clone(), app.package_info().version.to_string());
             st.set_theme(theme);
             windows::show_start(&handle)?;
             // The kubeconfigs are read in the background; the start window

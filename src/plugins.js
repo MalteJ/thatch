@@ -10,6 +10,7 @@
 // actions, glossary) are read here; the host draws them
 // (src/plugin-host/).
 
+import { incompatible, parseRange } from './semver.js';
 import { contributionProblems, MAIN, permissionProblems, TONES } from './plugin-host/validate.js';
 import { missing } from './plugin-host/permissions.js';
 
@@ -67,6 +68,7 @@ export function problems(m) {
   for (const k of ['id', 'name', 'version', 'publisher']) if (!isStr(m[k]) || !m[k]) p.push(`${k} is missing`);
   if (isStr(m.id) && isStr(m.publisher) && (!m.id.startsWith(m.publisher + '.') || !/^[a-z0-9-]+\.[a-z0-9-]+$/.test(m.id))) p.push('id is not publisher.name');
   if (!isObj(m.engines) || !isStr(m.engines.thatch)) p.push('engines.thatch is missing');
+  else if (!parseRange(m.engines.thatch)) p.push('engines.thatch is not a version range');
   if (!isObj(m.activation) || !strs(m.activation.apiGroups) || !m.activation.apiGroups.length) p.push('activation.apiGroups is missing');
   if (m.main !== undefined && !(isStr(m.main) && MAIN.test(m.main))) p.push('main is not a .js file of the package');
   p.push(...permissionProblems(m.permissions));
@@ -88,8 +90,10 @@ export function problems(m) {
 // ([{ id, version, enabled, manifest }]): each with its manifest, its
 // profiles and its problems. A plugin whose manifest is wrong, or whose
 // id came before, is skipped with a warning: it has problems and no
-// profiles, and is never active.
-export function load(installed, warn = (msg) => console.warn(msg)) {
+// profiles, and is never active. One whose engines.thatch does not take
+// this Thatch (its version, thatch) says what it needs, and is never
+// active either.
+export function load(installed, warn = (msg) => console.warn(msg), thatch = '') {
   const ids = new Set();
   return (installed || []).map((it) => {
     const m = it && it.manifest;
@@ -111,6 +115,7 @@ export function load(installed, warn = (msg) => console.warn(msg)) {
       version: (ok && m.version) || (it && it.version) || '',
       publisher: (ok && m.publisher) || '',
       enabled: !!(it && it.enabled),
+      needs: ok ? incompatible(m.engines.thatch, thatch) : '',
       groups: ok ? m.activation.apiGroups : [],
       manifest: m,
       problems: p,
@@ -136,7 +141,7 @@ export function load(installed, warn = (msg) => console.warn(msg)) {
 // (src/plugin-host/).
 export function active(plugins, groups) {
   const has = groups instanceof Set ? groups : new Set(groups || []);
-  return (plugins || []).filter((p) => p.enabled && !p.problems.length && p.groups.some((g) => has.has(g)));
+  return (plugins || []).filter((p) => p.enabled && !p.problems.length && !p.needs && p.groups.some((g) => has.has(g)));
 }
 
 // pluginProfile is an active plugin's profile of a group's kind, or null.
