@@ -60,7 +60,7 @@ export function SetupDialog({ onClose, onOpenPanel = null }) {
     <div className="dialog-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="dialog claude-setup" role="dialog" aria-label="Hook up Claude">
         <div className="dialog-head">
-          <h2><Icon name="message" size={16} /> Hook up Claude</h2>
+          <h2><Icon name="message" size={16} /> Hook up Claude <span className="tab-badge">Preview</span></h2>
           <span className="spacer" />
           <button className="ghost icon-btn" onClick={onClose} title="Close" aria-label="Close"><Icon name="x" size={15} /></button>
         </div>
