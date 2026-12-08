@@ -139,8 +139,30 @@ export function missing(granted, declared) {
       if (!(Array.isArray(g[k]) ? g[k] : []).some((x) => same(omitWhy(x), omitWhy(e)))) out.push(WORDS[k](e));
     }
   }
+  if (addsKubeconfigs(d) && !addsKubeconfigs(g)) out.push(WORDS.kubeconfigs(d.kubeconfigs));
+  const have = linkPatterns(g);
+  for (const p of linkPatterns(d)) if (!have.includes(p)) out.push(WORDS.link(p, d.contexts.why));
   return out;
 }
+
+// linkPatterns are the paths a plugin may make a linked context's recipe
+// of (contexts: { link: [...] }, ADR 0011); * stands for one segment.
+export const linkPatterns = (perms) => (isObj(perms) && isObj(perms.contexts) && Array.isArray(perms.contexts.link)
+  ? perms.contexts.link.filter((x) => typeof x === 'string') : []);
+
+// mayLink says whether permissions let a plugin make a linked context of
+// a POST to this path; as the backend's may_link.
+export function mayLink(perms, path) {
+  const s = String(path).split('/');
+  return linkPatterns(perms).some((p) => {
+    const ps = p.split('/');
+    return ps.length === s.length && ps.every((x, i) => (x === '*' && s[i] !== '') || x === s[i]);
+  });
+}
+
+// addsKubeconfigs says whether permissions let a plugin hand the window a
+// kubeconfig to add (addKubeconfig, ADR 0011): kubeconfigs: { add: true }.
+export const addsKubeconfigs = (perms) => isObj(perms) && isObj(perms.kubeconfigs) && perms.kubeconfigs.add === true;
 
 // ------------------------------------------------------------- words --
 
@@ -169,6 +191,8 @@ const WORDS = {
   portForward: (e) => `forward a port (${(e.ports || []).join(', ')}) to the pods ${e.selector} in ${e.namespace}${e.why ? `: ${e.why}` : ''}`,
   exec: (e) => `run commands in the pods ${e.selector} in ${e.namespace}${e.why ? `: ${e.why}` : ''}`,
   serviceAccountTokens: (e) => `get tokens of service accounts for ${(e.audiences || []).length ? e.audiences.join(', ') : 'the API server (a kubeconfig)'}${e.why ? `: ${e.why}` : ''}`,
+  kubeconfigs: (e) => `add kubeconfigs as contexts, each one after you confirm it${e && e.why ? `: ${e.why}` : ''}`,
+  link: (p, why) => `add contexts that get their credentials through this window's context, each one after you confirm it, with ${p}${why ? `: ${why}` : ''}`,
 };
 
 // words are a plugin's permissions in words, one line each.
@@ -176,5 +200,7 @@ export function words(perms) {
   if (!isObj(perms)) return [];
   const out = (Array.isArray(perms.kube) ? perms.kube : []).map(kubeWords);
   for (const k of ['portForward', 'exec', 'serviceAccountTokens']) for (const e of Array.isArray(perms[k]) ? perms[k] : []) out.push(WORDS[k](e));
+  if (addsKubeconfigs(perms)) out.push(WORDS.kubeconfigs(perms.kubeconfigs));
+  for (const p of linkPatterns(perms)) out.push(WORDS.link(p, perms.contexts.why));
   return out;
 }

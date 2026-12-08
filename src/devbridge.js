@@ -54,6 +54,45 @@ const DEMO = params.has('demo') ? {
   ],
 } : { contexts: [], sources: [] };
 
+// Contexts plugins added (addKubeconfig, addLinkedContext): in dev they
+// reach the same proxy; linked ones are kept in localStorage, as their
+// recipes are in the settings.
+const LINKED = 'thatch-dev:linked';
+const added = { contexts: [], sources: [] };
+const linkedDev = () => readJSON(LINKED, []);
+function devContextsOf() {
+  const cs = [...added.contexts];
+  const ss = [...added.sources];
+  for (const e of linkedDev()) {
+    cs.push({ name: e.name, cluster: e.name, server: '', user: e.badge || 'linked', namespace: null, exec: false, execCommand: null,
+      source: 'linked:' + e.id, readOnly: false, color: null, linked: { id: e.id, from: e.source, plugin: e.plugin, badge: e.badge || null }, ...(prefs()[e.name] || {}) });
+    ss.push({ id: 'linked:' + e.id, kind: 'linked', path: null, label: e.name, error: null, contexts: 1, plugin: e.plugin });
+  }
+  return { contexts: cs, sources: ss };
+}
+
+// describeDev reads a kubeconfig roughly, as the backend's describe does
+// (dev only: no YAML parser in the window).
+function describeDev(text) {
+  if (/^\s*(exec|auth-provider)\s*:/m.test(text)) return { contexts: [], tokenExpiresAt: null, problem: 'A user runs a command to get its credentials; a plugin\'s kubeconfig must carry them.' };
+  if (/^\s*(tokenFile|client-certificate|client-key|certificate-authority)\s*:/m.test(text)) return { contexts: [], tokenExpiresAt: null, problem: 'It reads its credentials from a file; a plugin\'s kubeconfig must carry them.' };
+  const all = (re) => [...text.matchAll(re)].map((m) => m[1].trim().replace(/^['"]|['"]$/g, ''));
+  const servers = all(/server\s*:\s*(\S+)/g);
+  const names = all(/-\s*(?:context\s*:[\s\S]*?)?name\s*:\s*(\S+)/g);
+  const ctxNames = all(/contexts\s*:\s*\n\s*-\s*(?:context[\s\S]*?\n\s*)?name\s*:\s*(\S+)/g);
+  const users = all(/user\s*:\s*([^\s{]+)\s*$/gm);
+  let exp = null;
+  for (const t of all(/token\s*:\s*(\S+)/g)) {
+    try { const c = JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); if (c.exp) exp = exp ? Math.min(exp, c.exp) : c.exp; } catch { /* not a JWT */ }
+  }
+  const name = ctxNames[0] || names[names.length - 1] || 'context';
+  if (!servers.length) return { contexts: [], tokenExpiresAt: null, problem: 'This is not a kubeconfig: it has no contexts.' };
+  const taken = state().contexts.map((c) => c.name);
+  const free = taken.includes(name) ? `${name} (2)` : name;
+  return { contexts: [{ name: free, renamedFrom: free === name ? null : name, cluster: name, server: servers[0], user: users[0] || '', namespace: null,
+    insecure: /insecure-skip-tls-verify\s*:\s*true/.test(text) }], tokenExpiresAt: exp, problem: null };
+}
+
 function state() {
   const p = prefs()[CONTEXT] || {};
   return {
@@ -61,13 +100,14 @@ function state() {
       name: CONTEXT, cluster: CONTEXT, server: location.origin + '/kube', user: 'feos-sandboxes-admin', namespace: import.meta.env.VITE_THATCH_DEV_NAMESPACE || 'default',
       exec: false, execCommand: null, source: 'env:/home/dev/.kube/feos-sandboxes.yaml',
       readOnly: !!p.readOnly, color: p.color || null,
-    }, ...DEMO.contexts.map((c) => ({ ...c, ...(prefs()[c.name] || {}) }))],
+    }, ...DEMO.contexts.map((c) => ({ ...c, ...(prefs()[c.name] || {}) })), ...devContextsOf().contexts],
     current: CONTEXT,
     sources: [
       { id: 'env:/home/dev/.kube/feos-sandboxes.yaml', kind: 'env', path: '/home/dev/.kube/feos-sandboxes.yaml',
         label: 'kubectl proxy on :8001 (npm run dev)', error: null, contexts: 1 },
       ...DEMO.sources,
       ...extra,
+      ...devContextsOf().sources,
     ],
     encryption: !params.has('noencrypt') && !params.has('demo'),
   };
@@ -277,7 +317,38 @@ export const thatch = {
     emit(listeners.contexts, s);
     return s;
   },
+  describePluginKubeconfig: async (text) => describeDev(String(text)),
+  pluginAddKubeconfig: async (plugin, text, { name = '', session = true, ttl } = {}) => {
+    const d = describeDev(String(text));
+    if (d.problem) throw new Error(d.problem);
+    const id = 'pasted:' + crypto.randomUUID();
+    const expiresAt = ttl ? Math.round(Date.now() / 1000) + ttl : null;
+    added.sources.push({ id, kind: 'pasted', path: null, label: name || `From ${plugin}`, error: null, contexts: 1, plugin, session: !!session, expiresAt });
+    added.contexts.push({ name: d.contexts[0].name, cluster: d.contexts[0].cluster, server: d.contexts[0].server, user: d.contexts[0].user, namespace: null,
+      exec: false, execCommand: null, source: id, readOnly: false, color: null });
+    if (session && ttl) setTimeout(() => thatch.removeSource(id), ttl * 1000);
+    const s = state();
+    emit(listeners.contexts, s);
+    return { contexts: [d.contexts[0].name], state: s };
+  },
+  pluginAddLinkedContext: async (plugin, { name, badge, path, body, kubeconfigPath, expiresPath }) => {
+    const source = CONTEXT;
+    const all = linkedDev();
+    const had = all.find((e) => e.source === source && e.path === path);
+    if (had) return { name: had.name, existed: true, state: state() };
+    const want = badge ? `${source} › ${name} (${badge})` : `${source} › ${name}`;
+    all.push({ id: crypto.randomUUID(), name: want, source, plugin, badge: badge || null, path, body, kubeconfigPath, expiresPath: expiresPath || null });
+    localStorage.setItem(LINKED, JSON.stringify(all));
+    const s = state();
+    emit(listeners.contexts, s);
+    return { name: want, existed: false, state: s };
+  },
   removeSource: async (id) => {
+    if (id.startsWith('linked:')) localStorage.setItem(LINKED, JSON.stringify(linkedDev().filter((e) => 'linked:' + e.id !== id)));
+    for (const list of [added.sources, added.contexts]) {
+      const j = list.findIndex((x) => x.id === id || x.source === id);
+      if (j >= 0) list.splice(j, 1);
+    }
     const i = extra.findIndex((s) => s.id === id);
     if (i >= 0) extra.splice(i, 1);
     const s = state();

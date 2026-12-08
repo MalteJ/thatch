@@ -284,7 +284,44 @@ pub fn covers(granted: &Value, declared: &Value) -> Vec<String> {
             }
         }
     }
+    if adds_kubeconfigs(declared) && !adds_kubeconfigs(granted) {
+        missing.push(KUBECONFIG_WORDS.to_string());
+    }
+    let have = link_patterns(granted);
+    for p in link_patterns(declared) {
+        if !have.contains(&p) {
+            missing.push(format!("{LINK_WORDS} {p}"));
+        }
+    }
     missing
+}
+
+/// The words of `contexts: { link }`, before each path.
+pub const LINK_WORDS: &str = "add contexts that get their credentials through this window's context, each one after you confirm it, with";
+
+/// link_patterns are the paths a plugin may make a linked context's
+/// recipe of (`contexts: { link: [...] }`, ADR 0011): `*` stands for one
+/// segment.
+pub fn link_patterns(perms: &Value) -> Vec<String> {
+    perms.get("contexts").and_then(|c| c.get("link")).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect()
+}
+
+/// may_link says whether permissions let a plugin make a linked context of
+/// a POST to this path.
+pub fn may_link(perms: &Value, path: &str) -> bool {
+    link_patterns(perms).iter().any(|p| {
+        let (p, s): (Vec<&str>, Vec<&str>) = (p.split('/').collect(), path.split('/').collect());
+        p.len() == s.len() && p.iter().zip(&s).all(|(p, s)| (*p == "*" && !s.is_empty()) || p == s)
+    })
+}
+
+/// The words of `kubeconfigs: { add: true }`, as the window says them.
+pub const KUBECONFIG_WORDS: &str = "add kubeconfigs as contexts, each one after you confirm it";
+
+/// adds_kubeconfigs says whether permissions let a plugin hand the window
+/// kubeconfigs to add (`addKubeconfig`, ADR 0011).
+pub fn adds_kubeconfigs(perms: &Value) -> bool {
+    perms.get("kubeconfigs").and_then(|k| k.get("add")).and_then(Value::as_bool) == Some(true)
 }
 
 #[cfg(test)]
@@ -378,5 +415,27 @@ mod tests {
         assert!(m[3].starts_with("get tokens of service accounts"));
         assert_eq!(covers(&json!({}), &json!({})).len(), 0);
         assert_eq!(covers(&json!(null), &more).len(), 4);
+    }
+
+    #[test]
+    fn kubeconfigs_are_covered_by_a_grant_that_adds_them() {
+        let d = json!({"kubeconfigs": {"add": true, "why": "open a shoot"}});
+        assert_eq!(covers(&json!({}), &d), [KUBECONFIG_WORDS]);
+        assert_eq!(covers(&json!({"kubeconfigs": {"add": false}}), &d).len(), 1);
+        assert!(covers(&json!({"kubeconfigs": {"add": true}}), &d).is_empty());
+        assert!(covers(&json!({}), &json!({"kubeconfigs": {"add": false}})).is_empty());
+        assert!(adds_kubeconfigs(&d) && !adds_kubeconfigs(&json!({})));
+    }
+
+    #[test]
+    fn linked_contexts_are_held_to_their_patterns() {
+        let pat = "/apis/core.gardener.cloud/v1beta1/namespaces/*/shoots/*/viewerkubeconfig";
+        let d = json!({"contexts": {"link": [pat]}});
+        assert_eq!(covers(&json!({}), &d).len(), 1);
+        assert!(covers(&d, &d).is_empty());
+        assert!(may_link(&d, "/apis/core.gardener.cloud/v1beta1/namespaces/garden-dev/shoots/a/viewerkubeconfig"));
+        assert!(!may_link(&d, "/apis/core.gardener.cloud/v1beta1/namespaces/garden-dev/shoots/a/adminkubeconfig"));
+        assert!(!may_link(&d, "/apis/core.gardener.cloud/v1beta1/namespaces/garden-dev/shoots//viewerkubeconfig"));
+        assert!(!may_link(&json!({}), "/x"));
     }
 }

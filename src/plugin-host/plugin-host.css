@@ -219,3 +219,16 @@ th.act-col, td.act-cell { width: 44px; text-align: right; }
 .kubeconfig-make { gap: var(--s2); flex-wrap: wrap; }
 .dash-head { flex-wrap: wrap; }
 .dash-head > .muted { order: 3; flex-basis: 100%; }
+
+/* A context a plugin hands the window (AddContextDialog.jsx) */
+.dialog.add-ctx-dialog { width: min(640px, calc(100vw - 32px)); }
+.add-ctx-rows { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; padding: 10px 12px;
+  background: var(--panel2); border: 1px solid var(--border-soft); border-radius: var(--r); font-size: var(--fs-sm); }
+.add-ctx-rows dt { color: var(--muted); }
+.add-ctx-rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+/* linked contexts, under their source */
+.ctx-row.ctx-linked { margin-left: 28px; border-left: 2px solid var(--border); }
+.menu-kc.linked { padding-left: 14px; }
+.chip.role { text-transform: lowercase; }
+.chip.role-viewer { color: var(--sky); border-color: color-mix(in srgb, var(--sky) 40%, transparent); }
+.chip.role-admin { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }

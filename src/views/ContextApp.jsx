@@ -25,6 +25,7 @@ import { Recommend } from './Recommend.jsx';
 import { currentOf, KUBERNETES, namespacesOf, parsePerspectiveRoute, perspectivePath, perspectivesOf, remembered, switcherItems, within } from '../plugin-host/perspectives.js';
 import { PerspectivePage, PerspectiveSidebar } from '../plugin-host/ui/PerspectiveView.jsx';
 import { useQueries } from '../plugin-host/ui/queries.js';
+import { AddContextDialog } from '../plugin-host/ui/AddContextDialog.jsx';
 
 // ContextApp is a context's window: it connects to the cluster, and then
 // shows its kinds, their lists and their objects.
@@ -254,6 +255,7 @@ function Cluster({ context, info, conn }) {
           {groups && <Recommend groups={groups} />}
           <main className="content">{page}</main>
           <FlowLayer />
+          <AddContextDialog />
         </div>
       </div>
     </ClusterCtx.Provider>
@@ -455,10 +457,14 @@ function OtherContexts({ context, go }) {
   }, []);
   const others = st ? st.contexts.filter((c) => c.name !== context) : [];
   const t = q.trim().toLowerCase();
+  const names = new Set(st ? st.contexts.map((c) => c.name) : []);
+  const match = (c) => !t || [c.name, c.cluster, c.server, c.user, c.namespace].some((x) => x && x.toLowerCase().includes(t));
+  // linked contexts under their source (this one's too), as on the start page
+  const under = (name) => others.filter((x) => x.linked && x.linked.from === name && match(x));
   const groups = st ? st.sources.map((s) => ({
     source: s,
-    contexts: others.filter((c) => c.source === s.id)
-      .filter((c) => !t || [c.name, c.cluster, c.server, c.user, c.namespace].some((x) => x && x.toLowerCase().includes(t))),
+    contexts: st.contexts.filter((c) => c.source === s.id && !(c.linked && names.has(c.linked.from)))
+      .filter((c) => (c.name !== context && match(c)) || under(c.name).length),
   })).filter((g) => g.contexts.length) : [];
   if (!st) return <div className="menu-empty small muted">Reading the contexts…</div>;
   if (!others.length) return null;
@@ -473,15 +479,16 @@ function OtherContexts({ context, go }) {
         {groups.map(({ source: s, contexts }) => (
           <div key={s.id}>
             {groups.length > 1 && <div className="menu-src small muted mono" title={s.path || s.label}>{s.label}</div>}
-            {contexts.map((c) => (
-              <div key={c.name} className="menu-kc" style={c.color ? { '--ctx': c.color } : undefined}>
+            {contexts.flatMap((c) => [c, ...under(c.name)]).filter((c) => c.name !== context).map((c) => (
+              <div key={c.name} className={'menu-kc' + (c.linked ? ' linked' : '')} style={c.color ? { '--ctx': c.color } : undefined}>
                 <button className="menu-item" title={`Open ${c.name} here; Ctrl or ⌘ for a new window`}
                   onClick={(e) => go(() => openContext(c.name, newWindowKey(e)))}>
                   <span className={'ctx-stripe' + (c.color ? ' on' : '')} />
                   <span className="menu-kc-text">
-                    <span className="mono">{c.name}</span>
-                    <span className="small muted">{hostOf(c.server)}</span>
+                    <span className="mono">{c.linked ? c.name.replace(`${c.linked.from} › `, '› ') : c.name}</span>
+                    <span className="small muted">{c.linked ? `through ${c.linked.from}` : hostOf(c.server)}</span>
                   </span>
+                  {c.linked && c.linked.badge && <span className={'chip role role-' + c.linked.badge.replace(/[^a-z]/gi, '')}>{c.linked.badge}</span>}
                   {c.readOnly && <Icon name="lock" size={12} />}
                 </button>
                 <button className="ghost icon-btn" title={`Open ${c.name} in a new window`} onClick={() => go(() => openContext(c.name, true))}>

@@ -301,6 +301,19 @@ pub fn permission_problems(perms: Option<&Value>) -> Vec<String> {
     }) {
         p.push("permissions.serviceAccountTokens is not a list of { audiences, maxSeconds }".into());
     }
+    if let Some(k) = perms.get("kubeconfigs")
+        && !k.as_object().is_some_and(|k| k.get("add").is_some_and(Value::is_boolean) && (k.get("why").is_none() || is_str(k.get("why"))))
+    {
+        p.push("permissions.kubeconfigs is not { add, why }".into());
+    }
+    if let Some(c) = perms.get("contexts")
+        && !c.as_object().is_some_and(|c| {
+            c.get("link").and_then(Value::as_array).is_some_and(|a| a.iter().all(|x| x.as_str().is_some_and(|s| s.starts_with("/api"))))
+                && (c.get("why").is_none() || is_str(c.get("why")))
+        })
+    {
+        p.push("permissions.contexts is not { link: [paths], why }".into());
+    }
     p
 }
 

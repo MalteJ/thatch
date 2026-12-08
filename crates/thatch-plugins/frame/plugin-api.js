@@ -113,6 +113,35 @@ export const thatch = {
   // answer gives an action's step its answer, when a view of the plugin
   // takes part in a step.
   answer: (value) => ask('answer', value),
+
+  // addKubeconfig hands the window a kubeconfig to add as a context (its
+  // manifest asks for kubeconfigs: { add: true }). The window shows the
+  // person its cluster, server, user and end, and asks: for this session
+  // (gone at the end of ttl seconds), kept, or not. It must carry its
+  // credentials: no exec, no file. Resolves with { added, contexts, kept:
+  // 'session' | 'kept' }, or { added: false }.
+  addKubeconfig: (text, { name, ttl } = {}) => ask('addKubeconfig', [text, { name, ttl }]),
+
+  // addLinkedContext asks the window to add a linked context: one whose
+  // credentials Thatch gets, when it needs them, with request, a POST to
+  // an object's subresource, through this window's context; the answer
+  // holds a kubeconfig at kubeconfigPath (base64 or text), and its end at
+  // expiresPath (RFC 3339), if given. Thatch keeps only this recipe, never
+  // the kubeconfig. contexts.link in the manifest must have a pattern for
+  // the path. The person confirms it once; then the window offers to open
+  // it. Resolves with { added, name, existed, opened }, or { added: false }.
+  //   addLinkedContext({ name: 'my-shoot', badge: 'viewer', request: { method: 'POST',
+  //     path: '/apis/core.gardener.cloud/v1beta1/namespaces/garden-x/shoots/my-shoot/viewerkubeconfig',
+  //     body: { apiVersion: 'authentication.gardener.cloud/v1alpha1', kind: 'ViewerKubeconfigRequest',
+  //       spec: { expirationSeconds: 3600 } } },
+  //     kubeconfigPath: '.status.kubeconfig', expiresPath: '.status.expirationTimestamp' })
+  addLinkedContext: (spec) => ask('addLinkedContext', spec),
+
+  clipboard: {
+    // writeText copies text, through the window: only in a view's click
+    // or key handler (the window checks the frame was clicked).
+    writeText: (text) => ask('clipboard.writeText', String(text)),
+  },
 };
 
 globalThis.thatch = thatch;

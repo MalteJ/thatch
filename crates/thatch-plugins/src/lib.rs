@@ -22,7 +22,7 @@ pub mod protocol;
 pub mod validate;
 
 pub use grants::{Grant, Grants};
-pub use permits::{PermReq, covers, permits};
+pub use permits::{PermReq, adds_kubeconfigs, covers, may_link, permits};
 pub use validate::problems;
 
 /// The name of a plugin's manifest, at the root of its package.

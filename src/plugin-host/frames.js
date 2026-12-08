@@ -13,7 +13,9 @@
 // plugin-api.js). Messages are { thatch: 1, t, … }:
 //
 //   frame → window  hello                    the API has loaded
-//                   call { id, fn, args }    request, stream, navigate, answer
+//                   call { id, fn, args }    request, stream, navigate, answer,
+//                                            addKubeconfig, addLinkedContext,
+//                                            clipboard.writeText
 //                   cancel { id }            ends a stream
 //                   resize { height }        its content's height
 //                   result { id, ok, value | error }
@@ -26,6 +28,8 @@
 // relay.js, which holds it to the plugin's permissions.
 
 import * as relay from './relay.js';
+import * as kubeconfigs from './kubeconfigs.js';
+import * as clipboard from './clipboard.js';
 
 export const VERSION = 1;
 
@@ -137,6 +141,13 @@ export class Conn {
       } else if (fn === 'navigate') {
         if (!this.host.navigate) throw new Error('this frame cannot navigate');
         reply(true, await this.host.navigate(args));
+      } else if (fn === 'addKubeconfig') {
+        reply(true, await kubeconfigs.addKubeconfig(this.host.plugin, args));
+      } else if (fn === 'addLinkedContext') {
+        const { thatch } = await import('../bridge.js');
+        reply(true, await kubeconfigs.addLinkedContext(this.host.plugin, args, { context: (await thatch.window()).context }));
+      } else if (fn === 'clipboard.writeText') {
+        reply(true, await clipboard.writeText(this.w, args));
       } else if (fn === 'answer') {
         if (!this.host.answer) throw new Error('no step waits for an answer');
         reply(true, await this.host.answer(args));

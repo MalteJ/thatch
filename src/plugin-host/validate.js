@@ -57,6 +57,14 @@ export function permissionProblems(perms) {
     && strs(e.audiences) && (e.maxSeconds === undefined || (Number.isInteger(e.maxSeconds) && e.maxSeconds >= 600))))) {
     p.push('permissions.serviceAccountTokens is not a list of { audiences, maxSeconds }');
   }
+  if (perms.kubeconfigs !== undefined && !(isObj(perms.kubeconfigs) && typeof perms.kubeconfigs.add === 'boolean'
+    && (perms.kubeconfigs.why === undefined || isStr(perms.kubeconfigs.why)))) {
+    p.push('permissions.kubeconfigs is not { add, why }');
+  }
+  if (perms.contexts !== undefined && !(isObj(perms.contexts) && Array.isArray(perms.contexts.link)
+    && perms.contexts.link.every((x) => isStr(x) && x.startsWith('/api')) && (perms.contexts.why === undefined || isStr(perms.contexts.why)))) {
+    p.push('permissions.contexts is not { link: [paths], why }');
+  }
   return p;
 }
 

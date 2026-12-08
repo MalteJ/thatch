@@ -38,6 +38,9 @@ pub enum SourceKind {
     Pasted,
     /// A WSL distribution's `~/.kube/config`.
     Wsl,
+    /// A linked context's recipe (linked.rs): its credentials are asked
+    /// for through another context.
+    Linked,
 }
 
 impl SourceKind {
@@ -47,6 +50,21 @@ impl SourceKind {
     pub fn in_group(self) -> bool {
         matches!(self, SourceKind::Env | SourceKind::Default)
     }
+}
+
+/// Where a pasted kubeconfig came from, and how long it is kept: one a
+/// plugin added (ADR 0011, `addKubeconfig`) names it; one kept for the
+/// session only goes when the app quits, or at `expires_at` (seconds
+/// since the epoch), when its credentials end.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SourceOrigin {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub session: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<u64>,
 }
 
 /// A source after reading: its parsed, resolved kubeconfig, or why it
@@ -60,6 +78,7 @@ pub struct LoadedSource {
     pub error: Option<String>,
     pub config: Option<Kubeconfig>,
     pub runner: Runner,
+    pub origin: SourceOrigin,
 }
 
 /// read_text reads a kubeconfig file. Windows PowerShell's `>` writes
@@ -100,6 +119,133 @@ pub fn check_text(text: &str) -> Result<Kubeconfig, String> {
         return Err("This is not a kubeconfig: it has no contexts.".into());
     }
     Ok(kc)
+}
+
+/// check_plugin_text is check_text for a kubeconfig a plugin hands the
+/// window (`addKubeconfig`): it must carry its credentials. A plugin's
+/// kubeconfig may not run a command (an exec or auth-provider user), nor
+/// name a file to read (a token file, a certificate, a key or a CA by
+/// path): that would let a plugin's text run code on the person's machine
+/// or send a file's content to a server it chose.
+pub fn check_plugin_text(text: &str) -> Result<Kubeconfig, String> {
+    let kc = check_text(text)?;
+    for u in &kc.auth_infos {
+        let Some(a) = &u.auth_info else { continue };
+        let name = &u.name;
+        if a.exec.is_some() || a.auth_provider.is_some() {
+            return Err(format!("The user {name} runs a command to get its credentials; a plugin's kubeconfig must carry them."));
+        }
+        if a.token_file.is_some() || a.client_certificate.is_some() || a.client_key.is_some() {
+            return Err(format!("The user {name} reads its credentials from a file; a plugin's kubeconfig must carry them."));
+        }
+    }
+    for c in &kc.clusters {
+        if c.cluster.as_ref().is_some_and(|c| c.certificate_authority.is_some()) {
+            return Err(format!("The cluster {} reads its CA from a file; a plugin's kubeconfig must carry it (certificate-authority-data).", c.name));
+        }
+    }
+    Ok(kc)
+}
+
+/// What the window may show of a kubeconfig before it is added: its
+/// contexts, as they would be named, with their servers and users, and
+/// when a bearer token in it ends; no token, key or certificate.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Described {
+    pub contexts: Vec<DescribedContext>,
+    /// The earliest `exp` of a JWT bearer token of its users, in seconds
+    /// since the epoch.
+    pub token_expires_at: Option<u64>,
+    /// Why it would not be added; then `contexts` may be empty.
+    pub problem: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DescribedContext {
+    pub name: String,
+    /// Its name in the text, when it is taken and it would get another.
+    pub renamed_from: Option<String>,
+    pub cluster: String,
+    pub server: String,
+    pub user: String,
+    pub namespace: Option<String>,
+    /// The cluster's TLS is not checked (insecure-skip-tls-verify).
+    pub insecure: bool,
+}
+
+/// describe tells what a kubeconfig a plugin hands the window holds, with
+/// the names its contexts would get beside the taken ones.
+pub fn describe(text: &str, taken: &std::collections::HashSet<String>) -> Described {
+    let mut kc = match check_plugin_text(text) {
+        Ok(kc) => kc,
+        Err(e) => return Described { problem: Some(e), ..Default::default() },
+    };
+    let before: Vec<String> = kc.contexts.iter().map(|c| c.name.clone()).collect();
+    rename_taken(&mut kc, taken);
+    let contexts = kc
+        .contexts
+        .iter()
+        .zip(before)
+        .map(|(nc, was)| {
+            let ctx = nc.context.clone().unwrap_or_default();
+            let cl = kc.clusters.iter().find(|c| c.name == ctx.cluster).and_then(|c| c.cluster.as_ref());
+            DescribedContext {
+                renamed_from: (was != nc.name).then_some(was),
+                name: nc.name.clone(),
+                cluster: ctx.cluster.clone(),
+                server: cl.and_then(|c| c.server.clone()).unwrap_or_default(),
+                user: ctx.user.clone().unwrap_or_default(),
+                namespace: ctx.namespace.clone().filter(|n| !n.is_empty()),
+                insecure: cl.and_then(|c| c.insecure_skip_tls_verify).unwrap_or(false),
+            }
+        })
+        .collect();
+    let token_expires_at = kc
+        .auth_infos
+        .iter()
+        .filter_map(|u| serde_json::to_value(u.auth_info.as_ref()?).ok())
+        .filter_map(|a| jwt_exp(a.get("token")?.as_str()?))
+        .min();
+    Described { contexts, token_expires_at, problem: None }
+}
+
+/// jwt_exp reads a JWT's `exp` claim, without checking its signature: only
+/// to tell the person when it ends.
+pub(crate) fn jwt_exp(token: &str) -> Option<u64> {
+    use base64::Engine;
+    let payload = token.split('.').nth(1)?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;
+    serde_json::from_slice::<serde_json::Value>(&bytes).ok()?.get("exp")?.as_u64()
+}
+
+/// rename_taken gives each context of a kubeconfig whose name is taken
+/// (by another source's context, or twice in it) the next free name,
+/// "name (2)", "name (3)", …, so that none is hidden by another (the first
+/// source wins). It returns the contexts' names.
+pub fn rename_taken(kc: &mut Kubeconfig, taken: &std::collections::HashSet<String>) -> Vec<String> {
+    let mut used = taken.clone();
+    let mut names = Vec::new();
+    for nc in &mut kc.contexts {
+        if used.contains(&nc.name) {
+            let mut n = 2;
+            let fresh = loop {
+                let c = format!("{} ({n})", nc.name);
+                if !used.contains(&c) {
+                    break c;
+                }
+                n += 1;
+            };
+            if kc.current_context.as_deref() == Some(nc.name.as_str()) {
+                kc.current_context = Some(fresh.clone());
+            }
+            nc.name = fresh;
+        }
+        used.insert(nc.name.clone());
+        names.push(nc.name.clone());
+    }
+    names
 }
 
 /// Where a kubeconfig lives, which says how its relative paths resolve.
@@ -183,6 +329,8 @@ pub struct ResolvedContext {
     pub source: String,
     /// Where the exec plugin runs: in WSL for a distribution's kubeconfig.
     pub runner: Runner,
+    /// A linked context's source and badge.
+    pub linked: Option<crate::linked::LinkedInfo>,
 }
 
 impl ResolvedContext {
@@ -203,6 +351,8 @@ pub struct SourceInfo {
     pub label: String,
     pub error: Option<String>,
     pub contexts: usize,
+    #[serde(flatten)]
+    pub origin: SourceOrigin,
 }
 
 /// The contexts of all sources, merged.
@@ -271,6 +421,7 @@ pub fn merge(sources: &[LoadedSource]) -> Merged {
                 user: us.map(|(u, _)| u.clone()),
                 source: s.id.clone(),
                 runner: us.map(|(_, src)| src.runner.clone()).unwrap_or_else(|| s.runner.clone()),
+                linked: None,
             });
         }
     }
@@ -283,6 +434,7 @@ pub fn merge(sources: &[LoadedSource]) -> Merged {
             label: s.label.clone(),
             error: s.error.clone(),
             contexts: counts.get(s.id.as_str()).copied().unwrap_or(0),
+            origin: s.origin.clone(),
         })
         .collect();
     out
@@ -325,6 +477,9 @@ pub struct PublicContext {
     pub source: String,
     pub read_only: bool,
     pub color: Option<String>,
+    /// A linked context's source, plugin and badge (linked.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked: Option<crate::linked::LinkedInfo>,
 }
 
 /// The state of the contexts, as `contexts()` and `contexts-changed` give
@@ -351,6 +506,7 @@ pub fn public_context(ctx: &ResolvedContext, prefs: Option<&ContextPrefs>) -> Pu
         source: ctx.source.clone(),
         read_only: prefs.is_some_and(|p| p.read_only),
         color: prefs.and_then(|p| p.color.clone()).filter(|c| !c.is_empty()),
+        linked: ctx.linked.clone(),
     }
 }
 
@@ -412,7 +568,7 @@ users:
     fn src(id: &str, kind: SourceKind, text: &str, file: Option<&str>) -> LoadedSource {
         let mut kc = parse(text).unwrap();
         resolve_paths(&mut kc, &Location::Local(file.map(PathBuf::from)));
-        LoadedSource { id: id.into(), kind, path: file.map(str::to_string), label: id.into(), error: None, config: Some(kc), runner: Runner::Local }
+        LoadedSource { id: id.into(), kind, path: file.map(str::to_string), label: id.into(), error: None, config: Some(kc), runner: Runner::Local, origin: SourceOrigin::default() }
     }
 
     #[test]

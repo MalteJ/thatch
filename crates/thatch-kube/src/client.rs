@@ -301,6 +301,15 @@ impl ContextClient {
         Ok((status, ct, body.to_bytes().to_vec()))
     }
 
+    /// request_raw makes one request and gives its status and body, or the
+    /// error that kept it from being made (with its kind: an exec plugin
+    /// that failed, a server that cannot be reached).
+    pub async fn request_raw(&self, req: &KubeRequest, sink: &ExecSink) -> Result<(u16, String)> {
+        let out = Outgoing::from_request(req).map_err(|r| Error::config(r.text))?;
+        let (status, _, body) = self.read(&out, sink).await?;
+        Ok((status, String::from_utf8_lossy(&body).into_owned()))
+    }
+
     /// request makes one request of the window's.
     pub async fn request(&self, req: &KubeRequest, sink: &ExecSink) -> KubeResponse {
         let out = match Outgoing::from_request(req) {
@@ -470,6 +479,7 @@ mod tests {
             error: None,
             config: Some(kc),
             runner: Runner::Local,
+            origin: Default::default(),
         };
         merge(&[src]).contexts.remove(0)
     }
