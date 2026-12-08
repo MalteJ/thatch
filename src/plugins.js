@@ -11,7 +11,7 @@
 // (src/plugin-host/).
 
 import { incompatible, parseRange, takesBefore } from './semver.js';
-import { contributionProblems, isLegacySection, MAIN, permissionProblems, TONES, usesPerspectives } from './plugin-host/validate.js';
+import { contributionProblems, handsContexts, isLegacySection, MAIN, permissionProblems, TONES, usesPerspectives } from './plugin-host/validate.js';
 import { missing } from './plugin-host/permissions.js';
 
 const isStr = (v) => typeof v === 'string';
@@ -71,6 +71,8 @@ export function problems(m) {
   else if (!parseRange(m.engines.thatch)) p.push('engines.thatch is not a version range');
   else if (usesPerspectives(m.contributions) && takesBefore(m.engines.thatch, '0.3.0')) {
     p.push('engines.thatch takes a Thatch before 0.3.0, which has no perspectives, flows or sidebarSections');
+  } else if (handsContexts(m.permissions) && takesBefore(m.engines.thatch, '0.4.0')) {
+    p.push('engines.thatch takes a Thatch before 0.4.0, which cannot add kubeconfigs or linked contexts');
   }
   if (!isObj(m.activation) || !strs(m.activation.apiGroups) || !m.activation.apiGroups.length) p.push('activation.apiGroups is missing');
   if (m.main !== undefined && !(isStr(m.main) && MAIN.test(m.main))) p.push('main is not a .js file of the package');
