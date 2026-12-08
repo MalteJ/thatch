@@ -30,6 +30,23 @@ directly.
   current binding, never from an argument, so a window can reach its
   own cluster and no other. A window without a context has no kube
   commands.
+  - From a switch until the window's new page asks `window_info`, kube
+    commands are refused, so that a late write from the old page cannot
+    reach the new cluster.
+  - Each binding has a generation. A stream, or an exec plugin's output,
+    delivers only while its window is in the generation it was started
+    in.
+  - `window_info` is a page's first call (`thatch.ready()`). It ends what
+    the window's page before it started, also after a plain reload.
+- **What a window may call** is set by its capability
+  (`src-tauri/capabilities/`).
+  - The main window may be either the list or a context, so it may call
+    what both call.
+  - A `ctx-<n>` window cannot add or remove kubeconfigs, nor install,
+    remove, or turn plugins on or off: no `addKubeconfigFile`,
+    `addKubeconfigText`, `removeSource`, `installPluginFile`,
+    `removePlugin`, `setPluginEnabled`, and no file dialog. It may list
+    the plugins.
 - **Every window loads the same `index.html`.** The window asks
   `thatch.window()` which context it has, if any.
 - **Routing** in the window uses the hash: `#/`,
@@ -106,7 +123,7 @@ function.
 | `installPluginFile(path?)` | dialog plugin, then `invoke('plugins_install_file', { path })` | the plugins. Takes a `.thatch` package (a zip with `thatch-plugin.json` at its root) or a `thatch-plugin.json` file. Rejects a manifest that does not parse or lacks `id`/`version` |
 | `removePlugin(id)` | `invoke('plugins_remove', { id })` | the plugins |
 | `setPluginEnabled(id, on)` | `invoke('plugins_set_enabled', { id, on })` | the plugins |
-| `setTheme(theme)` | `getCurrentWindow().setTheme(theme)` | `undefined`: `'light'`, `'dark'`, or `null` to follow the system. The window's native title bar and frame match the theme the window applies |
+| `setTheme(theme)` | `invoke('window_set_theme', { theme })` | `undefined`: `'light'`, `'dark'`, or `null` to follow the system. The window's native title bar and frame match the theme the window applies. The backend keeps the theme, and makes every new window with it, so that its title bar matches from the first paint |
 | `connect()` | `invoke('cluster_connect')` | see below |
 | `onExecOutput(cb)` | `invoke('exec_output_listen', { onEvent: channel })` once per window, with a `Channel`: an event emitted to one window also reaches listeners in others | `cb({ text })` for each line an exec plugin writes to stderr while it runs for this window |
 | `update.state()` | `invoke('update_state')` | `UpdateState` |

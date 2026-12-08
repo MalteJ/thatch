@@ -44,6 +44,11 @@ pub struct Settings {
     /// The ids of the installed plugins the person turned off; a plugin is
     /// on unless it is here.
     pub disabled_plugins: Vec<String>,
+    /// The theme the windows last applied, `light` or `dark`; none follows
+    /// the system. Windows are made with it, so that their title bars
+    /// match from the first paint.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
 }
 
 const FILE: &str = "settings.json";
@@ -99,10 +104,12 @@ mod tests {
         s.files.push("/k/x".into());
         s.prefs.insert("a".into(), ContextPrefs { read_only: true, color: None });
         s.update.auto = false;
+        s.theme = Some("light".into());
         s.save(dir.path()).unwrap();
         assert_eq!(Settings::load(dir.path()), s);
         let text = std::fs::read_to_string(settings_path(dir.path())).unwrap();
         assert!(text.contains("\"readOnly\": true"));
+        assert!(text.contains("\"theme\": \"light\""));
     }
 
     #[test]

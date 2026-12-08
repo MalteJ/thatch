@@ -1,18 +1,22 @@
 // SPDX-FileCopyrightText: Malte Janduda
 // SPDX-License-Identifier: Apache-2.0
 
-//! The windows (docs/bridge.md, "Windows"): the start window `main`, and a
-//! window `ctx-<n>` per context. Both load the app's `index.html`, and
-//! neither may navigate away from it: a link to an `https:` page opens in
-//! the system's browser, anything else is refused.
+//! The windows (docs/bridge.md, "Windows"): the main window, which shows
+//! the list of contexts or one context in place, and a window `ctx-<n>`
+//! per context opened on request. All load the app's `index.html`, and
+//! none may navigate away from it: a link to an `https:` page opens in the
+//! system's browser, anything else is refused.
+//!
+//! A window is made with the theme the windows last applied, so that its
+//! native title bar matches its content from the first paint, rather than
+//! being turned when its page applies the theme (see `set_theme`).
 
 use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, Runtime, Theme, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
+use crate::bindings::{self, MAIN};
 use crate::state::AppState;
-
-pub const START: &str = "main";
 
 /// is_app_url says whether a URL is one of the app's own pages: served by
 /// Tauri (`tauri://localhost` on macOS and Linux, `http(s)://tauri.localhost`
@@ -37,11 +41,10 @@ fn open_outside<R: Runtime>(app: &AppHandle<R>, url: &url::Url) {
 fn build<R: Runtime>(app: &AppHandle<R>, label: &str, title: &str, size: (f64, f64)) -> tauri::Result<WebviewWindow<R>> {
     let nav = app.clone();
     let popup = app.clone();
+    let theme = app.state::<AppState>().theme();
     WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .title(title)
-        // The system's theme until the window applies the person's choice
-        // (`thatch.setTheme`), so that the first paint matches.
-        .theme(None)
+        .theme(theme)
         .inner_size(size.0, size.1)
         .min_inner_size(640.0, 420.0)
         .on_navigation(move |url| {
@@ -64,19 +67,20 @@ fn focus<R: Runtime>(w: &WebviewWindow<R>) {
     let _ = w.set_focus();
 }
 
-/// show_start shows the start window, or makes it again when it was
-/// closed while context windows stayed open.
+/// show_start shows the main window, or makes it again when it was
+/// closed while other windows stayed open.
 pub fn show_start<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    if let Some(w) = app.get_webview_window(START) {
+    if let Some(w) = app.get_webview_window(MAIN) {
         focus(&w);
         return Ok(());
     }
-    build(app, START, "Thatch", (980.0, 680.0)).map(|_| ())
+    build(app, MAIN, &bindings::title(None), (1320.0, 860.0)).map(|_| ())
 }
 
-/// open_context opens a context's window, or focuses it when it is open.
+/// open_context opens a window of its own for a context, or focuses the
+/// one open for it.
 pub fn open_context<R: Runtime>(app: &AppHandle<R>, state: &AppState, context: &str) -> Result<(), String> {
-    if let Some(label) = state.label_of(context) {
+    if let Some(label) = state.window_of(context) {
         if let Some(w) = app.get_webview_window(&label) {
             focus(&w);
             return Ok(());
@@ -85,12 +89,38 @@ pub fn open_context<R: Runtime>(app: &AppHandle<R>, state: &AppState, context: &
     }
     // The label is bound before the window loads, so that its first
     // `window_info` finds its context.
-    let label = state.bind(context);
-    build(app, &label, &format!("Thatch — {context}"), (1320.0, 860.0)).map_err(|e| {
+    let label = state.new_window(context);
+    build(app, &label, &bindings::title(Some(context)), (1320.0, 860.0)).map_err(|e| {
         state.forget(&label);
         format!("The window cannot be opened: {e}")
     })?;
     Ok(())
+}
+
+/// switch shows another context, or the list, in the calling window: its
+/// streams end, it is bound anew, and its page loads again.
+pub fn switch<R: Runtime>(webview: &Webview<R>, state: &AppState, context: Option<&str>) -> Result<(), String> {
+    state.switch(webview.label(), context);
+    let _ = webview.window().set_title(&bindings::title(context));
+    webview.reload().map_err(|e| format!("The window cannot be loaded again: {e}"))
+}
+
+/// close_context_window closes a window opened on request and shows the
+/// main window.
+pub fn close_context_window<R: Runtime>(webview: &Webview<R>) -> Result<(), String> {
+    let app = webview.app_handle().clone();
+    show_start(&app).map_err(|e| e.to_string())?;
+    webview.window().close().map_err(|e| e.to_string())
+}
+
+/// set_theme turns a window's native title bar and frame to a theme, and
+/// keeps it for the windows made next.
+pub fn set_theme<R: Runtime>(webview: &Webview<R>, state: &AppState, theme: Option<Theme>) -> Result<(), String> {
+    state.set_theme(theme);
+    let w = webview.window();
+    // A window keeps its theme over a reload, and tao does nothing when
+    // the theme is the one it has.
+    w.set_theme(theme).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

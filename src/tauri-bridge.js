@@ -9,7 +9,6 @@
 import { invoke, Channel } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 
@@ -61,8 +60,10 @@ export const thatch = {
     if (!info || !win) {
       [info, win] = await Promise.all([invoke('app_info'), invoke('window_info')]);
       thatch.platform = info.platform;
-      // A context window listens before it connects, so that no line of
-      // an exec plugin is missed.
+      // window_info is the page's first call: the backend ends what the
+      // page before it in this window started. A window with a context
+      // listens before it connects, so that no line of an exec plugin is
+      // missed.
       if (win.context) listenExec();
     }
   },
@@ -82,9 +83,13 @@ export const thatch = {
     return { ...win };
   },
 
+  // In the main window, it switches back to the list and the page loads
+  // again; a window opened on request closes.
   openStart: () => invoke('start_open'),
 
-  setTheme: (theme) => getCurrentWindow().setTheme(theme === 'light' || theme === 'dark' ? theme : null),
+  // The backend turns this window's title bar, and makes the next windows
+  // with the theme from the start.
+  setTheme: (theme) => invoke('window_set_theme', { theme: theme === 'light' || theme === 'dark' ? theme : null }),
 
   // --- Contexts ------------------------------------------------------------
 
@@ -113,8 +118,10 @@ export const thatch = {
   addKubeconfigText: (text, label) => invoke('contexts_add_text', { text: String(text ?? ''), label: label ?? null }),
   removeSource: (id) => invoke('contexts_remove_source', { id }),
   setContextPrefs: (name, prefs) => invoke('contexts_set_prefs', { name, prefs: prefs || {} }),
-  openContext: async (name) => {
-    await invoke('contexts_open', { name });
+  // Without newWindow, this window switches to the context and its page
+  // loads again; with it, the context opens in a window of its own.
+  openContext: async (name, { newWindow = false } = {}) => {
+    await invoke('contexts_open', { name, newWindow: !!newWindow });
   },
 
   // --- The window's cluster -------------------------------------------------

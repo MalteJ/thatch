@@ -6,12 +6,13 @@
 //! ask for what they show through the commands in `commands`, and hold no
 //! credential.
 
+mod bindings;
 mod commands;
 mod state;
 mod updater;
 mod windows;
 
-use tauri::{Emitter, Manager, RunEvent, WindowEvent};
+use tauri::{Emitter, Manager, RunEvent, Theme, WindowEvent};
 
 use crate::state::AppState;
 use crate::updater::Updater;
@@ -19,7 +20,7 @@ use crate::updater::Updater;
 pub fn run() {
     thatch_kube::init_tls();
     let app = tauri::Builder::default()
-        // First: a second start of the app shows the first one's start
+        // First: a second start of the app shows the first one's main
         // window instead.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             let _ = windows::show_start(app);
@@ -33,6 +34,7 @@ pub fn run() {
             commands::app_info,
             commands::window_info,
             commands::start_open,
+            commands::window_set_theme,
             commands::contexts_list,
             commands::contexts_add_file,
             commands::contexts_add_text,
@@ -56,7 +58,16 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             let data_dir = app.path().app_data_dir()?;
-            app.state::<AppState>().init(data_dir, app.config().identifier.clone());
+            // The main window is made with the theme the windows last
+            // applied; the settings are read again, with the rest, by Kube.
+            let theme = match thatch_kube::settings::Settings::load(&data_dir).theme.as_deref() {
+                Some("light") => Some(Theme::Light),
+                Some("dark") => Some(Theme::Dark),
+                _ => None,
+            };
+            let st = app.state::<AppState>();
+            st.init(data_dir, app.config().identifier.clone());
+            st.set_theme(theme);
             windows::show_start(&handle)?;
             // The kubeconfigs are read in the background; the start window
             // asks for them and waits. Each change goes to every window.

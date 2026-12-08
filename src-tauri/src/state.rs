@@ -1,19 +1,20 @@
 // SPDX-FileCopyrightText: Malte Janduda
 // SPDX-License-Identifier: Apache-2.0
 
-//! What the app keeps between commands: its [`Kube`], the map from a
-//! window's label to its context, the streams that run, and the channel
-//! each window gets its exec plugins' output on.
+//! What the app keeps between commands: its [`Kube`], each window's
+//! binding to its context and the streams it runs (bindings.rs), the
+//! channel each window gets its exec plugins' output on, and the theme.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::Serialize;
+use tauri::Theme;
 use tauri::ipc::Channel;
 use thatch_kube::{CancellationToken, ExecSink, Kube, KubeOptions, OsKeyStore};
 
+use crate::bindings::{Bindings, SWITCHING};
 use crate::updater::Updater;
 
 /// A line an exec plugin wrote to stderr, for `onExecOutput`.
@@ -22,21 +23,19 @@ pub struct ExecLine {
     pub text: String,
 }
 
-#[derive(Default)]
-struct Windows {
-    /// The context of each context window, by its label.
-    contexts: HashMap<String, String>,
-    next: u64,
-}
+/// The channel of each window's page, by label, with the page's
+/// generation.
+type ExecChannels = HashMap<String, (u64, Channel<ExecLine>)>;
 
 pub struct AppState {
     data_dir: OnceLock<PathBuf>,
     identifier: OnceLock<String>,
     kube: tokio::sync::OnceCell<Kube>,
-    windows: Mutex<Windows>,
-    streams: Mutex<HashMap<u64, (String, CancellationToken)>>,
-    next_stream: AtomicU64,
-    exec_channels: Arc<Mutex<HashMap<String, Channel<ExecLine>>>>,
+    bindings: Arc<Mutex<Bindings>>,
+    exec_channels: Arc<Mutex<ExecChannels>>,
+    /// The theme new windows are made with: the one the windows last
+    /// applied, or none for the system's.
+    theme: Mutex<Option<Theme>>,
     pub updater: Updater,
 }
 
@@ -46,10 +45,9 @@ impl Default for AppState {
             data_dir: OnceLock::new(),
             identifier: OnceLock::new(),
             kube: tokio::sync::OnceCell::new(),
-            windows: Mutex::default(),
-            streams: Mutex::default(),
-            next_stream: AtomicU64::new(1),
+            bindings: Arc::default(),
             exec_channels: Arc::default(),
+            theme: Mutex::default(),
             updater: Updater::default(),
         }
     }
@@ -81,79 +79,94 @@ impl AppState {
             .await
     }
 
-    // --- Windows and their contexts ---------------------------------------
+    // --- Windows and their contexts (bindings.rs) ----------------------------
 
-    /// context_of is the context of the window with this label.
-    pub fn context_of(&self, label: &str) -> Result<String, String> {
-        self.windows.lock().unwrap().contexts.get(label).cloned().ok_or_else(|| "This window has no context.".to_string())
+    /// page starts the page a window loaded, when it asks `window_info`:
+    /// the streams and exec output of the page before it end.
+    pub fn page(&self, label: &str) -> Option<String> {
+        let (context, _) = self.bindings.lock().unwrap().page(label);
+        self.exec_channels.lock().unwrap().remove(label);
+        context
     }
 
-    /// label_of is the label of the window open for a context.
-    pub fn label_of(&self, context: &str) -> Option<String> {
-        self.windows.lock().unwrap().contexts.iter().find(|(_, c)| c.as_str() == context).map(|(l, _)| l.clone())
+    /// current is the window's context and generation, for a kube command.
+    pub fn current(&self, label: &str) -> Result<(String, u64), String> {
+        self.bindings.lock().unwrap().current(label)
     }
 
-    /// bind gives a new label to a context's window, `ctx-<n>`.
-    pub fn bind(&self, context: &str) -> String {
-        let mut w = self.windows.lock().unwrap();
-        w.next += 1;
-        let label = format!("ctx-{}", w.next);
-        w.contexts.insert(label.clone(), context.to_string());
-        label
+    pub fn window_of(&self, context: &str) -> Option<String> {
+        self.bindings.lock().unwrap().window_of(context)
+    }
+
+    pub fn new_window(&self, context: &str) -> String {
+        self.bindings.lock().unwrap().new_window(context)
+    }
+
+    /// switch binds the window to another context, or to the list; its
+    /// streams and exec output end at once.
+    pub fn switch(&self, label: &str, context: Option<&str>) {
+        self.bindings.lock().unwrap().switch(label, context);
+        self.exec_channels.lock().unwrap().remove(label);
     }
 
     /// forget forgets a window that is gone: its context, its streams and
     /// its exec channel.
     pub fn forget(&self, label: &str) {
-        self.windows.lock().unwrap().contexts.remove(label);
-        self.streams.lock().unwrap().retain(|_, (l, token)| {
-            if l == label {
-                token.cancel();
-                false
-            } else {
-                true
-            }
-        });
+        self.bindings.lock().unwrap().forget(label);
         self.exec_channels.lock().unwrap().remove(label);
+    }
+
+    pub fn theme(&self) -> Option<Theme> {
+        *self.theme.lock().unwrap()
+    }
+
+    pub fn set_theme(&self, theme: Option<Theme>) {
+        *self.theme.lock().unwrap() = theme;
     }
 
     // --- Streams -------------------------------------------------------------
 
-    pub fn add_stream(&self, label: &str) -> (u64, CancellationToken) {
-        let id = self.next_stream.fetch_add(1, Ordering::Relaxed);
-        let token = CancellationToken::new();
-        self.streams.lock().unwrap().insert(id, (label.to_string(), token.clone()));
-        (id, token)
+    /// add_stream registers a stream the window starts in this generation;
+    /// an error when the window has switched since.
+    pub fn add_stream(&self, label: &str, generation: u64) -> Result<(u64, CancellationToken), String> {
+        self.bindings.lock().unwrap().add_stream(label, generation).ok_or_else(|| SWITCHING.to_string())
     }
 
     pub fn end_stream(&self, id: u64) {
-        self.streams.lock().unwrap().remove(&id);
+        self.bindings.lock().unwrap().end_stream(id);
     }
 
-    /// cancel_stream cancels a stream of the window's own; another
-    /// window's id does nothing.
     pub fn cancel_stream(&self, label: &str, id: u64) {
-        let mut s = self.streams.lock().unwrap();
-        if s.get(&id).is_some_and(|(l, _)| l == label)
-            && let Some((_, token)) = s.remove(&id)
-        {
-            token.cancel();
-        }
+        self.bindings.lock().unwrap().cancel_stream(label, id);
+    }
+
+    /// is_current says whether what was started in this generation may
+    /// still deliver into the window.
+    pub fn is_current(&self, label: &str, generation: u64) -> bool {
+        self.bindings.lock().unwrap().is_current(label, generation)
     }
 
     // --- Exec output -------------------------------------------------------
 
+    /// set_exec_channel keeps the channel the window's page gave, for the
+    /// page it is.
     pub fn set_exec_channel(&self, label: &str, ch: Channel<ExecLine>) {
-        self.exec_channels.lock().unwrap().insert(label.to_string(), ch);
+        let Ok((_, generation)) = self.current(label) else { return };
+        self.exec_channels.lock().unwrap().insert(label.to_string(), (generation, ch));
     }
 
     /// exec_sink sends a plugin's stderr to the window with this label
-    /// only, over the channel it gave with `exec_output_listen`.
-    pub fn exec_sink(&self, label: &str) -> ExecSink {
+    /// only, over the channel its page gave with `exec_output_listen`, and
+    /// only while the window is in the generation the plugin runs for.
+    pub fn exec_sink(&self, label: &str, generation: u64) -> ExecSink {
+        let bindings = self.bindings.clone();
         let channels = self.exec_channels.clone();
         let label = label.to_string();
         Arc::new(move |line: &str| {
-            let ch = channels.lock().unwrap().get(&label).cloned();
+            if !bindings.lock().unwrap().is_current(&label, generation) {
+                return;
+            }
+            let ch = channels.lock().unwrap().get(&label).filter(|(g, _)| *g == generation).map(|(_, c)| c.clone());
             if let Some(ch) = ch {
                 let _ = ch.send(ExecLine { text: line.to_string() });
             }
