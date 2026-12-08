@@ -76,9 +76,12 @@ async function send(plugin, c, { dryRun, before }) {
     const body = { ...c.body, metadata: { ...(c.body.metadata || {}), resourceVersion: before.metadata.resourceVersion } };
     return relay.call(plugin, path, { method: 'PATCH', body, contentType: MERGE, query: { ...q, fieldManager: 'thatch' } });
   }
+  // A delete's DeleteOptions in its body win over its query: the dry run
+  // must be said in the body too, or the server deletes.
   return relay.call(plugin, path, {
     method: 'DELETE', query: q,
     body: { apiVersion: 'v1', kind: 'DeleteOptions', propagationPolicy: 'Background',
+      ...(dryRun ? { dryRun: ['All'] } : {}),
       preconditions: { uid: before.metadata.uid, resourceVersion: before.metadata.resourceVersion } },
   });
 }
