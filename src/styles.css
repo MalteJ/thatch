@@ -187,7 +187,8 @@ input.tiny { width: 110px; padding: 2px 6px; font-size: 12.5px; }
 .pane-foot { padding: 8px 14px; border-top: 1px solid var(--border-soft); }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .span2 { grid-column: span 2; }
-@media (max-width: 1000px) { .grid2 { grid-template-columns: minmax(0, 1fr); } .span2 { grid-column: auto; } .app { grid-template-columns: 1fr; } .sidebar { display: none; } }
+@media (max-width: 1000px) { .grid2 { grid-template-columns: minmax(0, 1fr); } .span2 { grid-column: auto; } .app { grid-template-columns: 208px minmax(0, 1fr); } .topbar { padding: 0 14px; } .content { padding-left: 20px; padding-right: 20px; } }
+@media (max-width: 700px) { .app { grid-template-columns: 1fr; } .sidebar { display: none; } }
 .search { display: flex; align-items: center; gap: 6px; color: var(--muted); }
 .search input { width: 320px; }
 .notice { background: rgba(var(--accent-rgb), .09); border: 1px solid rgba(var(--accent-rgb), .3); border-radius: var(--radius-sm); padding: 9px 12px; }
@@ -546,9 +547,7 @@ h3.gap { margin-top: 16px; }
 
 /* the top bar */
 .topbar { --ctx: transparent; }
-.ctx-title { display: grid; line-height: 1.2; padding: 2px 0 2px 10px; border-left: 4px solid var(--border-soft); margin-right: 8px; }
-.ctx-title.colored { border-left-color: var(--ctx); }
-.topbar:has(.ctx-title.colored) { box-shadow: inset 0 3px 0 var(--ctx); }
+.topbar.colored { box-shadow: inset 0 3px 0 var(--ctx); }
 .check-item { display: flex; gap: 8px; cursor: pointer; }
 
 /* the sidebar's kinds */
@@ -662,3 +661,41 @@ h3.gap { margin-top: 16px; }
 .plugin-problem { color: var(--danger); }
 .plugin-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; }
 .plugin-none { padding: 14px; border: 1px dashed var(--border); border-radius: var(--radius-sm); text-align: center; }
+
+/* the cluster menu, at the top right */
+.ctx-btn { gap: 8px; max-width: min(460px, 46vw); }
+.ctx-btn .user-name { min-width: 0; max-width: none; }
+.ctx-btn .chip { flex: none; }
+.avatar.colored { background: var(--ctx); color: #fff; text-shadow: 0 1px 1px rgb(0 0 0 / .35); }
+.menu { max-height: calc(100vh - var(--headh) - 16px); overflow-y: auto; }
+.menu-here { display: flex; gap: 10px; }
+.menu-here .ctx-stripe { align-self: stretch; border-radius: 2px; }
+.menu-here-text { display: grid; gap: 2px; min-width: 0; }
+.menu-search { margin: 0 6px 4px; }
+.menu-search input { width: 100%; }
+.menu-ctxs { max-height: 300px; overflow-y: auto; }
+.menu-src { padding: 6px 10px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-kc .menu-item { gap: 9px; }
+.menu-kc .ctx-stripe { align-self: stretch; width: 3px; border-radius: 2px; }
+.menu-kc .icon-btn { flex: none; margin-right: 4px; }
+.ctx-btn .avatar { flex: none; }
+
+/* the sidebar's counts, and the kinds without objects, folded away */
+.nav-num { margin-left: auto; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; padding-left: 6px; }
+.nav-item.kind .nav-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-item.kind.dim { color: var(--faint); }
+.nav-item.kind.dim:hover { color: var(--text); }
+.nav-group.dim .nav-group-head { color: var(--faint); }
+.nav-empty { align-self: flex-start; gap: 5px; background: none; border: 0; padding: 2px 10px 2px 28px; font-size: 11.5px; font-weight: 400; color: var(--faint); }
+.nav-empty:hover:not(:disabled) { background: none; color: var(--text); }
+
+/* thin, quiet scrollbars, in both themes (the standard properties, and
+   WebKit's for WebKitGTK and Safari) */
+:root { --scroll: rgb(255 255 255 / .14); --scroll-hover: rgb(255 255 255 / .28); }
+:root[data-theme="light"] { --scroll: rgb(24 32 43 / .18); --scroll-hover: rgb(24 32 43 / .34); }
+* { scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; }
+::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--scroll-hover); background-clip: content-box; }

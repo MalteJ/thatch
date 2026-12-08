@@ -14,6 +14,7 @@ import { ListView } from './ListView.jsx';
 import { ObjectPage } from './ObjectPage.jsx';
 import { PluginsDialog, usePlugins } from './Plugins.jsx';
 import { active } from '../plugins.js';
+import { newWindowKey, openContext, openStart } from './open.js';
 
 // ContextApp is a context's window: it connects to the cluster, and then
 // shows its kinds, their lists and their objects.
@@ -99,7 +100,11 @@ function Connecting({ context, info, conn, lines, retry }) {
             <pre className="code small">{lines.map((l, i) => <div key={i}><Linked text={l} /></div>)}</pre>
           </div>
         )}
-        {failed && <div className="row"><span className="spacer" /><button className="primary" onClick={retry}><Icon name="refresh" size={14} /> Try again</button></div>}
+        <div className="row">
+          <button className="ghost" onClick={() => openStart().catch(() => {})}><Icon name="arrowLeft" size={14} /> All clusters</button>
+          <span className="spacer" />
+          {failed && <button className="primary" onClick={retry}><Icon name="refresh" size={14} /> Try again</button>}
+        </div>
       </div>
     </div>
   );
@@ -149,13 +154,21 @@ function Cluster({ context, info, conn }) {
     [context, info, conn, kinds, ns, setNs, review, navigate, nss, plugins]);
 
   const kind = kinds && route.resource ? byResource(kinds, route.group, route.resource) : null;
-  // the first page is the pods
+  // Each context remembers where the person was: coming back to it, they
+  // land there again. Else the first page is the pods.
+  const routeStore = useMemo(() => stored(context, 'route', null), [context]);
+  useEffect(() => {
+    if (route.view === 'list' || route.view === 'object') routeStore.set(hash);
+  }, [route.view, hash, routeStore]);
   useEffect(() => {
     if (kinds && route.view === 'home') {
+      const last = routeStore.get();
+      const back = typeof last === 'string' && last.startsWith('#/kinds/') ? parseHash(last) : null;
+      if (back && byResource(kinds, back.group, back.resource)) { navigate(last, { replace: true }); return; }
       const pods = byResource(kinds, '', 'pods');
       if (pods) navigate(listPath(pods), { replace: true });
     }
-  }, [kinds, route.view, navigate]);
+  }, [kinds, route.view, navigate, routeStore]);
 
   let page = null;
   if (discErr) page = <ErrBox err={'Discovery failed: ' + discErr} />;
@@ -182,18 +195,13 @@ function Cluster({ context, info, conn }) {
 }
 
 function TopBar() {
-  const { context, info, conn } = React.useContext(ClusterCtx);
-  const host = (() => { try { return new URL(conn.server).host; } catch { return conn.server; } })();
+  const { info } = React.useContext(ClusterCtx);
+  const color = info && info.color;
   return (
-    <header className="topbar" style={info && info.color ? { '--ctx': info.color } : undefined}>
-      <div className={'ctx-title' + (info && info.color ? ' colored' : '')} title={`${conn.server}\nKubernetes ${conn.version}`}>
-        <span className="mono strong">{context}</span>
-        <span className="muted small mono">{host} · {conn.version}</span>
-      </div>
-      {info && info.readOnly && <span className="chip ro" title="This context is marked read-only: the window offers no change."><Icon name="lock" size={10} /> read-only</span>}
+    <header className={'topbar' + (color ? ' colored' : '')} style={color ? { '--ctx': color } : undefined}>
       <NsPicker />
       <span className="spacer" />
-      <UserMenu />
+      <ClusterMenu />
     </header>
   );
 }
@@ -257,13 +265,18 @@ const UPDATE_WORDS = {
   error: 'The update check failed', unsupported: 'This build does not update itself',
 };
 
-// UserMenu is who the person is in this cluster, the theme, and updates.
-function UserMenu() {
+// ClusterMenu, at the top right, is the cluster: its button shows the
+// context, with its colour and whether it is read-only. Its menu has the
+// context's server and the person's identity in it, the other contexts to
+// switch to (in place; Ctrl/Cmd-click or the icon for a new window), the
+// way back to the list, the theme, the plugins and the updates.
+function ClusterMenu() {
   const { context, info, conn } = React.useContext(ClusterCtx);
   const [open, setOpen] = useState(false);
   const [showPlugins, setShowPlugins] = useState(false);
   const [up, setUp] = useState(null);
   const [version, setVersion] = useState('');
+  const [err, setErr] = useState('');
   const ref = useRef(null);
   useEffect(() => {
     thatch.version().then(setVersion, () => {});
@@ -278,28 +291,37 @@ function UserMenu() {
     document.addEventListener('keydown', esc);
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
   }, [open]);
+  const go = (fn) => { setErr(''); fn().then(() => setOpen(false), (e) => setErr(e.message || String(e))); };
   const user = conn.user && conn.user.username;
-  const shown = user || (info && info.user) || context;
   const groups = ((conn.user && conn.user.groups) || []).filter((g) => g !== 'system:authenticated');
   const words = up ? UPDATE_WORDS[up.status] : '';
+  const color = info && info.color;
+  const readOnly = info && info.readOnly;
   return (
     <div className="usermenu" ref={ref}>
-      <button className={'user-btn' + (open ? ' on' : '')} onClick={() => setOpen(!open)} title={user || ''}>
-        <span className="avatar">{(shown.replace(/^system:serviceaccount:[^:]*:/, '')[0] || '?').toUpperCase()}</span>
-        <span className="user-text">
-          <span className="user-name mono">{shown.replace(/^system:serviceaccount:/, 'sa:')}</span>
-          <span className="user-ctx">{user ? 'signed in' : 'kubeconfig user'}</span>
-        </span>
+      <button className={'user-btn ctx-btn' + (open ? ' on' : '')} onClick={() => setOpen(!open)}
+        title={`${context}\n${conn.server}${user ? '\n' + user : ''}`} style={color ? { '--ctx': color } : undefined}>
+        <span className={'avatar' + (color ? ' colored' : '')}>{(context[0] || '?').toUpperCase()}</span>
+        <span className="user-name mono">{context}</span>
+        {readOnly && <span className="chip ro" title="This context is marked read-only: the window offers no change."><Icon name="lock" size={10} /> read-only</span>}
         <Icon name="chevronDown" size={14} />
       </button>
       {open && (
         <div className="menu">
-          <div className="menu-head">
-            <div className="mono strong break">{user || <span className="muted">The cluster did not say who you are.</span>}</div>
-            {groups.length > 0 && <div className="small muted break">groups: {groups.join(', ')}</div>}
-            <div className="small muted break">user entry <span className="mono">{info ? info.user : '—'}</span></div>
-            <div className="small muted break mono">{conn.server} · {conn.version}</div>
+          <div className="menu-head menu-here" style={color ? { '--ctx': color } : undefined}>
+            <span className={'ctx-stripe' + (color ? ' on' : '')} />
+            <div className="menu-here-text">
+              <div className="mono strong break">{context}</div>
+              <div className="small muted break mono">{conn.server}</div>
+              <div className="small muted mono">Kubernetes {conn.version}</div>
+              <div className="small muted break mono">{user || <>user: {info ? info.user : '—'}</>}</div>
+              {groups.length > 0 && <div className="small muted break">groups: {groups.join(', ')}</div>}
+            </div>
           </div>
+          {err && <div className="errbox"><Icon name="alert" size={14} /><span>{err}</span></div>}
+          <OtherContexts context={context} go={go} />
+          <button className="menu-item" onClick={() => go(() => openStart())}><Icon name="home" size={14} /> All clusters…</button>
+          <div className="menu-sep" />
           <div className="menu-label">Theme</div>
           <div className="menu-theme"><ThemePicker /></div>
           <button className="menu-item" onClick={() => { setOpen(false); setShowPlugins(true); }}><Icon name="plug" size={14} /> Plugins…</button>
@@ -327,5 +349,60 @@ function UserMenu() {
       )}
       {showPlugins && <PluginsDialog onClose={() => setShowPlugins(false)} />}
     </div>
+  );
+}
+
+const hostOf = (server) => { try { return new URL(server).host; } catch { return server || ''; } };
+
+// OtherContexts are the contexts to switch to, by their kubeconfig, with a
+// filter when there are many.
+function OtherContexts({ context, go }) {
+  const [st, setSt] = useState(null);
+  const [q, setQ] = useState('');
+  useEffect(() => {
+    thatch.contexts().then(setSt, () => setSt({ sources: [], contexts: [] }));
+    return thatch.onContexts(setSt);
+  }, []);
+  const others = st ? st.contexts.filter((c) => c.name !== context) : [];
+  const t = q.trim().toLowerCase();
+  const groups = st ? st.sources.map((s) => ({
+    source: s,
+    contexts: others.filter((c) => c.source === s.id)
+      .filter((c) => !t || [c.name, c.cluster, c.server, c.user, c.namespace].some((x) => x && x.toLowerCase().includes(t))),
+  })).filter((g) => g.contexts.length) : [];
+  if (!st) return <div className="menu-empty small muted">Reading the contexts…</div>;
+  if (!others.length) return null;
+  return (
+    <>
+      <div className="menu-label">Switch to</div>
+      {others.length > 8 && (
+        <label className="search menu-search"><Icon name="search" size={13} />
+          <input placeholder="Filter contexts…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></label>
+      )}
+      <div className="menu-ctxs">
+        {groups.map(({ source: s, contexts }) => (
+          <div key={s.id}>
+            {groups.length > 1 && <div className="menu-src small muted mono" title={s.path || s.label}>{s.label}</div>}
+            {contexts.map((c) => (
+              <div key={c.name} className="menu-kc" style={c.color ? { '--ctx': c.color } : undefined}>
+                <button className="menu-item" title={`Open ${c.name} here; Ctrl or ⌘ for a new window`}
+                  onClick={(e) => go(() => openContext(c.name, newWindowKey(e)))}>
+                  <span className={'ctx-stripe' + (c.color ? ' on' : '')} />
+                  <span className="menu-kc-text">
+                    <span className="mono">{c.name}</span>
+                    <span className="small muted">{hostOf(c.server)}</span>
+                  </span>
+                  {c.readOnly && <Icon name="lock" size={12} />}
+                </button>
+                <button className="ghost icon-btn" title={`Open ${c.name} in a new window`} onClick={() => go(() => openContext(c.name, true))}>
+                  <Icon name="external" size={13} />
+                </button>
+              </div>
+            ))}
+          </div>
+        ))}
+        {t && !groups.length && <div className="menu-empty small muted">No context matches.</div>}
+      </div>
+    </>
   );
 }

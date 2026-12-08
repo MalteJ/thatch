@@ -80,13 +80,17 @@ something it renders turns out to be able to run code.
     browser (`npm run dev`) uses `fetch` on a `kubectl proxy` instead.
     The views are the same in both, and can be developed and tested in a
     browser.
-- **A window is bound to its context.**
-  - Context windows are labelled `ctx-<n>`, and the backend maps the
-    label to the context.
-  - A command takes its context from the calling window, never from
-    its arguments.
-  - The start window (`main`) has no context, and its kube commands
-    fail.
+- **A window is bound to one context at a time.**
+  - The backend maps each window's label to its current context, or
+    none. The main window switches in place; windows opened on request
+    for a context are labelled `ctx-<n>`.
+  - A command takes its context from the calling window's binding, never
+    from its arguments.
+  - A switch cancels the window's streams before the binding changes, so
+    that nothing of one cluster reaches the window after it shows
+    another.
+  - A window without a context, the list of contexts, has no kube
+    commands.
 - **Streams in both directions** (exec, attach, port forward, ADR 0006)
   are WebSockets from the backend to the API server, with a `Channel`
   for what comes and a command for what goes.

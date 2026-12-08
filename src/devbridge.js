@@ -7,12 +7,17 @@
 // reaches with fetch. bridge.js exports it outside Tauri.
 //
 // The URL says what to show:
-//   ?start    the start window, which lists the contexts
+//   ?start    the list of contexts
+//   ?context=<name>  that context (any reaches the one dev cluster);
+//             without ?start or ?context, feos-sandboxes
+//   ?window   a window opened on request (openStart closes it)
 //   ?exec     connect() as an exec plugin would: a device code first
 //   ?update   an update that is ready
 //   ?fail     connect() fails as if the server could not be reached
-//   ?demo     more kubeconfigs in the start window: an exec plugin's
-//             context, and a file that cannot be read
+//   ?demo     more kubeconfigs: an exec plugin's context, a read-only
+//             one, and a file that cannot be read
+//   ?noplugins  no plugins (else those that THATCH_DEV_PLUGINS names)
+// openContext and openStart keep ?demo, ?noplugins, ?noencrypt, ?update.
 
 const params = new URLSearchParams(location.search);
 const PREFS = 'thatch-dev-prefs';
@@ -94,6 +99,15 @@ async function devPlugins() {
   return list.map((p) => ({ ...p, enabled: !off.has(p.id) }));
 }
 
+// devURL is this page's URL for another view, with the dev flags kept.
+const FLAGS = ['demo', 'noplugins', 'noencrypt', 'update'];
+function devURL(set) {
+  const q = new URLSearchParams();
+  for (const f of FLAGS) if (params.has(f)) q.set(f, params.get(f));
+  for (const [k, v] of Object.entries(set)) q.set(k, v);
+  return location.pathname + '?' + q.toString().replace(/=(?=&|$)/g, '');
+}
+
 export const thatch = {
   dev: true,
   platform: /Win/.test(navigator.userAgent) ? 'windows' : /Mac/.test(navigator.userAgent) ? 'macos' : 'linux',
@@ -101,7 +115,12 @@ export const thatch = {
   version: async () => '0.1.0-dev',
   openExternal: async (url) => { window.open(url, '_blank', 'noopener'); },
   setTheme: async () => {}, // a browser has no title bar of its own
-  window: async () => ({ context: params.has('start') ? null : CONTEXT, label: params.has('start') ? 'main' : 'ctx-1' }),
+  // ?start is the list of contexts; ?context=<name> a context (any of them
+  // reaches the one dev cluster); neither is the dev cluster's context.
+  window: async () => ({
+    context: params.has('start') ? null : (params.get('context') || CONTEXT),
+    label: params.has('window') ? 'ctx-1' : 'main',
+  }),
 
   contexts: async () => state(),
   // Plugins: those in the directories that THATCH_DEV_PLUGINS names,
@@ -156,7 +175,15 @@ export const thatch = {
     emit(listeners.contexts, s);
     return s;
   },
-  openContext: async () => { window.open(location.pathname + '#/', '_blank'); },
+  // In place, the page loads the context's URL; a new window opens it.
+  openContext: async (name, { newWindow = false } = {}) => {
+    if (newWindow) window.open(devURL({ context: name, window: '' }), '_blank');
+    else location.assign(devURL({ context: name }));
+  },
+  openStart: async () => {
+    if (params.has('window')) window.close();
+    else location.assign(devURL({ start: '' }));
+  },
 
   connect: async () => {
     if (params.has('exec')) {

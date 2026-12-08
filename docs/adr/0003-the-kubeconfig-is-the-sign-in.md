@@ -9,9 +9,10 @@ Thatch signs in with kubeconfigs and nothing else.
   by dropping a file on the window or picking it, and Thatch then
   remembers the file's path, not its contents. A kubeconfig pasted as
   text is kept in the app's data, encrypted with the system's keychain.
-- **What a person picks.** They pick a context, and each window is
-  connected to one. A person who wants several clusters side by side
-  opens several windows.
+- **What a person picks.** They pick a context, and the window shows
+  it, in place. The menu at the top right, headed by the context's name,
+  switches to another context or back to the list. A person who wants
+  several clusters side by side opens a context in a window of its own.
 - **Exec plugins.** Thatch runs a context's exec plugin as kubectl
   would, in the environment of the person's login shell, and shows its
   prompts and errors.
@@ -53,7 +54,10 @@ actions an access review denies (`useCan`).
   Credential Manager, the macOS Keychain, or the Secret Service on
   Linux. Where none is available, Thatch says so and keeps the text
   only for the session.
-- **A window is one context.**
+- **A window shows one context at a time.**
+  - The context's name heads the menu at the top right, which switches
+    contexts; the identity the cluster sees is shown in the menu, not as
+    the heading.
   - The context's namespace is the default.
   - Namespaces are listed when the person may list them; otherwise
     they are typed in and remembered for the context, as in feos-admin.
@@ -107,7 +111,7 @@ actions an access review denies (`useCan`).
   runs the person's shell profile; a profile that prints or waits is
   given a time limit.
 - Contexts for the same cluster with different users are different
-  windows, which is what they are.
+  contexts in the switcher, which is what they are.
 - On Windows, a kubeconfig in WSL works without copying it out, and its
   token cache stays in WSL. That needs WSL to be running, which
   `wsl.exe` takes care of, at the cost of a second or two for the
