@@ -8,12 +8,18 @@ Thatch's site on GitHub Pages (ADR 0009), deployed by
 the latest release's installers (Thatch_<version>_x64-setup.exe and
 Thatch_<version>_universal.dmg, as tauri-action names them) through
 GitHub's API.
+
+It lives at thatch2000.de and is dressed for it (site.css): a parody of
+the over-the-top 1980s hacker poster, with a starfield, a neon grid to the
+horizon, chrome letters and a worn VHS tape. Where the poster has its
+hacker stands the app's window, drawn after the app until a
+screenshot.png replaces it.
 -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark light">
+  <meta name="color-scheme" content="dark">
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; connect-src https://api.github.com https://maltej.github.io; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Thatch: a desktop app for Kubernetes</title>
@@ -24,7 +30,7 @@ GitHub's API.
 </head>
 <body>
   <header class="top">
-    <a class="brand" href="./"><img src="icon.svg" alt="" width="28" height="28"><span>Thatch</span></a>
+    <a class="brand" href="./"><img src="icon.svg" alt="" width="26" height="26"><span>Thatch<b>2000</b></span></a>
     <nav>
       <a href="#features">Features</a>
       <a href="#plugins">Plugins</a>
@@ -33,12 +39,74 @@ GitHub's API.
     </nav>
   </header>
 
-  <main>
-    <section class="hero">
-      <img class="mark" src="icon.svg" alt="Thatch's mark: a thatched roof over a hull" width="112" height="112">
-      <h1>Thatch</h1>
-      <p class="lead">A desktop app for Kubernetes. Every kind the API server serves,
-        custom resources too, and each object's life on a timeline.</p>
+  <section class="hero">
+    <div class="scene" aria-hidden="true">
+      <div class="stars"></div>
+      <div class="stars far"></div>
+      <div class="floor"><div class="grid"></div></div>
+      <span class="osd play">Play ▶</span>
+      <span class="osd clock">SP · Jan. 01 2000 · 12:00 AM</span>
+    </div>
+
+    <figure class="window" id="shot">
+      <div class="win-bar" aria-hidden="true">
+        <span class="lights"><i></i><i></i><i></i></span>
+        <span class="win-title">Thatch — prod-eu1</span>
+      </div>
+      <div class="mock" aria-hidden="true">
+        <div class="m-head">
+          <span class="m-brand"><img src="icon.svg" alt="" width="16" height="16">Thatch</span>
+          <span class="m-ctx"><i></i>prod-eu1</span>
+          <span class="m-search">Search kinds and objects <kbd>⌘K</kbd></span>
+          <span class="m-ns">namespace <b>shop</b></span>
+        </div>
+        <div class="m-body">
+          <div class="m-side">
+            <span class="m-find">Filter</span>
+            <b>Workloads</b>
+            <span class="on">Pods <em>24</em></span>
+            <span>Deployments <em>8</em></span>
+            <span>StatefulSets <em>2</em></span>
+            <span>Jobs <em>5</em></span>
+            <b>Network</b>
+            <span>Services <em>11</em></span>
+            <span>Ingresses <em>3</em></span>
+            <b>Custom resources</b>
+            <span>Certificates <em>6</em></span>
+            <span>Sandboxes <em>40</em></span>
+            <span>VirtualServices <em>4</em></span>
+          </div>
+          <div class="m-main">
+            <div class="m-title">Pods <small>shop · 24</small></div>
+            <div class="m-table">
+              <div class="m-row m-th"><span>Name</span><span>Ready</span><span>Status</span><span>Restarts</span><span>Age</span></div>
+              <div class="m-row sel"><span>checkout-7d9f8b-x2kqp</span><span>2/2</span><span><i class="pill ok">Running</i></span><span>2</span><span>3h</span></div>
+              <div class="m-row"><span>cart-5c6d49-9hw2l</span><span>1/1</span><span><i class="pill ok">Running</i></span><span>0</span><span>2d</span></div>
+              <div class="m-row"><span>payments-0</span><span>0/1</span><span><i class="pill warn">Pending</i></span><span>0</span><span>40s</span></div>
+              <div class="m-row"><span>search-6f8b7c-qq7tn</span><span>0/1</span><span><i class="pill bad">CrashLoopBackOff</i></span><span>14</span><span>1h</span></div>
+              <div class="m-row"><span>migrate-28871-4kz9d</span><span>0/1</span><span><i class="pill done">Completed</i></span><span>0</span><span>5h</span></div>
+              <div class="m-row"><span>frontend-77c4fd-m8dz2</span><span>1/1</span><span><i class="pill ok">Running</i></span><span>0</span><span>2d</span></div>
+            </div>
+            <div class="m-tl">
+              <div class="m-tl-head">checkout-7d9f8b-x2kqp <small>timeline</small></div>
+              <div class="m-lane"><span>Scheduled</span><b><i class="dot t1"></i></b></div>
+              <div class="m-lane"><span>Pulling</span><b><i class="bar run t2"></i></b></div>
+              <div class="m-lane"><span>Running</span><b><i class="bar ok t3"></i></b></div>
+              <div class="m-lane"><span>Restarts</span><b><i class="dot warn t4"></i><i class="dot warn t5"></i></b></div>
+              <div class="m-axis"><span>−3h</span><span>−2h</span><span>−1h</span><span>now</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <img id="shot-img" alt="Thatch showing a cluster's pods and the timeline of one of them">
+    </figure>
+
+    <div class="copy">
+      <h1 class="title" data-text="Thatch"><span>Thatch</span><i aria-hidden="true">2000</i></h1>
+      <p class="kicker">A desktop app for Kubernetes</p>
+      <p class="lead">Every kind the API server serves, custom resources too,
+        and each object's life on a timeline. It does not hack time. It
+        shows it.</p>
 
       <div class="downloads" id="downloads">
         <div class="dl" data-os="windows">
@@ -57,15 +125,13 @@ GitHub's API.
         </div>
       </div>
       <p class="release" id="release" aria-live="polite">Looking for the latest release…</p>
-    </section>
+    </div>
+  </section>
 
-    <figure class="shot" id="shot" hidden>
-      <img id="shot-img" alt="Thatch showing a cluster's pods and the timeline of one of them">
-    </figure>
-
+  <main>
     <section id="features" class="features">
       <h2>What it does</h2>
-      <div class="grid">
+      <div class="grid-cards">
         <article>
           <h3>Every kind</h3>
           <p>The sidebar is the API server's discovery: the built-in kinds and
@@ -116,7 +182,7 @@ GitHub's API.
       <div class="plugin-search" id="plugin-search" hidden>
         <input type="search" id="plugin-filter" placeholder="Search plugins by name, description or API group…" aria-label="Search plugins">
       </div>
-      <div class="grid plugin-list" id="plugin-list" aria-live="polite">
+      <div class="grid-cards plugin-list" id="plugin-list" aria-live="polite">
         <p class="muted" id="plugin-state">Loading the catalogue…</p>
       </div>
       <p class="muted small">Write one: a plugin is mostly a manifest, <code>thatch-plugin.json</code>
@@ -127,7 +193,7 @@ GitHub's API.
 
     <section id="install" class="install">
       <h2>Installing it</h2>
-      <div class="grid two">
+      <div class="grid-cards two">
         <article>
           <h3>Windows</h3>
           <p>The installer is not signed yet, so SmartScreen says
@@ -153,6 +219,7 @@ GitHub's API.
   </main>
 
   <footer>
+    <span class="fine">No mainframe was hacked in the making of this app.</span>
     <span>Thatch is open source, under the
       <a href="https://github.com/MalteJ/thatch/blob/main/LICENSE">Apache License 2.0</a>.</span>
     <span class="links">
