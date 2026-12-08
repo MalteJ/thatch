@@ -7,6 +7,7 @@
 // when an update asks for more.
 
 import React, { useEffect, useState } from 'react';
+import { perspectiveLine } from '../contributes.js';
 import { Icon } from '../../Icon.jsx';
 import { missing, words } from '../permissions.js';
 import { ErrBox } from '../../components.jsx';
@@ -22,7 +23,7 @@ export function Contributes({ m }) {
   const actions = c.actions || [];
   const terms = Object.keys(c.glossary || {});
   const rows = [
-    persp.length > 0 && ['Perspectives', persp.map((s) => `${s.title}: ${s.entries.map((e) => e.label).join(' · ')}`).join('; ')],
+    persp.length > 0 && ['Perspectives', persp.map(perspectiveLine).join('; ')],
     kinds.length > 0 && ['Pages for', kinds.map(kindName).join(', ')],
     timelines.length > 0 && ['Timelines of', [...new Set(timelines.map((k) => k.displayName || k.kind))].join(', ')],
     actions.length > 0 && ['Actions', actions.map((a) => a.title).join(', ')],

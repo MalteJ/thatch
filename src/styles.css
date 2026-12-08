@@ -946,3 +946,11 @@ h3.gap { margin-top: var(--s5); }
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
   .spinner { animation: spin 1.6s linear infinite !important; }
 }
+
+/* Crash: a part of the window that failed to render (src/Crash.jsx). */
+.crash-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--bg0); color: var(--text); }
+.crash { max-width: 640px; width: 100%; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 20px 22px; box-shadow: var(--shadow-lg); }
+.crash h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: var(--fs-lg); }
+.crash-error { white-space: pre-wrap; word-break: break-word; background: var(--panel2); border-radius: var(--r-sm); padding: 10px 12px; margin: 10px 0; color: var(--danger); }
+.crash details pre { white-space: pre-wrap; max-height: 220px; overflow: auto; }
+.crash-actions { display: flex; gap: 8px; margin-top: 14px; }
