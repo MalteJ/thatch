@@ -19,6 +19,12 @@ use crate::kubeconfig::ContextPrefs;
 pub struct PastedEntry {
     pub id: String,
     pub label: String,
+    /// The plugin that added it, after the person confirmed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<String>,
+    /// When its credentials end, in seconds since the epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +50,9 @@ pub struct Settings {
     /// The ids of the installed plugins the person turned off; a plugin is
     /// on unless it is here.
     pub disabled_plugins: Vec<String>,
+    /// Linked contexts' recipes (linked.rs): no secret.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub linked: Vec<crate::linked::LinkedEntry>,
     /// The theme the windows last applied, `light` or `dark`; none follows
     /// the system. Windows are made with it, so that their title bars
     /// match from the first paint.

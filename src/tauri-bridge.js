@@ -117,6 +117,13 @@ export const thatch = {
 
   addKubeconfigText: (text, label) => invoke('contexts_add_text', { text: String(text ?? ''), label: label ?? null }),
   removeSource: (id) => invoke('contexts_remove_source', { id }),
+  // A context a plugin hands the window (ADR 0011), after the person
+  // confirmed it: the backend checks the plugin's grant again.
+  describePluginKubeconfig: (text) => invoke('plugin_describe_kubeconfig', { text: String(text) }),
+  pluginAddKubeconfig: (plugin, text, { name = '', session = true, ttl } = {}) =>
+    invoke('plugin_add_kubeconfig', { plugin, text: String(text), name, session: !!session, ttl: ttl ?? null }),
+  pluginAddLinkedContext: (plugin, { name, badge, path, body, kubeconfigPath, expiresPath }) =>
+    invoke('plugin_add_linked_context', { plugin, name, badge: badge ?? null, path, body: body || {}, kubeconfigPath, expiresPath: expiresPath ?? null }),
   setContextPrefs: (name, prefs) => invoke('contexts_set_prefs', { name, prefs: prefs || {} }),
   // Without newWindow, this window switches to the context and its page
   // loads again; with it, the context opens in a window of its own.

@@ -13,7 +13,16 @@ import { initial } from './initial.js';
 // is never mistaken for another (ADR 0003).
 export const COLORS = ['#e5484d', '#f2994a', '#e2a93b', '#5fcf8e', '#46c9b3', '#7fb7e8', '#9ba7ff', '#c084fc'];
 
-const SOURCE_KIND = { env: 'KUBECONFIG', default: 'default', file: 'added file', pasted: 'pasted', wsl: 'WSL' };
+const SOURCE_KIND = { env: 'KUBECONFIG', default: 'default', file: 'added file', pasted: 'pasted', wsl: 'WSL', linked: 'linked' };
+
+// sourceNote is what a source a plugin added says of itself: its plugin,
+// and how long it is kept.
+const sourceNote = (s) => [s.plugin ? `from ${s.plugin}` : '', s.session ? 'this session' : '',
+  s.expiresAt ? `${s.expiresAt * 1000 < Date.now() ? 'ended' : 'until'} ${new Date(s.expiresAt * 1000).toLocaleTimeString(undefined, { timeStyle: 'short' })}` : '']
+  .filter(Boolean).join(' · ');
+
+// linkedOf are the linked contexts under a context (their source).
+const linkedOf = (st, name) => st.contexts.filter((x) => x.linked && x.linked.from === name);
 
 const hostOf = (url) => { try { return new URL(url).host; } catch { return url; } };
 
@@ -71,11 +80,15 @@ export function Start() {
   const groups = useMemo(() => {
     if (!st) return [];
     const t = q.trim().toLowerCase();
+    const names = new Set(st.contexts.map((c) => c.name));
+    const match = (c) => !t || [c.name, c.cluster, c.server, c.user, c.namespace].some((x) => x && x.toLowerCase().includes(t));
+    // A linked context is shown under its source; one whose source is gone,
+    // in a section of its own.
     return st.sources.map((s) => ({
       source: s,
-      contexts: st.contexts.filter((c) => c.source === s.id)
-        .filter((c) => !t || [c.name, c.cluster, c.server, c.user, c.namespace].some((x) => x && x.toLowerCase().includes(t))),
-    }));
+      contexts: st.contexts.filter((c) => c.source === s.id && !(c.linked && names.has(c.linked.from)))
+        .filter((c) => match(c) || linkedOf(st, c.name).some(match)),
+    })).filter((g) => g.source.kind !== 'linked' || g.contexts.length);
   }, [st, q]);
 
   return (
@@ -125,9 +138,10 @@ export function Start() {
                 <Icon name={s.kind === 'pasted' ? 'file' : s.kind === 'wsl' ? 'terminal' : 'folder'} size={14} />
                 <span className="source-label" title={s.path || s.label}>{s.label}</span>
                 <span className="chip">{SOURCE_KIND[s.kind] || s.kind}</span>
+                {sourceNote(s) && <span className="small muted">{sourceNote(s)}</span>}
                 <span className="spacer" />
                 <span>{s.contexts} context{s.contexts === 1 ? '' : 's'}</span>
-                {(s.kind === 'file' || s.kind === 'pasted') && (
+                {(s.kind === 'file' || s.kind === 'pasted' || s.kind === 'linked') && (
                   <ArmButton className="ghost small danger" armedText="Remove it?" title="Remove this kubeconfig from Thatch (the file stays)"
                     onClick={() => act(() => thatch.removeSource(s.id))}><Icon name="x" size={13} /></ArmButton>
                 )}
@@ -136,7 +150,10 @@ export function Start() {
               {contexts.length > 0 && (
                 <div className="ctx-list">
                   {contexts.map((c) => (
-                    <ContextRow key={c.name} c={c} current={st.current === c.name} act={act} />
+                    <React.Fragment key={c.name}>
+                      <ContextRow c={c} current={st.current === c.name} act={act} />
+                      {linkedOf(st, c.name).map((l) => <ContextRow key={l.name} c={l} act={act} nested />)}
+                    </React.Fragment>
                   ))}
                 </div>
               )}
@@ -150,11 +167,12 @@ export function Start() {
   );
 }
 
-function ContextRow({ c, current, act }) {
+function ContextRow({ c, current, act, nested = false }) {
   const [prefs, setPrefs] = useState(false);
   const open = (e, newWindow = newWindowKey(e)) => act(() => openContext(c.name, newWindow));
+  const l = c.linked;
   return (
-    <div className="ctx-row" style={c.color ? { '--ctx': c.color } : undefined}>
+    <div className={'ctx-row' + (nested ? ' ctx-linked' : '')} style={c.color ? { '--ctx': c.color } : undefined}>
       <div className="ctx-main" role="button" tabIndex={0} onClick={open} onKeyDown={(e) => e.key === 'Enter' && open(e)}
         title={`Open ${c.name}; Ctrl or ⌘ for a new window`}>
         <span className={'ctx-avatar' + (c.color ? ' colored' : '')} aria-hidden="true">{initial(c.name)}</span>
@@ -162,13 +180,16 @@ function ContextRow({ c, current, act }) {
           <div className="ctx-name">
             <b>{c.name}</b>
             {current && <span className="chip">current</span>}
+            {l && l.badge && <span className={'chip role role-' + l.badge.replace(/[^a-z]/gi, '')}>{l.badge}</span>}
             {c.readOnly && <span className="chip ro"><Icon name="lock" size={10} /> read-only</span>}
             {c.exec && <span className="chip exec" title={`Its user runs an exec plugin to sign in: ${c.execCommand || 'a command'}`}>
               <Icon name="terminal" size={10} /> {c.execCommand || 'exec'}</span>}
           </div>
           <div className="ctx-facts small muted">
-            <span title={c.server}><Icon name="server" size={11} /> {hostOf(c.server)}</span>
-            <span><Icon name="users" size={11} /> {c.user}</span>
+            {l
+              ? <span title={`Its credentials come through ${l.from}, from ${l.plugin}`}><Icon name="link" size={11} /> through {l.from}</span>
+              : <span title={c.server}><Icon name="server" size={11} /> {hostOf(c.server)}</span>}
+            {l ? (c.server && <span title={c.server}><Icon name="server" size={11} /> {hostOf(c.server)}</span>) : <span><Icon name="users" size={11} /> {c.user}</span>}
             {c.namespace && <span><Icon name="building" size={11} /> {c.namespace}</span>}
           </div>
         </div>
@@ -176,6 +197,10 @@ function ContextRow({ c, current, act }) {
       <div className="ctx-acts">
         <button className={'ghost icon-btn' + (prefs ? ' on' : '')} title="Preferences" aria-label="Preferences" onClick={() => setPrefs(!prefs)}><Icon name="settings" size={14} /></button>
         <button className="ghost icon-btn" title={`Open ${c.name} in a new window`} aria-label="Open in a new window" onClick={(e) => open(e, true)}><Icon name="external" size={14} /></button>
+        {l && (
+          <ArmButton className="ghost icon-btn danger" armedText="Remove?" title={`Remove ${c.name} from Thatch`}
+            onClick={() => act(() => thatch.removeSource(`linked:${l.id}`))}><Icon name="x" size={13} /></ArmButton>
+        )}
         <button className="primary small open-btn" onClick={open} title={`Open ${c.name}; Ctrl or ⌘ for a new window`}>Open <Icon name="arrowRight" size={12} /></button>
       </div>
       {prefs && (

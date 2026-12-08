@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "context",
-  "description": "A window opened on request for a context: it reaches its own cluster, sees the contexts and their preferences, switches to another context, and may open another context's window or go back to the main window. It cannot add or remove kubeconfigs, nor install, remove, or turn plugins on or off.",
+  "description": "A window opened on request for a context: it reaches its own cluster, sees the contexts and their preferences, switches to another context, and may open another context's window or go back to the main window. It cannot add or remove kubeconfigs, except one a plugin granted kubeconfigs: add hands it and the person confirms (plugin_add_kubeconfig), nor install, remove, or turn plugins on or off.",
   "windows": ["ctx-*"],
   "permissions": [
     "core:event:allow-listen",
@@ -31,6 +31,9 @@
     "allow-plugins-grant",
     "allow-plugin-kube-request",
     "allow-plugin-kube-stream",
+    "allow-plugin-add-kubeconfig",
+    "allow-plugin-describe-kubeconfig",
+    "allow-plugin-add-linked-context",
     "allow-marketplace-index"
   ]
 }

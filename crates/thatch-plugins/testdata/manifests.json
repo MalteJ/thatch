@@ -449,6 +449,108 @@
    ]
   },
   {
+   "why": "kubeconfigs: add, with why",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "permissions": {
+     "kubeconfigs": {
+      "add": true,
+      "why": "open a shoot"
+     }
+    }
+   },
+   "problems": []
+  },
+  {
+   "why": "kubeconfigs not { add }",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "permissions": {
+     "kubeconfigs": [
+      "add"
+     ]
+    }
+   },
+   "problems": [
+    "permissions.kubeconfigs is not { add, why }"
+   ]
+  },
+  {
+   "why": "contexts: link, with paths",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "permissions": {
+     "contexts": {
+      "link": [
+       "/apis/core.gardener.cloud/v1beta1/namespaces/*/shoots/*/viewerkubeconfig"
+      ],
+      "why": "open a shoot"
+     }
+    }
+   },
+   "problems": []
+  },
+  {
+   "why": "contexts.link not paths",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "permissions": {
+     "contexts": {
+      "link": [
+       "shoots/*/viewerkubeconfig"
+      ]
+     }
+    }
+   },
+   "problems": [
+    "permissions.contexts is not { link: [paths], why }"
+   ]
+  },
+  {
    "why": "contributions not an object",
    "manifest": {
     "id": "acme.widgets",

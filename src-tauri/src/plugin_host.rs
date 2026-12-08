@@ -20,7 +20,7 @@ use tauri::ipc::{Channel, Invoke};
 use tauri::{AppHandle, Manager, Runtime, State, UriSchemeContext, UriSchemeResponder, Webview};
 use thatch_kube::request::Query;
 use thatch_kube::{KubeRequest, KubeResponse, StreamEvent};
-use thatch_plugins::{Grants, Manifest, PermReq, covers, permits};
+use thatch_plugins::{Grants, Manifest, PermReq, adds_kubeconfigs, covers, may_link, permits};
 
 use crate::commands::{PluginInfo, plugins_changed};
 use crate::state::AppState;
@@ -256,6 +256,84 @@ pub async fn plugins_inspect_file(state: State<'_, AppState>, path: String) -> R
 pub async fn plugins_grant<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>, id: String) -> Res<Vec<PluginInfo>> {
     grant_installed(&state, &id)?;
     plugins_changed(&app, &state).await
+}
+
+/// What plugin_add_kubeconfig added: the contexts' names, to open one.
+#[derive(Serialize)]
+pub struct AddedKubeconfig {
+    contexts: Vec<String>,
+    state: thatch_kube::ContextsState,
+}
+
+/// The longest a plugin's kubeconfig kept for the session is said to last.
+const MAX_KUBECONFIG_TTL: u64 = 30 * 24 * 3600;
+
+/// plugin_add_kubeconfig adds a kubeconfig a plugin handed the window
+/// (`addKubeconfig`, ADR 0011), once the person confirmed it there: only
+/// for a plugin that may run and was granted `kubeconfigs: { add: true }`,
+/// and only one that carries its credentials (no exec, no file). With
+/// `session` it is kept in memory and goes at the end of its `ttl`
+/// (seconds); else it is kept encrypted, as a pasted one.
+/// plugin_describe_kubeconfig tells the window what a kubeconfig a plugin
+/// handed it holds, for the person to confirm: its contexts as they would
+/// be named, their servers and users, when its token ends, or why it
+/// would not be added. It gives no secret back.
+#[tauri::command]
+pub async fn plugin_describe_kubeconfig(state: State<'_, AppState>, text: String) -> Res<thatch_kube::kubeconfig::Described> {
+    Ok(state.kube().await.describe_plugin_text(&text))
+}
+
+#[tauri::command]
+pub async fn plugin_add_kubeconfig(state: State<'_, AppState>, plugin: String, text: String, name: String, session: bool, ttl: Option<u64>) -> Res<AddedKubeconfig> {
+    let (_, granted) = may_run(&state, &plugin).await?;
+    if !adds_kubeconfigs(&granted) {
+        return Err(format!("the plugin {plugin} may not add kubeconfigs"));
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let expires_at = ttl.map(|t| now + t.clamp(1, MAX_KUBECONFIG_TTL));
+    let (state, contexts) = state.kube().await.add_plugin_text(&text, &name, &plugin, session, expires_at).await?;
+    Ok(AddedKubeconfig { contexts, state })
+}
+
+/// What plugin_add_linked_context added, or found there already.
+#[derive(Serialize)]
+pub struct AddedLinked {
+    name: String,
+    existed: bool,
+    state: thatch_kube::ContextsState,
+}
+
+/// plugin_add_linked_context keeps a linked context's recipe (ADR 0011,
+/// `addLinkedContext`), once the person confirmed it in the window: a
+/// context whose credentials the backend asks for, when it needs them,
+/// with a POST through this window's context, its source. Only for a plugin
+/// that may run, and only a POST to an object's subresource whose path a
+/// pattern of its grant's `contexts.link` allows; the source is the
+/// window's own context, never an argument's.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn plugin_add_linked_context<R: Runtime>(
+    webview: Webview<R>,
+    state: State<'_, AppState>,
+    plugin: String,
+    name: String,
+    badge: Option<String>,
+    path: String,
+    body: serde_json::Value,
+    kubeconfig_path: String,
+    expires_path: Option<String>,
+) -> Res<AddedLinked> {
+    let (source, _) = state.current(webview.label())?;
+    let (_, granted) = may_run(&state, &plugin).await?;
+    if !may_link(&granted, &path) {
+        return Err(format!("the plugin {plugin} may not make a linked context of {path}"));
+    }
+    let (st, name, existed) = state
+        .kube()
+        .await
+        .add_linked(&name, &source, &plugin, badge.as_deref(), &path, body, &kubeconfig_path, expires_path.as_deref())
+        .await?;
+    Ok(AddedLinked { name, existed, state: st })
 }
 
 #[tauri::command]

@@ -137,6 +137,19 @@
               "why": { "type": "string" }
             }
           }
+        },
+        "kubeconfigs": {
+          "description": "add: the plugin may hand the window kubeconfigs to add as contexts (addKubeconfig, Thatch 0.4): each one only after the person confirms it, and only one that carries its credentials (no exec, no file).",
+          "type": "object", "required": ["add"],
+          "properties": { "add": { "type": "boolean" }, "why": { "type": "string" } }
+        },
+        "contexts": {
+          "description": "link: the paths of the requests a plugin may make a linked context's recipe of (addLinkedContext, Thatch 0.4): a POST to an object's subresource, through the window's context, that answers a kubeconfig; * stands for one segment. Each linked context only after the person confirms it.",
+          "type": "object", "required": ["link"],
+          "properties": {
+            "link": { "type": "array", "items": { "type": "string", "pattern": "^/apis?/" } },
+            "why": { "type": "string" }
+          }
         }
       }
     },
