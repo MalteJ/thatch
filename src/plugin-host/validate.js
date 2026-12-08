@@ -456,5 +456,15 @@ export function contributionProblems(c, hasMain) {
     });
   });
   if (c.glossary !== undefined && !(isObj(c.glossary) && Object.values(c.glossary).every(isStr))) p.push('contributions.glossary is not a map of terms to words');
+  // Skills for Claude (Thatch 0.4, skills.js): their files are checked at
+  // install; here their shape.
+  const skillIds = new Set();
+  listOf(c.skills, 'contributions.skills', p).forEach((s, i) => {
+    const at = `contributions.skills[${i}]`;
+    if (!isObj(s) || !isStr(s.id) || !ID.test(s.id)) { p.push(`${at} has no id`); return; }
+    if (skillIds.has(s.id)) p.push(`${at}.id is there twice`);
+    skillIds.add(s.id);
+    if (!(isStr(s.path) && /^skills\/[a-z0-9-]+\/?$/.test(s.path))) p.push(`${at}.path is not a folder skills/<name>`);
+  });
   return p;
 }

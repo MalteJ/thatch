@@ -467,3 +467,41 @@ mod tests {
         assert!(refused_invoke(&bad).is_some());
     }
 }
+
+/// served_groups are the API groups the cluster of a window's context
+/// serves, `""` (the core group) first: from `/apis`, as a plugin's
+/// activation reads them.
+pub async fn served_groups(state: &AppState, label: &str) -> Res<Vec<String>> {
+    let (context, generation) = state.current(label)?;
+    let sink = state.exec_sink(label, generation);
+    let req = KubeRequest { method: None, path: "/apis".into(), query: None, headers: None, body: None };
+    let r = state.kube().await.request(&context, &req, &sink).await;
+    if r.status != 200 {
+        return Err(format!("the API groups of {context} cannot be read: {}", r.status));
+    }
+    let v: serde_json::Value = serde_json::from_str(&r.text).map_err(|e| format!("the API groups of {context}: {e}"))?;
+    let mut out = vec![String::new()];
+    out.extend(v["groups"].as_array().into_iter().flatten().filter_map(|g| g["name"].as_str().map(str::to_string)));
+    Ok(out)
+}
+
+/// skills_of_window are the skills for Claude (Thatch 0.4,
+/// thatch_plugins::skills) of the plugins that run in a window's context:
+/// installed, turned on, valid, granted what they declare, and activated
+/// by the cluster's API groups. Each has its folder (to read, never to
+/// write) and its files' texts. For the Claude agent (ADR 0012).
+pub async fn skills_of_window(state: &AppState, label: &str) -> Res<Vec<thatch_plugins::skills::Skill>> {
+    let served = served_groups(state, label).await?;
+    let plugins = state.plugins();
+    let kube = state.kube().await;
+    let g = grants(state);
+    Ok(thatch_plugins::skills::active(&plugins, &served, |m| {
+        kube.plugin_enabled(&m.id) && g.get(&m.id).is_some_and(|gr| covers(&gr.permissions, &declared(m)).is_empty())
+    }))
+}
+
+/// plugin_skills is skills_of_window for the calling window.
+#[tauri::command]
+pub async fn plugin_skills<R: Runtime>(webview: Webview<R>, state: State<'_, AppState>) -> Res<Vec<thatch_plugins::skills::Skill>> {
+    skills_of_window(&state, webview.label()).await
+}

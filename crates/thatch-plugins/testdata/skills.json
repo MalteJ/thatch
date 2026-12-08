@@ -1,0 +1,317 @@
+{
+ "about": "A package's skills and what is wrong with them: crates/thatch-plugins/src/skills.rs and src/plugin-host/skills.js check them alike. A file has text, bytes or size (that many x), and its unix mode.",
+ "cases": [
+  {
+   "why": "a skill with a reference file",
+   "manifest": {
+    "id": "maltej.feos",
+    "contributions": {
+     "skills": [
+      {
+       "id": "feos",
+       "path": "skills/feos"
+      }
+     ]
+    }
+   },
+   "files": [
+    {
+     "path": "skills/feos/SKILL.md",
+     "text": "---\nname: feos\ndescription: Operate FeOS sandboxes: phases, idle times, diagnosis.\n---\n# FeOS\n",
+     "mode": 420
+    },
+    {
+     "path": "skills/feos/reference/phases.yaml",
+     "text": "a: 1"
+    },
+    {
+     "path": "src/main.js",
+     "text": "x"
+    }
+   ],
+   "problems": []
+  },
+  {
+   "why": "no skills, nothing to check",
+   "manifest": {
+    "id": "a.b"
+   },
+   "files": [
+    {
+     "path": "run.sh",
+     "text": "#!/bin/sh",
+     "mode": 493
+    }
+   ],
+   "problems": []
+  },
+  {
+   "why": "a script, a binary and an executable file",
+   "manifest": {
+    "id": "maltej.feos",
+    "contributions": {
+     "skills": [
+      {
+       "id": "feos",
+       "path": "skills/feos"
+      }
+     ]
+    }
+   },
+   "files": [
+    {
+     "path": "skills/feos/SKILL.md",
+     "text": "---\nname: feos\ndescription: Operate FeOS sandboxes: phases, idle times, diagnosis.\n---\n# FeOS\n"
+    },
+    {
+     "path": "skills/feos/fix.sh",
+     "text": "#!/bin/sh"
+    },
+    {
+     "path": "skills/feos/tool",
+     "bytes": [
+      127,
+      69,
+      76,
+      70
+     ]
+    },
+    {
+     "path": "skills/feos/notes.md",
+     "text": "# x",
+     "mode": 493
+    },
+    {
+     "path": "skills/feos/blob.json",
+     "bytes": [
+      123,
+      0,
+      125
+     ]
+    }
+   ],
+   "problems": [
+    "the skill feos: fix.sh is not a text file a skill may have (.md, .json, .yaml)",
+    "the skill feos: tool is not a text file a skill may have (.md, .json, .yaml)",
+    "the skill feos: notes.md is executable",
+    "the skill feos: blob.json is not UTF-8 text"
+   ]
+  },
+  {
+   "why": "no SKILL.md",
+   "manifest": {
+    "id": "maltej.feos",
+    "contributions": {
+     "skills": [
+      {
+       "id": "feos",
+       "path": "skills/feos"
+      }
+     ]
+    }
+   },
+   "files": [
+    {
+     "path": "skills/feos/README.md",
+     "text": "# x"
+    }
+   ],
+   "problems": [
+    "the skill feos has no skills/feos/SKILL.md"
+   ]
+  },
+  {
+   "why": "SKILL.md without frontmatter",
+   "manifest": {
+    "id": "maltej.feos",
+    "contributions": {
+     "skills": [
+      {
+       "id": "feos",
+       "path": "skills/feos"
+      }
+     ]
+    }
+   },
+   "files": [
+    {
+     "path": "skills/feos/SKILL.md",
+     "text": "# FeOS\nname: feos\n"
+    }
+   ],
+   "problems": [
+    "the skill feos: SKILL.md has no frontmatter with name and description"
+   ]
+  },
+  {
+   "why": "a frontmatter without description",
+   "manifest": {
+    "id": "maltej.feos",
+    "contributions": {
+     "skills": [
+      {
+       "id": "feos",
+       "path": "skills/feos"
+      }
+     ]
+    }
+   },
+   "files": [
+    {
+     "path": "skills/feos/SKILL.md",
+     "text": "---\nname: feos\n---\n"
+    }
+   ],
+   "problems": [
+    "the skill feos: SKILL.md has no frontmatter with name and description"
+   ]
+  },
+  {
+   "why": "a bad name and an empty description",
+   "manifest": {
+    "id": "maltej.feos",
+    "contributions": {
+     "skills": [
+      {
+       "id": "feos",
+       "path": "skills/feos"
+      }
+     ]
+    }
+   },
+   "files": [
+    {
+     "path": "skills/feos/SKILL.md",
+     "text": "---\nname: FeOS Sandboxes\ndescription: \"\"\n---\n"
+    }
+   ],
+   "problems": [
+    "the skill feos: SKILL.md's name is not lower case letters, digits and -, at most 64",
+    "the skill feos: SKILL.md's description is empty or longer than 1024 characters"
+   ]
+  },
+  {
+   "why": "a folded description",
+   "manifest": {
+    "id": "maltej.feos",
+    "contributions": {
+     "skills": [
+      {
+       "id": "feos",
+       "path": "skills/feos"
+      }
+     ]
+    }
+   },
+   "files": [
+    {
+     "path": "skills/feos/SKILL.md",
+     "text": "---\nname: feos\ndescription: >-\n  Operate FeOS\n  sandboxes.\n---\n"
+    }
+   ],
+   "problems": []
+  },
+  {
+   "why": "a skill too large",
+   "manifest": {
+    "id": "maltej.feos",
+    "contributions": {
+     "skills": [
+      {
+       "id": "feos",
+       "path": "skills/feos"
+      }
+     ]
+    }
+   },
+   "files": [
+    {
+     "path": "skills/feos/SKILL.md",
+     "text": "---\nname: feos\ndescription: Operate FeOS sandboxes: phases, idle times, diagnosis.\n---\n# FeOS\n"
+    },
+    {
+     "path": "skills/feos/big.md",
+     "size": 262144
+    }
+   ],
+   "problems": [
+    "the skill feos is larger than 256 KB"
+   ]
+  },
+  {
+   "why": "skills too large together",
+   "manifest": {
+    "id": "maltej.feos",
+    "contributions": {
+     "skills": [
+      {
+       "id": "s0",
+       "path": "skills/s0"
+      },
+      {
+       "id": "s1",
+       "path": "skills/s1"
+      },
+      {
+       "id": "s2",
+       "path": "skills/s2"
+      },
+      {
+       "id": "s3",
+       "path": "skills/s3"
+      },
+      {
+       "id": "s4",
+       "path": "skills/s4"
+      }
+     ]
+    }
+   },
+   "files": [
+    {
+     "path": "skills/s0/SKILL.md",
+     "text": "---\nname: s0\ndescription: d\n---\n"
+    },
+    {
+     "path": "skills/s0/big.md",
+     "size": 230000
+    },
+    {
+     "path": "skills/s1/SKILL.md",
+     "text": "---\nname: s1\ndescription: d\n---\n"
+    },
+    {
+     "path": "skills/s1/big.md",
+     "size": 230000
+    },
+    {
+     "path": "skills/s2/SKILL.md",
+     "text": "---\nname: s2\ndescription: d\n---\n"
+    },
+    {
+     "path": "skills/s2/big.md",
+     "size": 230000
+    },
+    {
+     "path": "skills/s3/SKILL.md",
+     "text": "---\nname: s3\ndescription: d\n---\n"
+    },
+    {
+     "path": "skills/s3/big.md",
+     "size": 230000
+    },
+    {
+     "path": "skills/s4/SKILL.md",
+     "text": "---\nname: s4\ndescription: d\n---\n"
+    },
+    {
+     "path": "skills/s4/big.md",
+     "size": 230000
+    }
+   ],
+   "problems": [
+    "the skills are larger than 1024 KB together"
+   ]
+  }
+ ]
+}

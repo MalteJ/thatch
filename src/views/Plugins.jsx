@@ -11,7 +11,7 @@ import { incompatible } from '../semver.js';
 import { installable, parseIndex, recommended, search, updates, whyNot } from '../marketplace.js';
 import { Icon } from '../Icon.jsx';
 import { Ago, ArmButton, Empty, ErrBox, Tabs, useNow } from '../components.jsx';
-import { Contributes, GrantDialog, Permissions } from '../plugin-host/ui/PluginSettings.jsx';
+import { Contributes, GrantDialog, Permissions, skillsOf } from '../plugin-host/ui/PluginSettings.jsx';
 
 // thatchVersion is this Thatch's version, read once: plugins'
 // engines.thatch are held to it.
@@ -208,7 +208,7 @@ function Installed({ plugins, ups, busy, run, open, update, grant }) {
                 )}
                 {shown.has(p.id) && p.problems.length === 0 && (
                   <div className="plugin-details">
-                    <Permissions declared={p.permissions} granted={p.granted} />
+                    <Permissions declared={p.permissions} granted={p.granted} skills={skillsOf(p.manifest)} />
                     <Contributes m={p.manifest} />
                   </div>
                 )}
@@ -354,7 +354,7 @@ function MarketPage({ entry: e, plugins, version, ups, busy, back, install }) {
         </dd>
       </dl>
       <h4 className="small">{shown ? `${shown.version} asks to:` : 'What it asks for'}</h4>
-      {shown && shown.permissions ? <Permissions declared={shown.permissions} granted={had ? had.granted : null} marks={!!(had && had.granted)} />
+      {shown && shown.permissions ? <Permissions declared={shown.permissions} granted={had ? had.granted : null} marks={!!(had && had.granted)} skills={skillsOf(shown.manifest || shown)} />
         : <p className="small muted">Its entry names no permissions; the package's are shown before it is installed.</p>}
       <p className="small muted market-trust"><Icon name="shield" size={13} /> Index not signed yet; packages are checked against their SHA-256.
         A plugin’s entry and each of its versions are reviewed by pull request in the marketplace’s catalogue.</p>

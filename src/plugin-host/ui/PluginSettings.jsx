@@ -27,6 +27,7 @@ export function Contributes({ m }) {
     timelines.length > 0 && ['Timelines of', [...new Set(timelines.map((k) => k.displayName || k.kind))].join(', ')],
     actions.length > 0 && ['Actions', actions.map((a) => a.title).join(', ')],
     terms.length > 0 && ['Glossary', `${terms.length} term${terms.length === 1 ? '' : 's'}`],
+    skillsOf(m).length > 0 && ['For Claude', `${skillsOf(m).length === 1 ? 'a skill' : `${skillsOf(m).length} skills`}: how to operate its objects, text only`],
     m && m.main && ['Code', <>its own, <span className="mono">{m.main}</span>, in a walled-off frame: no network, the cluster only through Thatch</>],
   ].filter(Boolean);
   if (!rows.length) return null;
@@ -37,12 +38,34 @@ export function Contributes({ m }) {
   );
 }
 
+// skillsOf are a manifest's (or a marketplace entry's) skills for Claude.
+export const skillsOf = (m) => (m && ((m.contributions && m.contributions.skills) || m.skills)) || [];
+
+// SkillNote: a plugin brings a skill for Claude (Thatch 0.4): text that
+// tells Claude how to operate its objects, never a permission.
+function SkillNote({ skills }) {
+  if (!skills || !skills.length) return null;
+  return (
+    <li className="note" title="Text only: how to operate its objects. It reads and changes nothing by itself.">
+      <Icon name="book" size={12} /> brings a skill for Claude{skills.length > 1 ? ` (${skills.map((s) => s.id).join(', ')})` : ''}
+    </li>
+  );
+}
+
 // Permissions lists what a plugin declares, each granted or pending; with
 // marks false, only what it declares (a plugin never granted anything).
-export function Permissions({ declared, granted, marks = true }) {
+// skills: its skills for Claude, noted below them.
+export function Permissions({ declared, granted, marks = true, skills = [] }) {
   const all = words(declared);
   const pend = new Set(missing(granted, declared));
-  if (!all.length) return <p className="small muted">It asks for no permission: it only shows what Thatch reads anyway.</p>;
+  if (!all.length) {
+    return (
+      <>
+        <p className="small muted">It asks for no permission: it only shows what Thatch reads anyway.</p>
+        {skills.length > 0 && <ul className="perms"><SkillNote skills={skills} /></ul>}
+      </>
+    );
+  }
   return (
     <ul className="perms">
       {all.map((w) => (
@@ -51,6 +74,7 @@ export function Permissions({ declared, granted, marks = true }) {
           {marks && pend.has(w) && <span className="chip">not granted</span>}
         </li>
       ))}
+      <SkillNote skills={skills} />
     </ul>
   );
 }
@@ -91,7 +115,7 @@ export function GrantDialog({ manifest, granted = null, fromFile = false, fromMa
         {fromMarket && <p className="small muted grant-source"><Icon name="shield" size={13} /> From the marketplace: its package is the one its entry pins
           {sha256 ? <> (SHA-256 <span className="mono" title={sha256}>{sha256.slice(0, 16)}…</span>)</> : null}. The index is not signed yet.</p>}
         <h3 className="small">{more && more.length ? 'It asks for more than you granted:' : 'It asks to:'}</h3>
-        <Permissions declared={perms} granted={granted} marks={!!granted} />
+        <Permissions declared={perms} granted={granted} marks={!!granted} skills={skillsOf(manifest)} />
         <p className="small muted">Thatch holds it to these, on every request it makes; your own rights in each cluster still apply. It is active only
           in windows whose cluster serves {((manifest.activation && manifest.activation.apiGroups) || []).map((g, i) => <React.Fragment key={g}>{i > 0 && ', '}<span className="mono">{g}</span></React.Fragment>)}.</p>
         <Contributes m={manifest} />

@@ -124,6 +124,8 @@ export const thatch = {
     invoke('plugin_add_kubeconfig', { plugin, text: String(text), name, session: !!session, ttl: ttl ?? null }),
   pluginAddLinkedContext: (plugin, { name, badge, path, body, kubeconfigPath, expiresPath }) =>
     invoke('plugin_add_linked_context', { plugin, name, badge: badge ?? null, path, body: body || {}, kubeconfigPath, expiresPath: expiresPath ?? null }),
+  // The skills for Claude of the plugins that run in this window's context.
+  pluginSkills: () => invoke('plugin_skills'),
   setContextPrefs: (name, prefs) => invoke('contexts_set_prefs', { name, prefs: prefs || {} }),
   // Without newWindow, this window switches to the context and its page
   // loads again; with it, the context opens in a window of its own.

@@ -635,6 +635,17 @@
         "flows": { "type": "array", "items": { "$ref": "#/$defs/flow" } },
         "kinds": { "type": "array", "items": { "$ref": "#/$defs/kindContribution" } },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
+        "skills": {
+          "description": "Thatch 0.4, optional: skills for Claude, for a plugin whose objects are not general knowledge (its actions and flows reach Claude as tools anyway, with their descriptions). Each is a folder skills/<name> of the package with a SKILL.md in Claude Code's skill format (YAML frontmatter with name, lower case letters, digits and -, and description) and reference files beside it: .md, .json, .yaml or .yml, UTF-8, none executable, at most 256 KB a skill and 1 MB a plugin. A package that breaks a rule is refused at install.",
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["id", "path"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+              "path": { "type": "string", "pattern": "^skills/[a-z0-9-]+/?$" }
+            }
+          }
+        },
         "glossary": {
           "description": "term → a short definition, shown on hover where the term appears in the plugin's texts.",
           "type": "object", "additionalProperties": { "type": "string" }

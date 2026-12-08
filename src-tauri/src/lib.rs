@@ -65,6 +65,7 @@ pub fn run() {
             plugin_host::plugin_add_kubeconfig,
             plugin_host::plugin_describe_kubeconfig,
             plugin_host::plugin_add_linked_context,
+            plugin_host::plugin_skills,
             plugin_host::plugin_kube_stream,
             marketplace::marketplace_index,
             marketplace::marketplace_inspect,

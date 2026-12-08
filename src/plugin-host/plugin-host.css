@@ -89,6 +89,8 @@ th.act-col, td.act-cell { width: 44px; text-align: right; }
 .perms li { display: flex; align-items: baseline; gap: 7px; font-size: var(--fs); }
 .perms li.granted .icon { color: var(--ok); }
 .perms li.pending .icon { color: var(--warn); }
+.perms li.note { color: var(--muted); }
+.perms li.note .icon { color: var(--accent); }
 .perms li .chip { margin-left: var(--s1); white-space: nowrap; }
 .plugin-grant { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
 .plugin-details { margin-top: 6px; padding: var(--s2) 10px; background: var(--panel2); border-radius: var(--radius-sm); }
