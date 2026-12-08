@@ -61,6 +61,20 @@ describe('the diff', () => {
     expect(diff(null, { a: 1 })).toMatchObject({ added: 1, removed: 0 });
     expect(diff({ a: 1, b: 2 }, null)).toMatchObject({ added: 0, removed: 2 });
   });
+
+  it('of a create leaves out what the server set itself', () => {
+    const answer = { apiVersion: 'v1', kind: 'ServiceAccount', metadata: { name: 'a', namespace: 'n', uid: 'u-1', creationTimestamp: '2026-12-08T00:00:00Z', generation: 1, resourceVersion: '9', managedFields: [{ manager: 'thatch' }], labels: { x: 'y' } }, status: {} };
+    const text = diff(null, answer).lines.map((l) => l.text).join('\n');
+    for (const k of ['uid', 'creationTimestamp', 'generation', 'resourceVersion', 'managedFields', 'status']) expect(text).not.toContain(k);
+    expect(text).toContain('labels');
+    // only in the diff: the server's answer itself is as it was
+    expect(answer.metadata.uid).toBe('u-1');
+    expect(answer.status).toEqual({});
+    // a status with something in it stays
+    expect(diff(null, { ...answer, status: { phase: 'Active' } }).lines.map((l) => l.text).join('\n')).toContain('phase: Active');
+    // a change keeps them: they are what changed
+    expect(diff({ metadata: { resourceVersion: '1' } }, { metadata: { resourceVersion: '2' } }).added).toBe(1);
+  });
 });
 
 describe('a change', () => {
