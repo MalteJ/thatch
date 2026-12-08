@@ -316,7 +316,7 @@
         "type": { "enum": ["explain", "ask", "check", "change", "follow"] },
         "title": { "type": "string" },
         "text": { "description": "explain: markdown-ish text, with {{ }}.", "$ref": "#/$defs/template" },
-        "schema": { "description": "ask: a JSON Schema of an object; its properties are the form's fields.", "type": "object" },
+        "schema": { "description": "ask: a JSON Schema of an object; its properties are the form's fields. A field with secret: true (or format: password, writeOnly) is typed hidden and never kept in the window's storage; so is any answer that goes into a Secret's data or stringData.", "type": "object" },
         "schemaFrom": {
           "description": "ask: a step of the plugin's code that gives the schema (its name), or a source (Thatch 0.4): get (one object) or query (a list), fields whose choices are read by JSONPath (enum, or items with value, label and where; default: first, last or a template), and the plugin's code (function) that gets ctx.source and ctx.schema.",
           "oneOf": [
@@ -563,7 +563,7 @@
         "title": { "$ref": "#/$defs/template" },
         "description": { "$ref": "#/$defs/template" },
         "if": { "description": "A template: the step is skipped when it renders empty or false.", "$ref": "#/$defs/template" },
-        "ask": { "description": "A form: a JSON Schema of an object, as an action's ask step.", "type": "object" },
+        "ask": { "description": "A form: a JSON Schema of an object, as an action's ask step. Secret answers (secret: true, format: password, writeOnly, or what an action puts into a Secret) are not kept with the run: after a reload the flow asks for them again.", "type": "object" },
         "explain": { "description": "A text, with {{ }}.", "$ref": "#/$defs/template" },
         "action": { "description": "One of the plugin's actions' ids: its steps, in the flow's page.", "type": "string" },
         "target": { "description": "action: the object it acts on (templates); none for an action that creates.", "$ref": "#/$defs/objectRef" },

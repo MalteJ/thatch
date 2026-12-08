@@ -26,6 +26,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { kube, pathOf } from '../../kube.js';
 import { Gloss } from '../../plugin-host/ui/host.jsx';
 import { choices } from '../../plugin-host/schemafrom.js';
+import { isSecretField } from '../../plugin-host/flows.js';
 
 const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
@@ -86,6 +87,8 @@ function Field({ name, f, value, set, err, required, ns, kinds }) {
   const label = f.title || name;
   const ph = f['x-placeholder'] || (Array.isArray(f.examples) ? String(f.examples[0]) : '');
   const mono = f['x-mono'] || f.type === 'integer' || f.type === 'number';
+  // a secret answer (flows.js) is typed hidden, and never kept in storage
+  const secret = isSecretField(f);
   let input;
   if (f.type === 'boolean') {
     input = <label className="check"><input type="checkbox" checked={!!value} onChange={(e) => set(e.target.checked)} /><span className="check-text"><Gloss text={f.description || label} /></span></label>;
@@ -100,10 +103,11 @@ function Field({ name, f, value, set, err, required, ns, kinds }) {
       </select>
     );
   } else if (f['x-multiline']) {
-    input = <textarea className={mono ? 'mono' : ''} rows={3} value={value ?? ''} placeholder={ph} onChange={(e) => set(e.target.value)} aria-label={label} />;
+    input = <textarea className={mono ? 'mono' : ''} rows={3} value={value ?? ''} placeholder={ph} onChange={(e) => set(e.target.value)} aria-label={label}
+      spellCheck={secret ? false : undefined} autoComplete={secret ? 'off' : undefined} />;
   } else {
-    input = <input className={mono ? 'mono' : ''} inputMode={f.type === 'integer' || f.type === 'number' ? 'numeric' : undefined}
-      value={value ?? ''} placeholder={ph} onChange={(e) => set(e.target.value)} aria-label={label} />;
+    input = <input className={mono ? 'mono' : ''} inputMode={f.type === 'integer' || f.type === 'number' ? 'numeric' : undefined} type={secret ? 'password' : undefined}
+      autoComplete={secret ? 'off' : undefined} value={value ?? ''} placeholder={ph} onChange={(e) => set(e.target.value)} aria-label={label} />;
   }
   return (
     <label className={'field' + (f['x-wide'] || f['x-multiline'] ? ' span2' : '') + (err ? ' bad' : '')}>

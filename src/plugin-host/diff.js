@@ -92,6 +92,41 @@ export function shown(obj, { status = false } = {}) {
   return c;
 }
 
+// A Secret's values are never shown in a diff: each value under data and
+// stringData becomes "••• (N bytes)", and one that changed "••• (M bytes,
+// changed)" after, so that a change is seen without either value. A value
+// masked already (crates/thatch-agent, the card of a proposal) stays.
+export const MASK = '•••';
+
+const isSecret = (o) => isObj(o) && o.kind === 'Secret' && (o.apiVersion === undefined || o.apiVersion === 'v1');
+
+function bytes(v, field) {
+  const s = typeof v === 'string' ? v : JSON.stringify(v ?? '');
+  if (field === 'data') {
+    const t = s.replace(/\s+/g, '').replace(/=+$/, '');
+    return Math.floor((t.length * 3) / 4);
+  }
+  return new TextEncoder().encode(s).length;
+}
+
+const masked = (v) => typeof v === 'string' && v.startsWith(MASK);
+const maskOf = (v, field, changed) => (masked(v) ? v : `${MASK} (${bytes(v, field)} bytes${changed ? ', changed' : ''})`);
+
+// maskSecrets is the pair (before, after) with a Secret's values masked;
+// either may be null.
+export function maskSecrets(before, after) {
+  if (!isSecret(before) && !isSecret(after)) return [before, after];
+  const b = before ? { ...before } : before;
+  const a = after ? { ...after } : after;
+  for (const field of ['data', 'stringData']) {
+    const vb = b && isObj(b[field]) ? b[field] : null;
+    const va = a && isObj(a[field]) ? a[field] : null;
+    if (vb) b[field] = Object.fromEntries(Object.entries(vb).map(([k, v]) => [k, maskOf(v, field, false)]));
+    if (va) a[field] = Object.fromEntries(Object.entries(va).map(([k, v]) => [k, maskOf(v, field, !!vb && k in vb && vb[k] !== v)]));
+  }
+  return [b, a];
+}
+
 // created is a new object as a create's diff shows it (shown).
 export const created = (obj) => shown(obj);
 
@@ -100,7 +135,8 @@ export const created = (obj) => shown(obj);
 // request body, which says whether status is the change's.
 export function diff(before, after, { body } = {}) {
   const status = concernsStatus(body);
-  const lines = lineDiff(linesOf(shown(before, { status })), linesOf(shown(after, { status })));
+  const [b, a] = maskSecrets(shown(before, { status }), shown(after, { status }));
+  const lines = lineDiff(linesOf(b), linesOf(a));
   return {
     lines,
     added: lines.filter((l) => l.op === '+').length,

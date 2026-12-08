@@ -8,7 +8,7 @@
 // Secret's data, never a token. Templates of a flow see flow.answers,
 // steps.<id>.{answers, object, objects, new} and ns.
 
-import { renderText } from './template.js';
+import { answersUsed, renderText } from './template.js';
 
 const MAX_RUNS = 20;
 
@@ -69,7 +69,7 @@ export function applied(run, stepId, object, answers = {}) {
 
 export function advance(flow, run, got = {}, ns = '') {
   const step = flow.steps[run.at];
-  const r = { ...run, steps: { ...run.steps }, answers: { ...run.answers }, updated: new Date().toISOString() };
+  const r = { ...run, steps: { ...run.steps }, answers: { ...run.answers }, updated: new Date().toISOString(), asksAgain: undefined };
   if (step) {
     r.steps[step.id] = {
       answers: got.answers || {},
@@ -123,8 +123,9 @@ export function renderAnswers(tmpl, ctx) {
 export const RUNS_CHANGED = 'thatch:flow-runs';
 
 // runStore keeps a context's runs in localStorage (thatch:<context>:flows):
-// at most MAX_RUNS, the newest.
-export function runStore(context, storage = globalThis.localStorage) {
+// at most MAX_RUNS, the newest. secretOf(run) are the names of its secret
+// answers, which are not kept (storable).
+export function runStore(context, storage = globalThis.localStorage, { secretOf } = {}) {
   const key = `thatch:${context}:flows`;
   const read = () => {
     try { const v = JSON.parse(storage.getItem(key)); return Array.isArray(v) ? v : []; } catch { return []; }
@@ -137,7 +138,7 @@ export function runStore(context, storage = globalThis.localStorage) {
   return {
     all: read,
     get: (id) => read().find((r) => r.id === id) || null,
-    put: (run) => { const runs = read().filter((r) => r.id !== run.id); runs.push(run); write(runs); return run; },
+    put: (run) => { const runs = read().filter((r) => r.id !== run.id); runs.push(secretOf ? storable(run, secretOf(run)) : run); write(runs); return run; },
     remove: (id) => write(read().filter((r) => r.id !== id)),
     // open are the runs of a flow that have not ended, newest first.
     open: (plugin, flow) => read().filter((r) => r.plugin === plugin && r.flow === flow && !r.ended).reverse(),
@@ -172,3 +173,120 @@ function yaml(v, indent = '') {
   return `${indent}${scalar(v)}`;
 }
 const scalar = (x) => (typeof x === 'string' && !/^[A-Za-z0-9_./@:+=-]+$/.test(x) ? JSON.stringify(x) : String(x));
+
+// Secret answers (Thatch 0.4): what a person types into a field that is
+// secret is never kept in the window's storage. A field is secret when its
+// schema says so (secret: true, x-secret, format: password, writeOnly), or
+// when the answer ends up in a Secret: a create of a Secret, or a patch of
+// one, that reads it. A run is kept without them; after a reload the flow
+// goes back to the first step that gave one, which asks again.
+
+const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
+
+// isSecretField says whether a schema field's answer is secret.
+export const isSecretField = (f) => isObj(f) && (f.secret === true || f['x-secret'] === true || f.format === 'password' || f.writeOnly === true);
+
+const fieldsOf = (schema) => Object.entries((isObj(schema) && isObj(schema.properties) && schema.properties) || {});
+
+const intoSecret = (o) => (o.op === 'create' && isObj(o.object) && o.object.kind === 'Secret' && /^v1$/.test(String(o.object.apiVersion || 'v1')))
+  || (o.op === 'patch' && o.kind === 'Secret' && !o.group);
+
+// secretAnswers are the names of a plugin's answers that are secret: in
+// its actions' and flows' forms, and those its actions put into a Secret;
+// a flow's answer that an action step hands to a secret one is secret too.
+export function secretAnswers(contributions) {
+  const c = isObj(contributions) ? contributions : {};
+  const out = new Set();
+  for (const a of c.actions || []) {
+    for (const s of (isObj(a) && a.steps) || []) {
+      if (s.type === 'ask') for (const [k, f] of fieldsOf(s.schema)) if (isSecretField(f)) out.add(k);
+      if (s.type === 'change') {
+        for (const o of s.objects || []) {
+          if (!isObj(o) || !intoSecret(o)) continue;
+          // what goes into its values; a name in its metadata is no secret
+          const body = (o.op === 'create' ? o.object : o.patch) || {};
+          for (const n of answersUsed({ data: body.data, stringData: body.stringData })) out.add(n);
+        }
+      }
+    }
+  }
+  for (const f of c.flows || []) {
+    for (const s of (isObj(f) && f.steps) || []) {
+      for (const [k, fl] of fieldsOf(s.ask)) if (isSecretField(fl)) out.add(k);
+    }
+  }
+  // what a flow step hands to a secret answer of an action or a sub-flow
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const f of c.flows || []) {
+      for (const s of (isObj(f) && f.steps) || []) {
+        for (const [k, t] of Object.entries((isObj(s) && isObj(s.answers) && s.answers) || {})) {
+          if (!out.has(k)) continue;
+          for (const n of answersUsed(t)) if (!out.has(n)) { out.add(n); grew = true; }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+const strip = (answers, secret) => {
+  if (!isObj(answers)) return { answers, lost: false };
+  const a = { ...answers };
+  let lost = false;
+  for (const k of Object.keys(a)) if (secret.has(k)) { delete a[k]; lost = true; }
+  return { answers: a, lost };
+};
+
+// storable is a run as it is kept: without its secret answers. A step
+// that gave one is marked forgot; a sub-flow's run that had one is left
+// out, to start again.
+export function storable(run, secret) {
+  if (!run || !secret || !secret.size) return run;
+  const r = { ...run, steps: {} };
+  const top = strip(run.answers, secret);
+  r.answers = top.answers;
+  if (top.lost) r.forgot = true;
+  for (const [id, st] of Object.entries(run.steps || {})) {
+    const s = { ...st };
+    const a = strip(st.answers, secret);
+    s.answers = a.answers;
+    if (isObj(st.applied)) {
+      const b = strip(st.applied.answers, secret);
+      s.applied = { ...st.applied, answers: b.answers };
+      if (b.lost) s.forgot = true;
+    }
+    if (a.lost) s.forgot = true;
+    r.steps[id] = s;
+  }
+  if (isObj(run.subs)) {
+    r.subs = {};
+    for (const [id, sub] of Object.entries(run.subs)) {
+      const kept = storable(sub, secret);
+      if (kept.forgot || Object.values(kept.steps || {}).some((x) => x.forgot)) r.forgot = true;
+      else r.subs[id] = kept;
+    }
+  }
+  return r;
+}
+
+// resume is a run as read back: when it forgot secret answers, it goes back
+// to the first step that gave one, which asks again.
+export function resume(flow, run) {
+  if (!run || !flow) return run;
+  const i = flow.steps.findIndex((s) => run.steps && run.steps[s.id] && run.steps[s.id].forgot);
+  if (i < 0) {
+    if (!run.forgot) return run;
+    const { forgot, ...rest } = run; // a sub-flow in progress starts again
+    return rest;
+  }
+  const steps = { ...run.steps };
+  for (let j = i; j < flow.steps.length; j++) delete steps[flow.steps[j].id];
+  const answers = {};
+  for (const s of flow.steps.slice(0, i)) Object.assign(answers, (steps[s.id] && steps[s.id].answers) || {});
+  const subs = { ...(run.subs || {}) };
+  for (let j = i; j < flow.steps.length; j++) delete subs[flow.steps[j].id];
+  const { forgot, ...rest } = run;
+  return { ...rest, at: i, steps, answers, subs, ended: false, asksAgain: true };
+}

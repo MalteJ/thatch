@@ -49,3 +49,38 @@ describe('every diff shows only what the change changes', () => {
     expect(shown({ a: 1 })).toEqual({ a: 1 });
   });
 });
+
+describe('a Secret in a diff', () => {
+  const ign = '{"ignition":{"version":"3.4.0"},"passwd":{"users":[{"name":"core","sshAuthorizedKeys":["ssh-ed25519 AAAA"]}]}}';
+  const secret = (data, extra = {}) => ({ apiVersion: 'v1', kind: 'Secret', metadata: { name: 'ign', namespace: 'n', resourceVersion: '3' }, type: 'Opaque', ...data, ...extra });
+
+  it('a create shows no value, only its size', () => {
+    const t = diff(null, secret({ stringData: { 'ignition.json': ign } })).lines.map((l) => l.text).join('\n');
+    expect(t).not.toContain('ssh-ed25519');
+    expect(t).not.toContain('passwd');
+    expect(t).toContain(`ignition.json: ••• (${new TextEncoder().encode(ign).length} bytes)`);
+  });
+
+  it('a change is seen as changed, without either value', () => {
+    const before = secret({ data: { token: btoa('old-token'), keep: btoa('same') } });
+    const after = secret({ data: { token: btoa('a-new-token'), keep: btoa('same') } });
+    const d = diff(before, after, { body: { data: { token: btoa('a-new-token') } } });
+    const changed = d.lines.filter((l) => l.op !== ' ').map((l) => l.op + l.text.trim());
+    expect(changed).toEqual(['-token: ••• (9 bytes)', '+token: ••• (11 bytes, changed)']);
+    const all = d.lines.map((l) => l.text).join('\n');
+    for (const v of [btoa('old-token'), btoa('a-new-token'), btoa('same'), 'old-token']) expect(all).not.toContain(v);
+    // a change to the same length is still seen
+    const same = diff(secret({ data: { a: btoa('aaaa') } }), secret({ data: { a: btoa('bbbb') } }));
+    expect(same.added).toBe(1);
+    // and no change is none
+    expect(diff(before, before).added).toBe(0);
+  });
+
+  it('a delete shows no value; masks given already stay', () => {
+    const t = diff(secret({ data: { k: btoa('secret-value') } }), null).lines.map((l) => l.text).join('\n');
+    expect(t).not.toContain(btoa('secret-value'));
+    expect(diff(null, secret({ data: { k: '••• (5 bytes, changed)' } })).lines.map((l) => l.text).join('\n')).toContain('••• (5 bytes, changed)');
+    // not a Secret: its data stays
+    expect(diff(null, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 'c' }, data: { k: 'visible' } }).lines.map((l) => l.text).join('\n')).toContain('visible');
+  });
+});

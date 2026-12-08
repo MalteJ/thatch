@@ -18,7 +18,7 @@ import { ActionFlow } from '../../views/actions/ActionFlow.jsx';
 import { initial, SchemaForm, validate } from '../../views/actions/SchemaForm.jsx';
 import { useAskSchema } from '../../views/actions/askSchema.js';
 import { derive } from '../schemafrom.js';
-import { advance, applied, back, ctxOf, kubeconfig, newRun, renderAnswers, runStore, skipFrom } from '../flows.js';
+import { advance, applied, back, ctxOf, kubeconfig, newRun, renderAnswers, resume, runStore, secretAnswers, skipFrom } from '../flows.js';
 import { perspectivePath } from '../perspectives.js';
 import { renderText } from '../template.js';
 import { call } from '../relay.js';
@@ -33,8 +33,10 @@ const text = (t, ctx) => { try { return renderText(t || '', ctx); } catch { retu
 export function FlowPage({ perspective, flow, runId }) {
   const { context, navigate, ns } = useCluster();
   const plugin = perspective.plugin;
-  const store = useMemo(() => runStore(context), [context]);
-  const [run, setRunState] = useState(() => (runId ? store.get(runId) : null));
+  // Secret answers are not kept; a run read back asks for them again.
+  const secret = useMemo(() => secretAnswers(plugin.manifest ? plugin.manifest.contributions : plugin.contributions), [plugin]);
+  const store = useMemo(() => runStore(context, undefined, { secretOf: () => secret }), [context, secret]);
+  const [run, setRunState] = useState(() => (runId ? resume(flow, store.get(runId)) : null));
   const setRun = useCallback((r) => { setRunState(r); store.put(r); }, [store]);
   const now = useNow(60000);
   const start = () => {
@@ -113,6 +115,7 @@ function FlowRunner({ perspective, flow, run, setRun, onEnd = null }) {
         {!onEnd && <li className={run.ended ? 'on' : ''}><span className="flow-mark"><Icon name="check" size={12} /></span><span>Result</span></li>}
       </ol>
       <div className="flow-body">
+        {run.asksAgain && !run.ended && <p className="small muted flow-again"><Icon name="lock" size={13} /> Secret answers are not kept in this window's storage: give them again from here.</p>}
         {run.ended
           ? (onEnd ? <p className="muted small"><span className="spinner small" /> …</p> : <FlowEnd perspective={perspective} flow={flow} run={run} />)
           : <StepBody key={`${run.id}/${run.at}`} perspective={perspective} flow={flow} step={step} run={run} setRun={setRun} ctx={ctx} go={go}

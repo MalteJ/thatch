@@ -194,6 +194,18 @@ pub fn card(id: &str, p: &Proposal, prep: &Prepared, edited: bool) -> Pending {
         if p.namespace.is_empty() { String::new() } else { format!("{}/", p.namespace) },
         p.name
     );
+    // A Secret's values never leave here: its card shows their sizes, and
+    // which changed (shrink::mask_secrets, as the window's diff); it offers
+    // no edit, which would send the masks back.
+    let secret = p.kind.is_secret();
+    let mut before = prep.before.clone().unwrap_or(Value::Null);
+    let mut after = prep.after.clone().unwrap_or(Value::Null);
+    let mut body = p.body.clone();
+    if secret {
+        let mut none = Value::Null;
+        crate::shrink::mask_secrets(&mut body, &mut none);
+        crate::shrink::mask_secrets(&mut before, &mut after);
+    }
     Pending {
         id: id.into(),
         kind: "change".into(),
@@ -203,8 +215,9 @@ pub fn card(id: &str, p: &Proposal, prep: &Prepared, edited: bool) -> Pending {
             "title": title,
             "group": p.kind.group, "version": p.kind.version, "kind": p.kind.kind, "plural": p.kind.plural,
             "namespace": p.namespace, "name": p.name,
-            "body": p.body,
-            "before": prep.before, "after": prep.after,
+            "body": body,
+            "before": before, "after": after,
+            "secret": secret,
             "finalizers": prep.before.as_ref().map(|b| b["metadata"]["finalizers"].clone()).unwrap_or(Value::Null),
             "edited": edited,
         }),
@@ -423,6 +436,38 @@ mod tests {
         assert!(!a.is_error && a.text.contains("edited") && a.text.contains("\"edited\""), "{a:?}");
         let posts = c.asked().iter().filter(|(m, _, _)| m == "POST").count();
         assert_eq!(posts, 3, "dry run, dry run of the edit, the create");
+    }
+
+    #[tokio::test]
+    async fn a_secrets_card_carries_no_values_and_the_change_is_still_made() {
+        let (c, kinds, q, seen) = setup().await;
+        let path = "/api/v1/namespaces/e2e6/secrets/ign";
+        let sec = |rv: &str, v: &str| json!({"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "ign", "namespace": "e2e6", "uid": "u2", "resourceVersion": rv}, "data": {"user-data": v, "same": "c2FtZQ=="}});
+        c.on("GET", path, 200, sec("7", "b2xkLWlnbml0aW9u"));
+        c.on("PATCH", path, 200, sec("8", "bmV3LWlnbml0aW9uLXNzaC1rZXk="));
+        let p = parse(&json!({"op": "patch", "target": {"kind": "Secret", "name": "ign", "namespace": "e2e6"}, "patch": {"data": {"user-data": "bmV3LWlnbml0aW9uLXNzaC1rZXk="}}, "reason": "new ignition"}), &kinds).unwrap();
+        let q2 = q.clone();
+        let c2 = c.clone();
+        let t = tokio::spawn(async move { run(c2.as_ref(), &q2, false, p).await });
+        let card = answer(&q, Decision::Apply).await;
+        let text = card.data.to_string();
+        for v in ["b2xkLWlnbml0aW9u", "bmV3LWlnbml0aW9uLXNzaC1rZXk=", "c2FtZQ=="] {
+            assert!(!text.contains(v), "a value in the card: {text}");
+        }
+        assert_eq!(card.data["before"]["data"]["user-data"], "••• (12 bytes)");
+        assert_eq!(card.data["after"]["data"]["user-data"], "••• (20 bytes, changed)");
+        assert_eq!(card.data["after"]["data"]["same"], "••• (4 bytes)");
+        assert_eq!(card.data["body"]["data"]["user-data"], "••• (20 bytes)");
+        assert_eq!(card.data["secret"], true);
+        // the window got the same card: no value went anywhere else
+        assert!(!format!("{:?}", seen.lock().unwrap()).contains("bmV3"));
+        let a = t.await.unwrap();
+        assert!(!a.is_error, "{a:?}");
+        assert!(!a.text.contains("bmV3"));
+        // the change itself was made, after its dry run
+        let patches: Vec<_> = c.asked().into_iter().filter(|(m, p, _)| m == "PATCH" && p == path).collect();
+        assert_eq!(patches.len(), 2, "{patches:?}");
+        assert!(patches[0].2.contains("dryRun") && !patches[1].2.contains("dryRun"));
     }
 
     #[tokio::test]
