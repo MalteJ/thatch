@@ -1,6 +1,6 @@
 # Thatch
 
-A desktop app for Kubernetes: Windows first, Linux and macOS later. You give it a
+A desktop app for Kubernetes, for Windows and macOS. You give it a
 kubeconfig, it connects to the clusters in it, and it shows every kind
 the API server serves, custom resources as well as the built-in ones,
 the way feos-admin shows a sandbox: a list with the columns its
@@ -11,9 +11,32 @@ and for a pod its logs, a console and its files.
 Thatch is the pirate Edward Thatch, Blackbeard; and thatch is what a
 gardener rakes out of a lawn.
 
-**Status:** design. Nothing is built yet. Code, releases and the site
-live at [github.com/MalteJ/thatch](https://github.com/MalteJ/thatch). See the decisions in
-[docs/adr](docs/adr) and the first steps in [BACKLOG.md](BACKLOG.md).
+**Status:** preview. Code, releases and the site live at
+[github.com/MalteJ/thatch](https://github.com/MalteJ/thatch). See the
+decisions in [docs/adr](docs/adr) and what comes next in
+[BACKLOG.md](BACKLOG.md).
+
+## Install
+
+Download the latest release from
+[Releases](https://github.com/MalteJ/thatch/releases/latest). Thatch
+updates itself from then on: it offers a new version when it starts.
+
+- **Windows:** `Thatch_<version>_x64-setup.exe`. It installs for the
+  current user, without admin rights. The installer is not code-signed
+  yet, so SmartScreen may warn: choose *More info*, then *Run anyway*.
+- **macOS:** `Thatch_<version>_universal.dmg`, for Apple silicon and
+  Intel. Thatch is not notarized by Apple yet, so the first start says
+  *"Thatch" Not Opened*. Choose *Done*, then open *System Settings →
+  Privacy & Security*, scroll down to *"Thatch" was blocked* and choose
+  *Open Anyway*. Or, in a terminal, after moving Thatch to Applications:
+
+  ```sh
+  xattr -dr com.apple.quarantine /Applications/Thatch.app
+  ```
+
+  This is needed once: updates that Thatch installs itself open
+  without asking.
 
 ## The decisions
 
