@@ -5,9 +5,14 @@
 // Inside Tauri, src/tauri-transport.js takes each request to the backend,
 // which makes it with the context's credentials. Outside Tauri (a browser
 // on `npm run dev`), fetch takes it to /kube, which Vite passes to a
-// `kubectl proxy`.
+// `kubectl proxy`. In the web build (docs/web.md), src/web/webtransport.js
+// takes it to the server's proxy, /kube/<context id>.
 
 const inTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+const inWeb = import.meta.env.MODE === 'web';
+
+let web = null;
+const webTransport = () => (web = web || import('./web/webtransport.js'));
 
 let tauri = null;
 const tauriTransport = () => (tauri = tauri || import('./tauri-transport.js'));
@@ -84,6 +89,7 @@ async function fetchStream({ method = 'GET', path, query, headers, signal }, onC
 // made for a plugin (ADR 0008) names it: req.plugin is its id, and inside
 // Tauri the backend checks its grant again (plugin_kube_request).
 export async function request(req) {
+  if (inWeb) return (await webTransport()).request(req);
   if (inTauri()) return (await tauriTransport()).request(req);
   return fetchRequest(req);
 }
@@ -94,6 +100,7 @@ export async function request(req) {
 // onStart, optional, gets { status, contentType } before the first chunk,
 // so that an error's body is known as one. req.plugin as for request.
 export async function stream(req, onChunk, onStart) {
+  if (inWeb) return (await webTransport()).stream(req, onChunk, onStart);
   if (inTauri()) return (await tauriTransport()).stream(req, onChunk, onStart);
   return fetchStream(req, onChunk, onStart);
 }

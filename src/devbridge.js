@@ -20,11 +20,13 @@
 //   ?grant    the dev plugins are granted what they declare
 //   ?version=<v>  Thatch's version, as plugins' engines.thatch see it
 //   ?claude=<…>  the Claude Agent's stand-in (views/claude/devagent.js)
+//   ?account=<…>  the account's stand-in (devaccount.js): locked, fail, env
 // openContext and openStart keep ?demo, ?noplugins, ?noencrypt, ?update, ?grant, ?version.
 
 import { isSvg, isSvgPath } from './svgicon.js';
 import pkg from '../package.json';
 import { makeDevAgent } from './views/claude/devagent.js';
+import { makeDevAccount } from './devaccount.js';
 
 const params = new URLSearchParams(location.search);
 const PREFS = 'thatch-dev-prefs';
@@ -103,7 +105,7 @@ function state() {
       name: CONTEXT, cluster: CONTEXT, server: location.origin + '/kube', user: 'feos-sandboxes-admin', namespace: import.meta.env.VITE_THATCH_DEV_NAMESPACE || 'default',
       exec: false, execCommand: null, source: 'env:/home/dev/.kube/feos-sandboxes.yaml',
       readOnly: !!p.readOnly, color: p.color || null,
-    }, ...DEMO.contexts.map((c) => ({ ...c, ...(prefs()[c.name] || {}) })), ...devContextsOf().contexts],
+    }, ...DEMO.contexts.map((c) => ({ ...c, ...(prefs()[c.name] || {}) })), ...devContextsOf().contexts, ...accountContexts()],
     current: CONTEXT,
     sources: [
       { id: 'env:/home/dev/.kube/feos-sandboxes.yaml', kind: 'env', path: '/home/dev/.kube/feos-sandboxes.yaml',
@@ -111,9 +113,34 @@ function state() {
       ...DEMO.sources,
       ...extra,
       ...devContextsOf().sources,
+      ...devAccount.sources(),
     ],
     encryption: !params.has('noencrypt') && !params.has('demo'),
   };
+}
+
+// The account's stand-in (devaccount.js): its kubeconfigs are sources of
+// kind 'account'; a context whose name is taken is left out, as merging does.
+const devAccount = makeDevAccount(params, {
+  emitContexts: () => emit(listeners.contexts, state()),
+  // takeSource gives a source's label and contexts for upload; a pasted
+  // one moves into the account.
+  takeSource: (id) => {
+    const s = state();
+    const src = s.sources.find((x) => x.id === id && ['file', 'pasted', 'env', 'default'].includes(x.kind));
+    if (!src) return null;
+    const contexts = s.contexts.filter((c) => c.source === id).map((c) => ({ name: c.name, server: c.server, user: c.user }));
+    if (src.kind === 'pasted') {
+      for (const list of [extra, added.sources, added.contexts]) {
+        for (let i = list.length - 1; i >= 0; i--) if (list[i].id === id || list[i].source === id) list.splice(i, 1);
+      }
+    }
+    return { label: src.label, contexts };
+  },
+});
+function accountContexts() {
+  const taken = new Set([CONTEXT, ...DEMO.contexts.map((c) => c.name), ...devContextsOf().contexts.map((c) => c.name)]);
+  return devAccount.contexts(prefs()).filter((c) => !taken.has(c.name) && taken.add(c.name));
 }
 
 let update = params.has('update')
@@ -345,6 +372,8 @@ export const thatch = {
   // without the activation check: those of every dev plugin.
   // The Claude Agent plays recorded sessions (views/claude/devagent.js).
   agent: makeDevAgent(CONTEXT),
+  // The Thatch account's stand-in (devaccount.js).
+  account: devAccount.api,
   pluginSkills: async () => {
     const r = await fetch('/__dev/skills');
     return r.ok ? r.json() : [];
@@ -362,6 +391,7 @@ export const thatch = {
     return { name: want, existed: false, state: s };
   },
   removeSource: async (id) => {
+    if (id.startsWith('account:')) devAccount.remove(id);
     if (id.startsWith('linked:')) localStorage.setItem(LINKED, JSON.stringify(linkedDev().filter((e) => 'linked:' + e.id !== id)));
     for (const list of [added.sources, added.contexts]) {
       const j = list.findIndex((x) => x.id === id || x.source === id);

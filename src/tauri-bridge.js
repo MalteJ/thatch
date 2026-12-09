@@ -218,4 +218,38 @@ export const thatch = {
     restart: () => invoke('update_restart'),
     setAuto: (on) => invoke('update_set_auto', { on: !!on }),
   },
+
+  // --- The Thatch account (thatch-backend docs/spec.md §8): the backend
+  // derives the keys, keeps the session and the vault key in the keychain,
+  // and syncs. A password goes to it once; no key or token comes back. ----
+
+  account: {
+    status: () => accountCall('account_status'),
+    onStatus: on('account-changed'),
+    signUp: (email, password) => accountCall('account_sign_up', { email: String(email ?? ''), password: String(password ?? '') }),
+    signIn: (email, password) => accountCall('account_sign_in', { email: String(email ?? ''), password: String(password ?? '') }),
+    signOut: () => accountCall('account_sign_out'),
+    unlock: (password) => accountCall('account_unlock', { password: String(password ?? '') }),
+    changePassword: (oldPw, newPw) => accountCall('account_change_password', { oldPassword: String(oldPw ?? ''), newPassword: String(newPw ?? '') }),
+    requestReset: (email) => accountCall('account_request_reset', { email: String(email ?? '') }),
+    // The mails' links open in the browser, which confirms them.
+    confirmReset: async () => { throw new Error('A reset is confirmed in the browser, from the link in its mail.'); },
+    confirmSignup: async () => { throw new Error('An address is confirmed in the browser, from the link in its mail.'); },
+    sync: () => accountCall('account_sync'),
+    sessions: () => accountCall('account_sessions'),
+    endSession: (id) => accountCall('account_end_session', { id: String(id) }),
+    deleteAccount: (password) => accountCall('account_delete', { password: String(password ?? '') }),
+    setServer: (url) => accountCall('account_set_server', { url: String(url ?? '') }),
+    // upload puts a file or pasted source into the account; a pasted one
+    // moves there.
+    upload: (sourceId) => accountCall('account_upload', { sourceId: String(sourceId) }),
+  },
 };
+
+// accountCall rejects with an Error whose message is the backend's, for
+// the person (spec §8: "throws with a message").
+function accountCall(cmd, args) {
+  return invoke(cmd, args).catch((e) => {
+    throw e instanceof Error ? e : new Error(String(e));
+  });
+}

@@ -54,6 +54,19 @@ const COMMANDS: &[&str] = &[
     "marketplace_index",
     "marketplace_inspect",
     "marketplace_install",
+    "account_status",
+    "account_sign_up",
+    "account_sign_in",
+    "account_unlock",
+    "account_sign_out",
+    "account_change_password",
+    "account_request_reset",
+    "account_sync",
+    "account_sessions",
+    "account_end_session",
+    "account_delete",
+    "account_set_server",
+    "account_upload",
 ];
 
 fn main() {

@@ -11,6 +11,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "dev:web": "vite --mode web",
+    "build:web": "vite build --mode web",
+    "icons:web": "node src/web/icons.mjs",
     "test": "vitest run",
     "tauri": "tauri",
     "app:dev": "tauri dev",

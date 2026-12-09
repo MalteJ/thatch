@@ -8,6 +8,7 @@ import { Icon } from '../Icon.jsx';
 import { ArmButton, Brand, ErrBox, ThemePicker } from '../components.jsx';
 import { PluginsDialog } from './Plugins.jsx';
 import { SetupDialog } from './claude/SetupDialog.jsx';
+import { AccountButton, useAccount } from './Account.jsx';
 import { newWindowKey, openContext } from './open.js';
 import { initial } from './initial.js';
 
@@ -15,7 +16,15 @@ import { initial } from './initial.js';
 // is never mistaken for another (ADR 0003).
 export const COLORS = ['#e5484d', '#f2994a', '#e2a93b', '#5fcf8e', '#46c9b3', '#7fb7e8', '#9ba7ff', '#c084fc'];
 
-const SOURCE_KIND = { env: 'KUBECONFIG', default: 'default', file: 'added file', pasted: 'pasted', wsl: 'WSL', linked: 'linked' };
+const SOURCE_KIND = { env: 'KUBECONFIG', default: 'default', file: 'added file', pasted: 'pasted', wsl: 'WSL', linked: 'linked', account: 'account' };
+const SOURCE_ICON = { pasted: 'file', wsl: 'terminal', account: 'user' };
+
+// In the browser (docs/web.md) a context opens in this tab or a new one,
+// and every kubeconfig is in the account.
+const web = !!thatch.web;
+const NEW_WINDOW = web ? 'a new tab' : 'a new window';
+// A phone has no Ctrl or ⌘ to open a tab of its own.
+const touch = typeof matchMedia === 'function' && matchMedia('(hover: none)').matches;
 
 // sourceNote is what a source a plugin added says of itself: its plugin,
 // and how long it is kept.
@@ -80,6 +89,8 @@ export function Start() {
     }
   };
 
+  const account = useAccount();
+
   const groups = useMemo(() => {
     if (!st) return [];
     const t = q.trim().toLowerCase();
@@ -101,15 +112,16 @@ export function Start() {
           <Brand big />
           <span className="spacer" />
           {version && <span className="version">{version}</span>}
-          <button className="ghost small" onClick={() => setShowPlugins(true)} title="Settings: plugins"><Icon name="plug" size={14} /> Plugins</button>
-          <button className="ghost small" onClick={() => setShowClaude(true)} title="Settings: Hook up Claude"><Icon name="message" size={14} /> Hook up Claude</button>
+          <button className="ghost small" onClick={() => setShowPlugins(true)} title="Settings: plugins"><Icon name="plug" size={14} /><span className="btn-text"> Plugins</span></button>
+          {!web && <button className="ghost small" onClick={() => setShowClaude(true)} title="Settings: Hook up Claude"><Icon name="message" size={14} /><span className="btn-text"> Hook up Claude</span></button>}
+          <AccountButton />
           <ThemePicker compact />
         </div>
         {showPlugins && <Crash where="Plugins" onClose={() => setShowPlugins(false)}><PluginsDialog onClose={() => setShowPlugins(false)} /></Crash>}
         {showClaude && <SetupDialog onClose={() => setShowClaude(false)} />}
         <div className="start-title">
           <h1>Open a cluster</h1>
-          <p className="start-lead">Pick a context. It opens here; with Ctrl or ⌘, in a window of its own.</p>
+          <p className="start-lead">{web ? (touch ? 'Pick a context to open it.' : 'Pick a context. It opens in this tab; with Ctrl or ⌘, in a new one.') : 'Pick a context. It opens here; with Ctrl or ⌘, in a window of its own.'}</p>
         </div>
 
         <ErrBox err={err} onClose={() => setErr('')} />
@@ -133,21 +145,30 @@ export function Start() {
         )}
         {st && st.sources.length === 0 && (
           <div className="empty"><span className="empty-icon"><Icon name="key" size={22} /></span><div className="empty-title">No kubeconfig yet</div>
-            <div className="muted small">Thatch reads <span className="mono">KUBECONFIG</span>, or <span className="mono">~/.kube/config</span>. Add one below.</div></div>
+            <div className="muted small">{web ? 'Your account holds none. Add one below: it is sealed in this browser before it goes to the server.'
+              : <>Thatch reads <span className="mono">KUBECONFIG</span>, or <span className="mono">~/.kube/config</span>. Add one below.</>}</div></div>
         )}
 
         <div className="sources">
           {groups.map(({ source: s, contexts }) => (
             <section key={s.id} className="source">
               <div className="source-head">
-                <Icon name={s.kind === 'pasted' ? 'file' : s.kind === 'wsl' ? 'terminal' : 'folder'} size={14} />
+                <Icon name={SOURCE_ICON[s.kind] || 'folder'} size={14} />
                 <span className="source-label" title={s.path || s.label}>{s.label}</span>
                 <span className="chip">{SOURCE_KIND[s.kind] || s.kind}</span>
                 {sourceNote(s) && <span className="small muted">{sourceNote(s)}</span>}
                 <span className="spacer" />
-                <span>{s.contexts} context{s.contexts === 1 ? '' : 's'}</span>
+                <span className="source-count">{s.contexts} context{s.contexts === 1 ? '' : 's'}</span>
+                {(s.kind === 'file' || s.kind === 'pasted') && account && account.state === 'ready' && thatch.account.upload && (
+                  <button className="ghost small" title="Put this kubeconfig into your account: sealed with its key, for your other devices and the browser"
+                    onClick={() => act(() => thatch.account.upload(s.id))}><Icon name="user" size={13} /><span className="btn-text"> Into the account</span></button>
+                )}
                 {(s.kind === 'file' || s.kind === 'pasted' || s.kind === 'linked') && (
                   <ArmButton className="ghost small danger" armedText="Remove it?" title="Remove this kubeconfig from Thatch (the file stays)"
+                    onClick={() => act(() => thatch.removeSource(s.id))}><Icon name="x" size={13} /></ArmButton>
+                )}
+                {s.kind === 'account' && (
+                  <ArmButton className="ghost small danger" armedText="Delete it from the account?" title="Delete this kubeconfig from your account, on every device"
                     onClick={() => act(() => thatch.removeSource(s.id))}><Icon name="x" size={13} /></ArmButton>
                 )}
               </div>
@@ -179,7 +200,7 @@ function ContextRow({ c, current, act, nested = false }) {
   return (
     <div className={'ctx-row' + (nested ? ' ctx-linked' : '')} style={c.color ? { '--ctx': c.color } : undefined}>
       <div className="ctx-main" role="button" tabIndex={0} onClick={open} onKeyDown={(e) => e.key === 'Enter' && open(e)}
-        title={`Open ${c.name}; Ctrl or ⌘ for a new window`}>
+        title={`Open ${c.name}; Ctrl or ⌘ for ${NEW_WINDOW}`}>
         <span className={'ctx-avatar' + (c.color ? ' colored' : '')} aria-hidden="true">{initial(c.name)}</span>
         <div className="ctx-text">
           <div className="ctx-name">
@@ -187,8 +208,9 @@ function ContextRow({ c, current, act, nested = false }) {
             {current && <span className="chip">current</span>}
             {l && l.badge && <span className={'chip role role-' + l.badge.replace(/[^a-z]/gi, '')}>{l.badge}</span>}
             {c.readOnly && <span className="chip ro"><Icon name="lock" size={10} /> read-only</span>}
-            {c.exec && <span className="chip exec" title={`Its user runs an exec plugin to sign in: ${c.execCommand || 'a command'}`}>
+            {c.exec && <span className="chip exec" title={c.oidcIssuer ? `Signs in at ${hostOf(c.oidcIssuer)}, as kubelogin does` : `Its user runs an exec plugin to sign in: ${c.execCommand || 'a command'}`}>
               <Icon name="terminal" size={10} /> {c.execCommand || 'exec'}</span>}
+            {c.unavailable && <span className="chip desk" title={`${c.unavailable} It opens in the desktop app.`}><Icon name="monitor" size={10} /> desktop app</span>}
           </div>
           <div className="ctx-facts small muted">
             {l
@@ -201,12 +223,12 @@ function ContextRow({ c, current, act, nested = false }) {
       </div>
       <div className="ctx-acts">
         <button className={'ghost icon-btn' + (prefs ? ' on' : '')} title="Preferences" aria-label="Preferences" onClick={() => setPrefs(!prefs)}><Icon name="settings" size={14} /></button>
-        <button className="ghost icon-btn" title={`Open ${c.name} in a new window`} aria-label="Open in a new window" onClick={(e) => open(e, true)}><Icon name="external" size={14} /></button>
+        <button className="ghost icon-btn" title={`Open ${c.name} in ${NEW_WINDOW}`} aria-label={`Open in ${NEW_WINDOW}`} onClick={(e) => open(e, true)}><Icon name="external" size={14} /></button>
         {l && (
           <ArmButton className="ghost icon-btn danger" armedText="Remove?" title={`Remove ${c.name} from Thatch`}
             onClick={() => act(() => thatch.removeSource(`linked:${l.id}`))}><Icon name="x" size={13} /></ArmButton>
         )}
-        <button className="primary small open-btn" onClick={open} title={`Open ${c.name}; Ctrl or ⌘ for a new window`}>Open <Icon name="arrowRight" size={12} /></button>
+        <button className="primary small open-btn" onClick={open} title={`Open ${c.name}; Ctrl or ⌘ for ${NEW_WINDOW}`}>Open <Icon name="arrowRight" size={12} /></button>
       </div>
       {prefs && (
         <div className="ctx-prefs">
@@ -244,8 +266,11 @@ function AddKubeconfig({ act, over }) {
         <button className="small" onClick={() => act(() => thatch.addKubeconfigFile())}><Icon name="folder" size={13} /> Choose a file…</button>
         <button className={'small' + (paste ? ' on' : '')} onClick={() => setPaste(!paste)}><Icon name="file" size={13} /> Paste</button>
       </div>
-      <p className="muted small fine">Thatch keeps a file's path and reads it where it is. A pasted kubeconfig is kept encrypted with the
-        system's keychain. No window ever sees a token or a key.</p>
+      {web
+        ? <p className="muted small fine">A kubeconfig is sealed in this browser with your account's key before it goes to the server, which cannot
+          read it. When you open a context, the server gets that context's credentials for as long as it is open.</p>
+        : <p className="muted small fine">Thatch keeps a file's path and reads it where it is. A pasted kubeconfig is kept encrypted with the
+          system's keychain. No window ever sees a token or a key.</p>}
       {paste && (
         <div className="paste">
           <input placeholder="A label, e.g. staging" value={label} onChange={(e) => setLabel(e.target.value)} />

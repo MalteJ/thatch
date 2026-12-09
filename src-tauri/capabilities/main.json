@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The main window: it shows the list of contexts, where kubeconfigs and plugins are added and removed, or one context in place, whose cluster it reaches. It may be either, so it has what both need.",
+  "description": "The main window: it shows the list of contexts, where kubeconfigs and plugins are added and removed and the Thatch account is managed, or one context in place, whose cluster it reaches. It may be either, so it has what both need.",
   "windows": ["main"],
   "permissions": [
     "core:event:allow-listen",
@@ -58,6 +58,19 @@
     "allow-agent-skills-write",
     "allow-marketplace-index",
     "allow-marketplace-inspect",
-    "allow-marketplace-install"
+    "allow-marketplace-install",
+    "allow-account-status",
+    "allow-account-sign-up",
+    "allow-account-sign-in",
+    "allow-account-unlock",
+    "allow-account-sign-out",
+    "allow-account-change-password",
+    "allow-account-request-reset",
+    "allow-account-sync",
+    "allow-account-sessions",
+    "allow-account-end-session",
+    "allow-account-delete",
+    "allow-account-set-server",
+    "allow-account-upload"
   ]
 }
