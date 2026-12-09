@@ -117,14 +117,17 @@ export function publicContext(r, source, prefs) {
 
 // contextsState makes the window's ContextsState of the account's items:
 // [{ id, label, kubeconfig, prefs, error }], in their order. A context's
-// name is unique: a later item's of the same name is left out.
+// name is unique: a later item's of the same name is left out. An item
+// that is not the account's names its source, { id, kind, … }: a
+// kubeconfig a plugin added for the session (docs/web.md).
 export function contextsState(items) {
   const seen = new Set();
   const contexts = [];
   const sources = [];
   let current = null;
   for (const it of items) {
-    const id = `account:${it.id}`;
+    const src = it.source || { id: `account:${it.id}`, kind: 'account' };
+    const id = src.id;
     let n = 0;
     let error = it.error || null;
     if (!error) {
@@ -141,7 +144,7 @@ export function contextsState(items) {
         error = e.message;
       }
     }
-    sources.push({ id, kind: 'account', path: null, label: it.label || 'kubeconfig', error, contexts: n });
+    sources.push({ ...src, path: null, label: it.label || 'kubeconfig', error, contexts: n });
   }
   return { contexts, current: current && seen.has(current) ? current : null, sources, encryption: true };
 }

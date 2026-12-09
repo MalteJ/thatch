@@ -6,7 +6,8 @@
 // keys from the password, keeps the vault key, seals and opens the
 // account's items, reads their kubeconfigs, signs in with kubelogin's
 // OIDC provider, and opens contexts on the server (POST /v1/contexts)
-// itself. Its messages to the page carry names, ids, labels and public
+// itself. It also keeps the contexts plugins hand the window
+// (plugincontexts.js): kubeconfigs for the session and linked contexts. Its messages to the page carry names, ids, labels and public
 // context info: never a key, a token, a password or a kubeconfig.
 //
 // The page talks to it by RPC: { id, op, args } → { id, ok, value } or
@@ -22,6 +23,7 @@ import * as keystore from './keystore.js';
 import { classify, contextRequest, contextsState, parseKubeconfig, resolve } from './kubeconfig.js';
 import { hostOf, loopbackRedirect, tokenKey } from './kubelogin.js';
 import * as oidc from './oidc.js';
+import * as P from './plugincontexts.js';
 
 const ORIGIN = self.location.origin;
 const MAX_BLOB = 1024 * 1024;
@@ -43,6 +45,14 @@ const signingIn = new Map(); // OIDC token key → Promise of tokens
 const discovered = new Map(); // issuer → discovery document
 let pending = null; // the OIDC sign-in waiting for the person
 let syncing = null;
+// Contexts plugins added for this session (docs/web.md, "Plugins"):
+// { id, kind: 'pasted', label, plugin, kubeconfig, prefs, expiresAt } and
+// { id, kind: 'linked', name, plugin, recipe, prefs }, kept sealed with the
+// session's key (keystore.saveKept); a linked context's credentials, by
+// its id, in memory only: { r, until }.
+let local = [];
+const minted = new Map();
+const LOCAL = 'plugin-contexts';
 
 // --- events to the page -----------------------------------------------------
 
@@ -63,14 +73,54 @@ const ordered = () => [...items.values()].sort((a, b) => {
   return x < y ? -1 : x > y ? 1 : a.id < b.id ? -1 : 1;
 });
 
+const alive = (l) => !l.expiresAt || l.expiresAt * 1000 > Date.now();
+
 function contexts() {
-  return contextsState(ordered().map((e) => ({
-    id: e.id,
-    label: e.item ? e.item.label : 'A kubeconfig this account\'s key cannot open',
-    kubeconfig: e.item ? e.item.kubeconfig : '',
-    prefs: e.item ? e.item.prefs : {},
-    error: e.error,
-  })));
+  const s = contextsState([
+    ...ordered().map((e) => ({
+      id: e.id,
+      label: e.item ? e.item.label : 'A kubeconfig this account\'s key cannot open',
+      kubeconfig: e.item ? e.item.kubeconfig : '',
+      prefs: e.item ? e.item.prefs : {},
+      error: e.error,
+    })),
+    ...local.filter((l) => l.kind === 'pasted' && alive(l)).map((l) => ({
+      id: l.id, label: l.label, kubeconfig: l.kubeconfig, prefs: l.prefs, error: null,
+      source: { id: `pasted:${l.id}`, kind: 'pasted', plugin: l.plugin, session: true, ...(l.expiresAt ? { expiresAt: l.expiresAt } : {}) },
+    })),
+  ]);
+  // Linked contexts come after them (ADR 0011).
+  for (const l of local.filter((x) => x.kind === 'linked')) {
+    const id = `linked:${l.id}`;
+    const taken = s.contexts.some((c) => c.name === l.name);
+    const m = minted.get(l.id);
+    const p = (l.prefs || {})[l.name] || {};
+    if (!taken) {
+      s.contexts.push({
+        name: l.name, cluster: m ? m.r.clusterName : l.name, server: m ? m.r.cluster.server : '', user: l.recipe.badge || 'linked',
+        namespace: m ? m.r.namespace : null, exec: false, execCommand: null, source: id,
+        linked: { id: l.id, from: l.recipe.source, plugin: l.plugin, badge: l.recipe.badge },
+        readOnly: !!p.readOnly, color: typeof p.color === 'string' && p.color ? p.color : null, oidcIssuer: null, unavailable: null,
+      });
+    }
+    s.sources.push({ id, kind: 'linked', path: null, label: l.name, error: taken ? 'A context of this name is there already.' : null,
+      contexts: taken ? 0 : 1, plugin: l.plugin, session: true });
+  }
+  return s;
+}
+
+// loadLocal reads the contexts plugins added for this session, as this
+// browser keeps them.
+async function loadLocal() {
+  const kept = await keystore.loadKept(LOCAL).catch(() => null);
+  local = Array.isArray(kept) ? kept.filter(alive) : local.filter(alive);
+}
+
+async function saveLocal() {
+  local = local.filter(alive);
+  await keystore.saveKept(LOCAL, local).catch(() => false);
+  if (vaultChan) vaultChan.postMessage({ type: 'local' });
+  emitContexts();
 }
 
 // accept takes an item as the server has it, opened with the vault key.
@@ -86,14 +136,23 @@ async function accept(id, revision, blobB64) {
   items.set(id, { id, revision, item, error });
 }
 
-// whose is the item whose kubeconfig the window lists a context of.
+// whose is where a context the window lists comes from: the account's
+// item ({ entry }), or a kubeconfig or linked context a plugin added for
+// the session ({ local }); r is the context resolved in its kubeconfig (a
+// linked one has none until its credentials are fetched).
 function whose(name) {
   const s = contexts();
   const c = s.contexts.find((x) => x.name === name);
   if (!c) return null;
-  const e = items.get(c.source.slice('account:'.length));
-  if (!e || !e.item) return null;
-  return { entry: e, ctx: c, r: resolve(parseKubeconfig(e.item.kubeconfig), name) };
+  if (c.source.startsWith('account:')) {
+    const e = items.get(c.source.slice('account:'.length));
+    if (!e || !e.item) return null;
+    return { kind: 'account', entry: e, ctx: c, r: resolve(parseKubeconfig(e.item.kubeconfig), name) };
+  }
+  const l = local.find((x) => `${x.kind}:${x.id}` === c.source);
+  if (!l) return null;
+  if (l.kind === 'linked') return { kind: 'linked', local: l, ctx: c, r: null };
+  return { kind: 'pasted', local: l, ctx: c, r: resolve(parseKubeconfig(l.kubeconfig), name) };
 }
 
 function locked() {
@@ -167,9 +226,26 @@ async function addText(text, label) {
   return contexts();
 }
 
+// closeGone closes on the server the open contexts the window no longer
+// lists.
+function closeGone() {
+  const names = new Set(contexts().contexts.map((c) => c.name));
+  for (const [name, o] of opened) if (!names.has(name)) { opened.delete(name); closeOnServer(o.id); }
+}
+
 async function removeSource(source) {
   locked();
-  const id = String(source || '').replace(/^account:/, '');
+  const s = String(source || '');
+  if (/^(pasted|linked):/.test(s)) {
+    const before = local.length;
+    local = local.filter((l) => `${l.kind}:${l.id}` !== s);
+    if (local.length === before) throw new Error('This context is not here any more.');
+    minted.delete(s.replace(/^linked:/, ''));
+    closeGone();
+    await saveLocal();
+    return contexts();
+  }
+  const id = s.replace(/^account:/, '');
   const e = items.get(id);
   if (!e) throw new Error('This kubeconfig is not in the account.');
   const del = (rev) => signedIn(() => api('DELETE', `/v1/vault/items/${id}`, { baseRevision: rev }));
@@ -183,7 +259,7 @@ async function removeSource(source) {
     if (!cur.deleted) await del(cur.revision);
   }
   items.delete(id);
-  for (const [name, o] of opened) if (contexts().contexts.every((c) => c.name !== name)) { opened.delete(name); closeOnServer(o.id); }
+  closeGone();
   changed();
   return contexts();
 }
@@ -202,6 +278,12 @@ async function setPrefs(name, prefs) {
     all[name] = p;
     return { ...item, prefs: all };
   };
+  if (w.kind !== 'account') {
+    // A plugin's context for the session keeps its preferences with it.
+    Object.assign(w.local, apply(w.local));
+    await saveLocal();
+    return contexts();
+  }
   try {
     await write(w.entry.id, apply(w.entry.item), w.entry.revision);
   } catch (err) {
@@ -252,6 +334,8 @@ async function forget({ broadcast = false, keep = false } = {}) {
   items.clear();
   opened.clear();
   tokens.clear();
+  local = [];
+  minted.clear();
   since = 0;
   if (pending) { pending.reject(Object.assign(new Error('You were signed out.'), { kind: 'exec' })); pending = null; emit('oidc', null); }
   st.state = 'signedOut';
@@ -272,6 +356,7 @@ async function ready(sess, vk) {
   st.email = sess.email;
   st.error = null;
   emitStatus();
+  await loadLocal();
   await sync().catch(() => {});
 }
 
@@ -578,10 +663,11 @@ const KIND_OF = { 400: 'config', 403: 'unreachable', 404: 'config', 409: 'unreac
 // A context this session has open already (this tab's, another tab's, a
 // reloaded page's) is used again, unless fresh. why 'unauthorized' renews
 // an OIDC sign-in.
-async function open(name, { fresh = false, why = null } = {}) {
+async function open(name, { fresh = false, why = null, depth = 0 } = {}) {
   locked();
   const w = whose(name);
   if (!w) throw Object.assign(new Error(`There is no context ${name} in the account.`), { kind: 'config' });
+  if (w.kind === 'linked') return openLinked(w, { fresh, why, depth });
   const cl = classify(w.r);
   let token = null;
   if (cl.how === 'oidc') token = (await bearerOf(cl.oidc, { force: why === 'unauthorized' })).token;
@@ -616,8 +702,128 @@ async function open(name, { fresh = false, why = null } = {}) {
 async function reopen(name, why) {
   const w = whose(name);
   if (!w) return null;
-  if (why === 'unauthorized' && classify(w.r).how !== 'oidc') return null;
+  if (why === 'unauthorized' && w.kind !== 'linked' && classify(w.r).how !== 'oidc') return null;
   return open(name, { fresh: true, why });
+}
+
+// --- contexts a plugin hands the window (ADR 0011; docs/web.md) -------------
+
+// describePlugin tells the window what a kubeconfig a plugin hands it
+// holds, for the person's dialog; no secret comes back.
+function describePlugin(text) {
+  return P.describe(String(text || ''), st.state === 'ready' ? contexts().contexts.map((c) => c.name) : []);
+}
+
+// The longest a plugin's kubeconfig for the session is said to last.
+const MAX_TTL = 30 * 24 * 3600;
+
+// pluginAdd adds a kubeconfig a plugin handed the window, once the person
+// confirmed it there (the page checked the plugin's grant): kept in the
+// account, sealed, as any kubeconfig; or with session, for this session
+// only, sealed with its key in this browser, and gone after ttl seconds.
+async function pluginAdd(plugin, text, { name = '', session: forSession = true, ttl } = {}) {
+  locked();
+  const d = describePlugin(text);
+  if (d.problem) throw new Error(d.problem);
+  if (!d.contexts.length) throw new Error('The kubeconfig has no context.');
+  const kubeconfig = P.renamed(String(text), d);
+  const label = (String(name || '').trim() || `From ${plugin}`).slice(0, 200);
+  if (!forSession) {
+    await addText(kubeconfig, label);
+  } else {
+    const secs = Number.isFinite(ttl) && ttl > 0 ? Math.min(Math.round(ttl), MAX_TTL) : null;
+    local.push({ id: crypto.randomUUID(), kind: 'pasted', plugin: String(plugin), label, kubeconfig, prefs: {},
+      expiresAt: secs ? Math.round(Date.now() / 1000) + secs : null });
+    await saveLocal();
+  }
+  return { state: contexts(), contexts: d.contexts.map((c) => c.name) };
+}
+
+// pluginLink keeps a linked context's recipe, once the person confirmed
+// it (the page checked the plugin's contexts.link): its source is the
+// calling tab's context. One with the same source and path existed.
+async function pluginLink(plugin, source, a) {
+  locked();
+  const recipe = P.linkedRecipe(String(source || ''), a);
+  if (!whose(recipe.source)) throw new Error(`There is no context ${recipe.source}.`);
+  const had = local.find((l) => l.kind === 'linked' && l.recipe.source === recipe.source && l.recipe.path === recipe.path);
+  if (had) return { name: had.name, existed: true, state: contexts() };
+  if (contexts().contexts.some((c) => c.name === recipe.fullName)) throw new Error(`There is a context ${recipe.fullName} already.`);
+  const { fullName, ...r } = recipe;
+  local.push({ id: crypto.randomUUID(), kind: 'linked', plugin: String(plugin), name: fullName, recipe: r, prefs: {} });
+  await saveLocal();
+  return { name: fullName, existed: false, state: contexts() };
+}
+
+// kubePost makes a linked context's request through its source's open
+// context on the server's proxy: { status, text, gone } (gone: the server
+// has forgotten the context).
+async function kubePost(id, path, body) {
+  let res;
+  try {
+    res = await fetch(`/kube/${encodeURIComponent(id)}${path}`, {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'X-Thatch': '1', Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    });
+  } catch {
+    throw Object.assign(new Error('The server cannot be reached.'), { kind: 'unreachable' });
+  }
+  const text = await res.text();
+  let data = null;
+  try { data = JSON.parse(text); } catch { /* not JSON */ }
+  const own = data && typeof data.error === 'string' && !data.kind;
+  return { status: res.status, text, data, gone: res.status === 404 && own };
+}
+
+// mint gets a linked context's credentials: its recipe's POST through its
+// source, and the kubeconfig in the answer. They stay in memory.
+async function mint(l, depth) {
+  if (depth > 3) throw Object.assign(new Error('Linked contexts lead back to themselves.'), { kind: 'config' });
+  const { source, path, body } = l.recipe;
+  let src = await open(source, { depth: depth + 1 });
+  let r = await kubePost(src.id, path, body);
+  if (r.gone) {
+    src = await open(source, { fresh: true, why: 'gone', depth: depth + 1 });
+    r = await kubePost(src.id, path, body);
+  }
+  if (r.status < 200 || r.status >= 300) {
+    const why = (r.data && r.data.message) || `HTTP ${r.status}`;
+    throw Object.assign(new Error(`${source} did not give the credentials of ${l.name}: ${why}`), { kind: r.status === 401 || r.status === 403 ? 'unauthorized' : 'unreachable', status: r.status });
+  }
+  let m;
+  try {
+    m = P.kubeconfigOf(r.data, l.recipe);
+  } catch (e) {
+    throw Object.assign(new Error(`${l.name}: ${e.message}`), { kind: 'config' });
+  }
+  minted.set(l.id, m);
+  emitContexts();
+  return m;
+}
+
+// openLinked opens a linked context: with the credentials it has, while
+// they last more than a minute, else with new ones.
+async function openLinked(w, { fresh, why, depth }) {
+  const l = w.local;
+  const name = l.name;
+  let m = minted.get(l.id);
+  const have = opened.get(name);
+  const usable = (o) => o && Date.parse(o.expiresAt) > Date.now() + 10e3;
+  const lasting = (x) => x && x.until > Date.now() + 60e3;
+  const pub = (o, x) => ({ id: o.id, expiresAt: o.expiresAt, server: x.r.cluster.server, namespace: x.r.namespace, oidc: false });
+  if (!fresh && usable(have) && lasting(m) && have.minted === m) return pub(have, m);
+  if (!lasting(m) || why === 'unauthorized') m = await mint(l, depth);
+  const body = { ...contextRequest(m.r), name };
+  let res;
+  try {
+    res = await signedIn(() => api('POST', '/v1/contexts', body));
+  } catch (e) {
+    throw Object.assign(new Error(e.message), { kind: KIND_OF[e.status] || 'unreachable', status: e.status });
+  }
+  if (have && have.id !== res.id) closeOnServer(have.id);
+  opened.set(name, { id: res.id, expiresAt: res.expiresAt, token: null, minted: m });
+  return pub(res, m);
 }
 
 async function close(name) {
@@ -629,12 +835,14 @@ async function close(name) {
 
 // endpoint is a context's cluster for a kubeconfig a flow makes (ADR
 // 0011): its server and CA, which are public, and nothing of the user.
-function endpoint(name) {
+async function endpoint(name) {
   locked();
   const w = whose(name);
-  if (!w || !w.r.cluster) throw new Error(`There is no context ${name} in the account.`);
-  const ca = w.r.cluster['certificate-authority-data'];
-  return { server: w.ctx.server, caData: typeof ca === 'string' ? ca.replace(/\s+/g, '') : null, insecure: w.r.cluster['insecure-skip-tls-verify'] === true };
+  let r = w && w.r;
+  if (w && w.kind === 'linked') r = (minted.get(w.local.id) || await mint(w.local, 0)).r;
+  if (!r || !r.cluster) throw new Error(`There is no context ${name} in the account.`);
+  const ca = r.cluster['certificate-authority-data'];
+  return { server: r.cluster.server, caData: typeof ca === 'string' ? ca.replace(/\s+/g, '') : null, insecure: r.cluster['insecure-skip-tls-verify'] === true };
 }
 
 // --- the page's calls --------------------------------------------------------
@@ -661,6 +869,9 @@ const OPS = {
   reopen,
   close,
   endpoint,
+  describePlugin: async (text) => describePlugin(text),
+  pluginAdd,
+  pluginLink,
   oidcLoopback,
   oidcPaste,
   oidcCancel,
@@ -685,8 +896,18 @@ if (vaultChan) {
     if (m.type === 'changed' && st.state === 'ready') sync().catch(() => {});
     else if (m.type === 'signedOut') forget({ keep: true });
     else if (m.type === 'unlocked' && st.state !== 'ready') initP = init();
+    else if (m.type === 'local' && st.state === 'ready') loadLocal().then(() => { closeGone(); emitContexts(); }, () => {});
   };
 }
+
+// A plugin's kubeconfig for the session goes at the end of its ttl.
+setInterval(() => {
+  if (local.some((l) => !alive(l))) {
+    local = local.filter(alive);
+    closeGone();
+    emitContexts();
+  }
+}, 30e3);
 
 if (oidcChan) {
   oidcChan.onmessage = (e) => {

@@ -193,7 +193,7 @@ function webShell() {
     name: 'thatch-web-shell',
     apply: 'build',
     generateBundle(_, bundle) {
-      const files = ['/', '/index.html', ...Object.keys(bundle).filter((f) => f !== 'index.html' && !f.endsWith('.map')).map((f) => '/' + f),
+      const files = ['/', '/index.html', ...Object.keys(bundle).filter((f) => f !== 'index.html' && !f.endsWith('.map') && !f.startsWith('plugin-frame/')).map((f) => '/' + f),
         ...walk(pub).filter((f) => f !== '/sw.js')].sort();
       const version = createHash('sha256').update(files.join('\n')).digest('hex').slice(0, 16);
       const sw = fs.readFileSync(path.resolve('src/web/sw.js'), 'utf8')
@@ -203,13 +203,43 @@ function webShell() {
   };
 }
 
+// webFrame gives the browser's plugin frames the host's files
+// (crates/thatch-plugins/frame), which the server serves at
+// /plugin-frame/_host/ (thatch-backend src/plugins.rs): the build writes
+// them to dist-web/plugin-frame/_host/, the dev server serves them there
+// itself, with a frame's policy; the rest of /plugin-frame goes to the
+// server (below).
+function webFrame() {
+  const files = { 'plugin-api.js': 'text/javascript; charset=utf-8', 'frame.css': 'text/css; charset=utf-8' };
+  return {
+    name: 'thatch-web-frame',
+    generateBundle() {
+      for (const f of Object.keys(files)) this.emitFile({ type: 'asset', fileName: `plugin-frame/_host/${f}`, source: fs.readFileSync(path.join(FRAME, f), 'utf8') });
+    },
+    configureServer(server) {
+      server.middlewares.use('/plugin-frame/_host/', (req, res) => {
+        const f = new URL(req.url, 'http://x').pathname.replace(/^\//, '');
+        const host = `http://${req.headers.host}/plugin-frame/_host/`;
+        res.setHeader('Content-Security-Policy', `default-src 'none'; script-src ${host}; style-src ${host} 'unsafe-inline'; `
+          + "connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; sandbox allow-scripts");
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'no-cache');
+        if (!files[f]) { res.statusCode = 404; return res.end('not found'); }
+        res.setHeader('Content-Type', files[f]);
+        return res.end(fs.readFileSync(path.join(FRAME, f)));
+      });
+    },
+  };
+}
+
 // The web build (docs/web.md): `npm run build:web` puts the page the
 // server serves (THATCH_WEB_DIR) into dist-web/: src/web/index.html, its
 // assets, the vault worker, the service worker, the manifest and icons.
 // `npm run dev:web` serves it on :5174 against a thatch-backend that runs
 // on THATCH_BACKEND_URL (http://127.0.0.1:8080): /v1, /kube (with
-// WebSockets) and /oidc go there, except /oidc/callback, which is this
-// page's. import.meta.env.MODE is 'web': bridge.js and transport.js pick
+// WebSockets), /oidc and /plugin-frame go there, except /oidc/callback,
+// which is this page's, and /plugin-frame/_host/ (webFrame). import.meta.env.MODE is 'web': bridge.js and transport.js pick
 // the browser's.
 const backend = process.env.THATCH_BACKEND_URL || 'http://127.0.0.1:8080';
 const web = {
@@ -217,7 +247,7 @@ const web = {
   publicDir: path.resolve('src/web/public'),
   envDir: path.resolve('.'),
   base: '/',
-  plugins: [react(), webShell()],
+  plugins: [react(), webShell(), webFrame()],
   worker: { format: 'es' },
   server: {
     port: 5174,
@@ -226,6 +256,7 @@ const web = {
     // /kubeconfig.js too.
     proxy: {
       '^/v1(/|$)': { target: backend, changeOrigin: false },
+      '^/plugin-frame/': { target: backend, changeOrigin: false },
       '^/kube/': { target: backend, changeOrigin: false, ws: true },
       '^/oidc(/|$)': { target: backend, changeOrigin: false, bypass: (req) => (req.url.startsWith('/oidc/callback') ? '/index.html' : undefined) },
     },

@@ -4,8 +4,9 @@
 // The web build's service worker (thatch-backend docs/spec.md §10,
 // docs/web.md): it keeps the app shell, so that Thatch starts and
 // installs as an app. It caches the page, its hashed assets, the icons
-// and the manifest, nothing else, and never touches /v1, /kube or /oidc:
-// the account, the clusters and the sign-ins always go to the network.
+// and the manifest, nothing else, and never touches /v1, /kube, /oidc or
+// /plugin-frame: the account, the clusters, the sign-ins and the plugin
+// frames always go to the network.
 // vite.config.js (webShell) fills in the shell's files and a version made
 // of them at build time.
 
@@ -23,7 +24,9 @@ self.addEventListener('activate', (e) => {
     .then(() => self.clients.claim()));
 });
 
-const NEVER = /^\/(v1|kube|oidc)(\/|$)/;
+// Plugin frames (/plugin-frame) are not the app's pages: a frame's
+// navigation is never answered with index.html, nor kept as it.
+const NEVER = /^\/(v1|kube|oidc|plugin-frame)(\/|$)/;
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;

@@ -9,8 +9,9 @@ the server; this is the window's side.
   serves (`THATCH_WEB_DIR`). `npm run build` still builds the desktop app
   into `dist/`, without any of it.
 - `npm run dev:web` serves it on http://localhost:5174 and passes `/v1`,
-  `/kube` (with WebSockets) and `/oidc` on to `THATCH_BACKEND_URL`
-  (default http://127.0.0.1:8080). Start the server with
+  `/kube` (with WebSockets), `/oidc` and `/plugin-frame` on to
+  `THATCH_BACKEND_URL` (default http://127.0.0.1:8080); it serves
+  `/plugin-frame/_host/` itself (below). Start the server with
   `THATCH_PUBLIC_URL=http://localhost:5174`, so that its mails link to the
   dev page and its Origin checks pass.
 - `npm run icons:web` renders the app's icons (`src/web/icons.mjs`) into
@@ -69,8 +70,9 @@ file (spec §11). `kubeconfig.js`'s `classify` sorts each context:
 
 `ContextsState` in the browser has two more fields per context:
 `oidcIssuer` (kubelogin's issuer, or null) and `unavailable` (the reason a
-context opens only in the desktop app, or null). Every source is of kind
-`account`, with the id `account:<item id>`.
+context opens only in the desktop app, or null). A source is of kind
+`account`, with the id `account:<item id>`, or one a plugin added for the
+session (`pasted:<uuid>`, `linked:<uuid>`; "Plugins", below).
 
 ## OIDC sign-in
 
@@ -116,12 +118,65 @@ code with its verifier.
   out, deleting the account. On the desktop it signs in and has "Into the
   account" on file and pasted sources.
 
+## Plugins
+
+The marketplace's plugins (ADR 0008, 0010, 0011) run in the browser as on
+the desktop: the same dialog (Settings → Plugins), the same grant, the
+same tabs, actions, pages, perspectives and flows. Their code runs only in
+sandboxed frames; it never runs beside the page that holds the session.
+
+- **The index** comes through the server: `GET /v1/plugins/index`
+  (spec §12), which fetches the marketplace's `index.json` (an hour's
+  cache, its ETag, the copy it had when the marketplace is away) and
+  drops what is unsound, as the desktop's `market.rs` does.
+- **A package** is fetched, checked and unpacked by the server, the first
+  time a frame or `GET /v1/plugins/<id>/<version>` asks for it: a GitHub
+  release asset only, its SHA-256 the index's, its manifest's id and
+  version the entry's, every name inside the package. It is not the
+  page's to download; the page never sees a package.
+- **Frames** load `/plugin-frame/<id>/<version>/.thatch-frame.html`: the
+  `iframe`'s `sandbox="allow-scripts"` and the answer's CSP
+  (`sandbox allow-scripts`, `connect-src 'none'`, scripts of
+  `/plugin-frame/_host/` and the plugin's own directory, `frame-ancestors`
+  the app's origin) give the frame an opaque origin: no cookie, no
+  storage of the app's, no request of its own. It talks to the window only
+  by `postMessage` (`frames.js`), and every request it asks for goes
+  through `relay.js`'s checks of the manifest and the grant, then the
+  transport. The version is in the path, so an update is a new origin's
+  files, never a cached mix. `/plugin-frame/_host/plugin-api.js` and
+  `frame.css` are the web build's own (`vite.config.js`, `webFrame`),
+  the window's version of the plugin API; the frame's import map sends a
+  plugin's `/_host/…` imports there.
+- **What is installed** is kept in this browser (`src/web/plugins.js`,
+  IndexedDB `thatch-plugins`): id, version, SHA-256, manifest, icons,
+  whether it is on, and what was granted. It is not synced: a plugin's
+  grant is the person's decision on a device, as on the desktop, and the
+  account's vault keeps only what the server cannot read (spec §2), while
+  a grant the server stored could be changed by whoever runs it. The
+  server does not check grants (it never sees one): the page's relay is
+  the gate, and the frames, having no network, cannot go around it. Tabs
+  of one browser follow each other (`BroadcastChannel` `thatch-plugins`).
+- **Updates**: the window installs a newer version by itself when it asks
+  for no more than was granted (`plugins.js`'s `updates`), as on the
+  desktop; else the dialog asks.
+- **Contexts a plugin hands the window** (ADR 0011) are the vault
+  worker's (`plugincontexts.js`): `addKubeconfig` (with
+  `kubeconfigs: { add: true }`) keeps a kubeconfig in the account, sealed,
+  or for this session only; `addLinkedContext` keeps a recipe whose
+  request goes through the source context's proxy, and the credentials it
+  answers stay in the worker's memory. Session ones are sealed with the
+  session's key in IndexedDB (`keystore.saveKept`) and go at sign-out or
+  at the end of their `ttl`. As in the browser at all, a kubeconfig must
+  carry its credentials (no exec, no files) and be one the browser opens.
+- Not in the browser: a package from a file (`inspectPluginFile`,
+  `installPluginFile` answer that the desktop app installs it), and
+  plugins' skills for the Claude Agent (`pluginSkills()` is `[]`).
+
 ## What the browser does not do
 
 - The Claude Agent: the menus say "desktop app only"; the dock, its
   shortcut and the object pages' "Ask Claude" are not there.
-- Plugins: `thatch.plugins()` is `[]`; the plugins dialog says they come
-  to the browser later.
+- Plugins from a file: the browser installs from the marketplace only.
 - Updates: `thatch.update` is `disabled`; the server's version is the
   app's.
 - Files: there are no paths. A kubeconfig is chosen or dropped as a file,
