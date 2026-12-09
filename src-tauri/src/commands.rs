@@ -222,17 +222,27 @@ pub struct PluginInfo {
     granted: Option<serde_json::Value>,
     /// What it declares beyond them, in words: it waits for a grant.
     pending: Vec<String>,
+    /// The text of the SVGs its manifest names as icons, by their path in
+    /// its package (thatch_plugins::icons).
+    icons: std::collections::BTreeMap<String, String>,
 }
 
 async fn plugins_of(state: &AppState) -> Res<Vec<PluginInfo>> {
     let kube = state.kube().await;
     let plugins = state.plugins();
-    let list = tauri::async_runtime::spawn_blocking(move || plugins.list()).await.map_err(|e| e.to_string())?;
+    let list = tauri::async_runtime::spawn_blocking(move || {
+        plugins.list().into_iter().map(|m| {
+            let icons = thatch_plugins::icons::read(&plugins.dir().join(&m.id), &m.manifest);
+            (m, icons)
+        }).collect::<Vec<_>>()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(list
         .into_iter()
-        .map(|m| {
+        .map(|(m, icons)| {
             let (granted, pending) = crate::plugin_host::grant_of(state, &m);
-            PluginInfo { enabled: kube.plugin_enabled(&m.id), id: m.id, version: m.version, manifest: m.manifest, problems: m.problems, granted, pending }
+            PluginInfo { enabled: kube.plugin_enabled(&m.id), id: m.id, version: m.version, manifest: m.manifest, problems: m.problems, granted, pending, icons }
         })
         .collect())
 }

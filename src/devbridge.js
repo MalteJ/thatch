@@ -22,6 +22,7 @@
 //   ?claude=<…>  the Claude Agent's stand-in (views/claude/devagent.js)
 // openContext and openStart keep ?demo, ?noplugins, ?noencrypt, ?update, ?grant, ?version.
 
+import { isSvg, isSvgPath } from './svgicon.js';
 import pkg from '../package.json';
 import { makeDevAgent } from './views/claude/devagent.js';
 
@@ -148,7 +149,7 @@ async function devPlugins() {
   }
   // Those installed from the marketplace, beside them (a directory's wins).
   for (const [id, it] of Object.entries(readJSON(MARKET_INSTALLED, {}))) {
-    if (!list.some((p) => p.id === id)) list.push({ id, version: it.version, enabled: true, manifest: it.manifest });
+    if (!list.some((p) => p.id === id)) list.push({ id, version: it.version, enabled: true, manifest: it.manifest, icons: it.icons || {} });
   }
   list.sort((a, b) => (a.id < b.id ? -1 : 1));
   const off = new Set(readJSON(PLUGINS_OFF, []));
@@ -181,7 +182,13 @@ async function devPackage(id, version) {
   if (sum !== v.sha256) throw new Error(`the package's SHA-256 is ${sum}, the index says ${v.sha256}: it is not installed`);
   const manifest = JSON.parse(await zipEntry(bytes, 'thatch-plugin.json'));
   if (manifest.id !== id || manifest.version !== version) throw new Error(`the package holds ${manifest.id} ${manifest.version}, not ${id} ${version}`);
-  return { manifest, sha256: sum };
+  // its icons, as the backend reads them (icons.rs)
+  const icons = {};
+  for (const p of [manifest.icon, ...((manifest.contributions && manifest.contributions.perspectives) || []).map((s) => s && s.icon)]) {
+    if (!isSvgPath(p) || icons[p]) continue;
+    try { const t = await zipEntry(bytes, p); if (isSvg(t)) icons[p] = t; } catch { /* left out */ }
+  }
+  return { manifest, sha256: sum, icons };
 }
 
 // zipEntry reads one file of a zip, stored or deflated.
@@ -254,9 +261,9 @@ export const thatch = {
       granted: now ? now.granted : null, sha256 };
   },
   marketplaceInstall: async (id, version, { grant } = {}) => {
-    const { manifest } = await devPackage(id, version);
+    const { manifest, icons } = await devPackage(id, version);
     const all = readJSON(MARKET_INSTALLED, {});
-    all[id] = { version, manifest };
+    all[id] = { version, manifest, icons };
     localStorage.setItem(MARKET_INSTALLED, JSON.stringify(all));
     if (grant) {
       const g = readJSON(PLUGINS_GRANTED, {});

@@ -16,6 +16,7 @@ use serde::Serialize;
 
 pub mod engines;
 pub mod grants;
+pub mod icons;
 pub mod market;
 pub mod permits;
 pub mod protocol;

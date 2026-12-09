@@ -9,6 +9,7 @@
 // package, checks its SHA-256 against the index and installs it; nothing
 // here decides that.
 
+import { isSvg } from './svgicon.js';
 import { compareVersions, incompatible, parseVersion } from './semver.js';
 import { missing } from './plugin-host/permissions.js';
 
@@ -46,6 +47,7 @@ export function parseIndex(raw) {
       license: isStr(e.license) ? e.license : '', homepage: isStr(e.homepage) ? e.homepage : null,
       groups: isObj(e.activation) && Array.isArray(e.activation.apiGroups) ? e.activation.apiGroups.filter(isStr) : [],
       suggestion: isStr(e.suggestion) ? e.suggestion : null,
+      icon: isSvg(e.icon) ? e.icon : null, // an SVG's text (svgicon.js)
       versions,
     });
   }

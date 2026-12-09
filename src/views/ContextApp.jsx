@@ -169,6 +169,16 @@ function Cluster({ context, info, conn }) {
     const last = stored(context, `route:${key}`, null).get();
     go(typeof last === 'string' && parsePerspectiveRoute(last) && parsePerspectiveRoute(last).key === key ? last : perspectivePath(key));
   }, [context, go, kubeRoute]);
+  // A plugin installed in this window, for the first time: its first
+  // perspective, once the window has it (its plugins come by onPlugins).
+  const [opening, setOpening] = useState(null); // a plugin's id
+  useEffect(() => {
+    if (!opening) return undefined;
+    const s = persps.find((x) => x.plugin.id === opening && !x.disabled);
+    if (s) { setOpening(null); switchTo(s.key); return undefined; }
+    const t = setTimeout(() => setOpening(null), 15000);
+    return () => clearTimeout(t);
+  }, [opening, persps, switchTo]);
   // Ctrl/Cmd-1…9 switch.
   useEffect(() => {
     const onKey = (e) => {
@@ -205,7 +215,7 @@ function Cluster({ context, info, conn }) {
   }, [ns]);
 
   const value = useMemo(() => ({ context, info, conn, kinds: kinds || [], groups, ns, setNs, review, navigate, nss, plugins,
-    hash, go, perspective: persp, switcher, switchTo }),
+    hash, go, perspective: persp, switcher, switchTo, openPlugin: setOpening }),
   [context, info, conn, kinds, groups, ns, setNs, review, navigate, nss, plugins, hash, go, persp, switcher, switchTo]);
 
   const kind = kinds && route.resource ? byResource(kinds, route.group, route.resource) : null;
@@ -354,13 +364,18 @@ const UPDATE_WORDS = {
   error: 'The update check failed', unsupported: 'This build does not update itself',
 };
 
+// activatesOn says whether a manifest's plugin is active with these API
+// groups (plugins.js active, before it is loaded).
+const activatesOn = (m, groups) => !!(m && m.activation && Array.isArray(m.activation.apiGroups) && groups
+  && m.activation.apiGroups.some((g) => groups.includes(g)));
+
 // ClusterMenu, at the top right, is the cluster: its button shows the
 // context, with its colour and whether it is read-only. Its menu has the
 // context's server and the person's identity in it, the other contexts to
 // switch to (in place; Ctrl/Cmd-click or the icon for a new window), the
 // way back to the list, the theme, the plugins and the updates.
 function ClusterMenu() {
-  const { context, info, conn, groups: apiGroups } = React.useContext(ClusterCtx);
+  const { context, info, conn, groups: apiGroups, openPlugin } = React.useContext(ClusterCtx);
   const [open, setOpen] = useState(false);
   const [showPlugins, setShowPlugins] = useState(false); // false, or { focus }
   // The command palette's "Plugins…" opens them here; a recommendation, on
@@ -445,7 +460,14 @@ function ClusterMenu() {
           )}
         </div>
       )}
-      {showPlugins && <Crash where="Plugins" onClose={() => setShowPlugins(false)}><PluginsDialog groups={apiGroups} focus={showPlugins.focus} onClose={() => setShowPlugins(false)} /></Crash>}
+      {showPlugins && <Crash where="Plugins" onClose={() => setShowPlugins(false)}><PluginsDialog groups={apiGroups} focus={showPlugins.focus} onClose={() => setShowPlugins(false)}
+        onInstalled={(m) => {
+          // A plugin this cluster makes active: the dialog closes, and its
+          // perspective opens (or its parts of the Kubernetes view show).
+          if (!activatesOn(m, apiGroups)) return;
+          setShowPlugins(false);
+          openPlugin(m.id);
+        }} /></Crash>}
     </div>
   );
 }

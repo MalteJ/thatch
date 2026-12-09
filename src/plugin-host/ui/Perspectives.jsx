@@ -6,7 +6,7 @@
 // words: a kind's list, a filtered list, or a page of the plugin's code.
 
 import React, { useEffect, useState } from 'react';
-import { Icon } from '../../Icon.jsx';
+import { Glyph, Icon } from '../../Icon.jsx';
 import { Link } from '../../components.jsx';
 import { kindKey } from '../../kinds.js';
 import { listPath } from '../../routes.js';
@@ -38,7 +38,7 @@ export function Perspectives({ current }) {
     <div className="perspectives">
       {d.sections.map((s) => (
         <div key={s.key} className="perspective">
-          <div className="nav-label" title={`From the plugin ${s.plugin.name}`}><Icon name={s.icon || 'plug'} size={12} /> {s.title}</div>
+          <div className="nav-label" title={`From the plugin ${s.plugin.name}`}><Glyph svg={s.plugin.icon} name={s.icon || 'plug'} size={12} /> {s.title}</div>
           {s.entries.map((e) => {
             const to = e.type === 'kind' ? listPath(e.kind) : entryPath(s.plugin.id, e.id);
             const on = route ? route.plugin === s.plugin.id && route.entry === e.id : e.type === 'kind' && curKey === kindKey(e.kind);

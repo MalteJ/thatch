@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { declared as skillsOf, frontmatter, problems as skillProblems } from './src/plugin-host/skills.js';
+import { isSvg, isSvgPath } from './src/svgicon.js';
 
 const FRAME = path.resolve('crates/thatch-plugins/frame');
 const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json',
@@ -41,6 +42,21 @@ function skillFiles(dir, manifest) {
   return out;
 }
 
+// iconFiles are the SVGs a dev plugin's manifest names as icons, by path,
+// as the backend reads them (crates/thatch-plugins/src/icons.rs).
+function iconFiles(dir, manifest) {
+  const persp = (manifest.contributions && manifest.contributions.perspectives) || [];
+  const out = {};
+  for (const p of [manifest.icon, ...persp.map((s) => s && s.icon)]) {
+    if (!isSvgPath(p) || out[p]) continue;
+    try {
+      const t = fs.readFileSync(path.resolve(dir, p), 'utf8');
+      if (isSvg(t)) out[p] = t;
+    } catch { /* left out, as the backend does */ }
+  }
+  return out;
+}
+
 // devPlugins serves, in dev only, GET /__dev/plugins: the Thatch plugins in
 // the directories that THATCH_DEV_PLUGINS names (a path list), as
 // [{ id, version, enabled, manifest }], each its thatch-plugin.json.
@@ -53,7 +69,8 @@ function devPlugins() {
     const file = path.resolve(dir, 'thatch-plugin.json');
     try {
       const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
-      return [{ id: manifest.id, version: manifest.version, enabled: true, manifest, dir: path.resolve(dir), skillProblems: skillProblems(manifest, skillFiles(dir, manifest)) }];
+      return [{ id: manifest.id, version: manifest.version, enabled: true, manifest, dir: path.resolve(dir), skillProblems: skillProblems(manifest, skillFiles(dir, manifest)),
+        icons: iconFiles(dir, manifest) }];
     } catch (e) {
       console.warn(`THATCH_DEV_PLUGINS: ${file}: ${e.message}`);
       return [];

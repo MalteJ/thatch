@@ -230,6 +230,9 @@ pub fn problems(manifest: &Value) -> Vec<String> {
     if m.get("main").is_some() && !str_of(m.get("main")).is_some_and(is_main) {
         p.push("main is not a .js file of the package".into());
     }
+    if m.get("icon").is_some() && !str_of(m.get("icon")).is_some_and(crate::icons::is_svg_path) {
+        p.push("icon is not the path of an .svg file of the package".into());
+    }
     p.extend(permission_problems(m.get("permissions")));
     let contributions = m.get("contributions");
     if contributions.is_some() && obj(contributions).is_none() {

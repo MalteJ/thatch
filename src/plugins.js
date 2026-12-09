@@ -13,6 +13,7 @@
 import { incompatible, parseRange, takesBefore } from './semver.js';
 import { contributionProblems, handsContexts, isLegacySection, MAIN, permissionProblems, TONES, usesPerspectives } from './plugin-host/validate.js';
 import { missing } from './plugin-host/permissions.js';
+import { iconsOf, isSvgPath, svgOf } from './svgicon.js';
 
 const isStr = (v) => typeof v === 'string';
 const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
@@ -76,6 +77,7 @@ export function problems(m) {
   }
   if (!isObj(m.activation) || !strs(m.activation.apiGroups) || !m.activation.apiGroups.length) p.push('activation.apiGroups is missing');
   if (m.main !== undefined && !(isStr(m.main) && MAIN.test(m.main))) p.push('main is not a .js file of the package');
+  if (m.icon !== undefined && !(isStr(m.icon) && isSvgPath(m.icon))) p.push('icon is not the path of an .svg file of the package');
   p.push(...permissionProblems(m.permissions));
   const kinds = isObj(m.contributions) ? m.contributions.kinds : undefined;
   if (m.contributions !== undefined && !isObj(m.contributions)) p.push('contributions is not an object');
@@ -116,6 +118,7 @@ export function load(installed, warn = (msg) => console.warn(msg), thatch = '') 
       .map((k) => Object.freeze({ ...k.timeline, group: k.group, kind: k.kind, plugin: m.id })) : [];
     const c = (ok && m.contributions) || {};
     const granted = (it && it.granted) || null;
+    const icons = ok ? iconsOf(it && it.icons) : {};
     return Object.freeze({
       id,
       name: (ok && m.name) || id,
@@ -133,6 +136,10 @@ export function load(installed, warn = (msg) => console.warn(msg), thatch = '') 
       granted,
       pending: ok ? missing(granted, m.permissions || {}) : [],
       main: (ok && m.main) || null,
+      // Its icon, an SVG of its package (svgicon.js), and the text of the
+      // SVGs its manifest names, by path.
+      icon: ok ? svgOf(m.icon, icons) : null,
+      icons,
       // ADR 0011: its perspectives; its sections of the Kubernetes
       // perspective's sidebar (Thatch 0.2's perspectives among them); its
       // flows.

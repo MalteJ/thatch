@@ -10,7 +10,7 @@ import { thatch } from '../bridge.js';
 import { load } from '../plugins.js';
 import { incompatible } from '../semver.js';
 import { pageActions, parseIndex, recommended, search, updates, whyNot } from '../marketplace.js';
-import { Icon } from '../Icon.jsx';
+import { Glyph, Icon } from '../Icon.jsx';
 import { Ago, ArmButton, Empty, ErrBox, Tabs, useNow, useUpdate } from '../components.jsx';
 import { Contributes, GrantDialog, Permissions, skillsOf } from '../plugin-host/ui/PluginSettings.jsx';
 
@@ -66,6 +66,10 @@ export function useMarketplace() {
   return { ...st, refresh: () => read(true) };
 }
 
+// iconOf is a marketplace plugin's icon: its entry's, else the installed
+// plugin's; null for none.
+export const iconOf = (e, plugins) => (e && e.icon) || ((plugins || []).find((p) => p.id === (e && e.id)) || {}).icon || null;
+
 // canonical is a value's JSON with its keys sorted, to compare two.
 const canonical = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x)
   ? Object.fromEntries(Object.keys(x).sort().map((y) => [y, x[y]])) : x));
@@ -73,7 +77,9 @@ const canonical = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object'
 // PluginsDialog is Settings → Plugins. groups are the API groups of the
 // window's cluster (null in the list of contexts); tab and focus open it
 // on a tab, or on a marketplace plugin's page.
-export function PluginsDialog({ onClose, groups = null, tab: firstTab = 'installed', focus = null }) {
+// onInstalled(manifest), when given, hears of a plugin installed, or
+// granted, for the first time: the window then shows what it brings.
+export function PluginsDialog({ onClose, groups = null, tab: firstTab = 'installed', focus = null, onInstalled = null }) {
   const plugins = usePlugins();
   const version = useThatchVersion();
   const market = useMarketplace();
@@ -101,7 +107,7 @@ export function PluginsDialog({ onClose, groups = null, tab: firstTab = 'install
     if (r.problems && r.problems.length) throw new Error(`${r.id || 'The plugin'} cannot be installed: ${r.problems.join('; ')}.`);
     const needs = incompatible(r.manifest && r.manifest.engines && r.manifest.engines.thatch, await thatchVersion());
     if (needs) throw new Error(`${r.id || 'The plugin'} ${r.version || ''} cannot be installed: it ${needs}.`);
-    setAsking({ manifest: r.manifest, granted: r.granted, origin: 'file', installedVersion: r.installed,
+    setAsking({ manifest: r.manifest, granted: r.granted, origin: 'file', installedVersion: r.installed, fresh: !r.installed,
       go: () => thatch.installPluginFile(r.path, { grant: true }) });
     return undefined;
   };
@@ -118,7 +124,7 @@ export function PluginsDialog({ onClose, groups = null, tab: firstTab = 'install
     const had = plugins && plugins.find((p) => p.id === entry.id);
     const u = ups.get(entry.id);
     if (quiet && had && u && !u.more.length) return thatch.marketplaceInstall(entry.id, v.version, { grant: false });
-    setAsking({ manifest: r.manifest, granted: r.granted, origin: 'market', sha256: r.sha256, installedVersion: r.installed,
+    setAsking({ manifest: r.manifest, granted: r.granted, origin: 'market', sha256: r.sha256, installedVersion: r.installed, fresh: !r.installed && !had,
       go: () => thatch.marketplaceInstall(entry.id, v.version, { grant: true }) });
     return undefined;
   };
@@ -145,7 +151,7 @@ export function PluginsDialog({ onClose, groups = null, tab: firstTab = 'install
             ? <MarketPage entry={entryOf(page)} plugins={plugins} back={() => setPage(null)} />
             : tab === 'installed'
               ? <Installed plugins={plugins} ups={ups} busy={busy} run={run} open={(id) => { setTab('marketplace'); setPage(id); }}
-                update={(p, u) => run(installMarket(entryOf(p.id), u.to, { quiet: true }))} grant={(p) => setAsking({ manifest: p.manifest, granted: p.granted,
+                update={(p, u) => run(installMarket(entryOf(p.id), u.to, { quiet: true }))} grant={(p) => setAsking({ manifest: p.manifest, granted: p.granted, fresh: !p.granted,
                   go: () => thatch.grantPlugin(p.id) })} />
               : tab === 'marketplace'
                 ? <Market market={market} plugins={plugins} version={version} ups={ups} open={setPage} />
@@ -164,7 +170,11 @@ export function PluginsDialog({ onClose, groups = null, tab: firstTab = 'install
         {asking && <Crash where="Installing the plugin" onClose={() => setAsking(null)}><GrantDialog manifest={asking.manifest} granted={asking.granted} fromFile={asking.origin === 'file'} fromMarket={asking.origin === 'market'}
           sha256={asking.sha256} installedVersion={asking.installedVersion}
           onCancel={() => setAsking(null)}
-          onGrant={async () => { await asking.go(); setAsking(null); }} /></Crash>}
+          onGrant={async () => {
+            await asking.go();
+            setAsking(null);
+            if (asking.fresh && onInstalled) onInstalled(asking.manifest);
+          }} /></Crash>}
       </div>
     </div>
   );
@@ -187,6 +197,7 @@ function Installed({ plugins, ups, busy, run, open, update, grant }) {
             <li key={p.id} className={'plugin' + (p.enabled ? '' : ' off')}>
               <div className="plugin-main">
                 <div className="plugin-title">
+                  {p.icon && <Glyph svg={p.icon} size={18} />}
                   <strong>{p.name}</strong> <span className="mono small muted">{p.version}</span>
                   {p.publisher && <span className="small muted">by {p.publisher}</span>}
                 </div>
@@ -298,7 +309,7 @@ function Card({ e, plugins, version, ups, open, groups }) {
   return (
     <button className="market-card" onClick={() => open(e.id)}>
       <div className="market-card-head">
-        <span className="market-icon"><Icon name="plug" size={16} /></span>
+        <span className={'market-icon' + (iconOf(e, plugins) ? ' own' : '')}><Glyph svg={iconOf(e, plugins)} name="plug" size={iconOf(e, plugins) ? 22 : 16} /></span>
         <span className="market-name"><strong>{e.name}</strong><span className="small muted"> by {e.publisher.name || e.publisher.id}</span></span>
         <span className="mono small muted">{v ? v.version : ''}</span>
       </div>
@@ -353,7 +364,7 @@ function MarketPage({ entry: e, plugins, back }) {
     <div className="market-page">
       <button className="ghost small" onClick={back}><Icon name="arrowLeft" size={12} /> Marketplace</button>
       <div className="market-page-head">
-        <span className="market-icon big"><Icon name="plug" size={22} /></span>
+        <span className={'market-icon big' + (iconOf(e, plugins) ? ' own' : '')}><Glyph svg={iconOf(e, plugins)} name="plug" size={iconOf(e, plugins) ? 34 : 22} /></span>
         <div className="market-page-title">
           <h3>{e.name} {shown && <span className="mono small muted">{shown.version}</span>}</h3>
           <div className="small muted">by {e.publisher.name || e.publisher.id}{e.publisher.github ? ` (github.com/${e.publisher.github})` : ''} · <span className="mono">{e.id}</span></div>

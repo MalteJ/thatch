@@ -9,7 +9,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { recommended, suggestionOf } from '../marketplace.js';
-import { Icon } from '../Icon.jsx';
+import { Glyph, Icon } from '../Icon.jsx';
 import { useMarketplace, usePlugins } from './Plugins.jsx';
 
 const SEEN = 'thatch-recommend-seen';
@@ -30,7 +30,7 @@ export function Recommend({ groups }) {
   };
   return (
     <div className="recommend" role="status">
-      <Icon name="plug" size={15} />
+      <Glyph svg={e.icon} name="plug" size={e.icon ? 18 : 15} />
       <span className="recommend-text">{suggestionOf(e, groups)}</span>
       <button className="small primary" onClick={() => { answer(); window.dispatchEvent(new CustomEvent('thatch:plugins', { detail: { focus: e.id } })); }}>
         <Icon name="globe" size={12} /> Show {e.name}</button>
