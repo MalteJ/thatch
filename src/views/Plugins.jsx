@@ -79,42 +79,9 @@ const canonical = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object'
 // on a tab, or on a marketplace plugin's page.
 // onInstalled(manifest), when given, hears of a plugin installed, or
 // granted, for the first time: the window then shows what it brings.
-export function PluginsDialog(props) {
-  return thatch.web ? <BrowserPlugins {...props} /> : <DesktopPlugins {...props} />;
-}
-
-// BrowserPlugins is the plugins' dialog in the browser (docs/web.md):
-// plugins come there later; their frames are to run in sandboxes of their
-// own, never beside the credentials.
-function BrowserPlugins({ onClose, focus = null, tab: firstTab = 'installed' }) {
-  const [tab, setTab] = useState(focus ? 'marketplace' : firstTab === 'recommended' ? 'marketplace' : firstTab);
-  useEffect(() => {
-    const esc = (e) => { if (e.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', esc);
-    return () => document.removeEventListener('keydown', esc);
-  }, [onClose]);
-  return (
-    <div className="dialog-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="dialog plugins-dialog" role="dialog" aria-label="Plugins">
-        <div className="dialog-head">
-          <h2><Icon name="plug" size={16} /> Plugins</h2>
-          <span className="spacer" />
-          <button className="ghost icon-btn" onClick={onClose} title="Close" aria-label="Close"><Icon name="x" size={15} /></button>
-        </div>
-        <Tabs tabs={[{ key: 'installed', label: 'Installed', icon: 'plug' }, { key: 'marketplace', label: 'Marketplace', icon: 'globe' }]} active={tab} onSelect={setTab} />
-        <div className="plugins-body">
-          <Empty icon={tab === 'marketplace' ? 'globe' : 'plug'} title="Plugins come to the browser later">
-            {tab === 'marketplace'
-              ? 'The marketplace is in the desktop app for now. In the browser, a plugin is to run walled off on its own, away from the page that reaches your clusters, and that is not built yet.'
-              : 'The desktop app runs plugins today: they bring an application\'s meaning to its custom resources, perspectives and flows. In the browser they follow, each walled off on its own.'}
-          </Empty>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function DesktopPlugins({ onClose, groups = null, tab: firstTab = 'installed', focus = null, onInstalled = null }) {
+// In the browser (docs/web.md, "Plugins") it is the same dialog: the
+// plugins are kept in the browser, from the marketplace only.
+export function PluginsDialog({ onClose, groups = null, tab: firstTab = 'installed', focus = null, onInstalled = null }) {
   const plugins = usePlugins();
   const version = useThatchVersion();
   const market = useMarketplace();
@@ -200,7 +167,9 @@ function DesktopPlugins({ onClose, groups = null, tab: firstTab = 'installed', f
           {page && entryOf(page)
             ? <PageFoot actions={pageActions(entryOf(page), { had: plugins && plugins.find((p) => p.id === page), version, update })} busy={busy}
               install={(v) => run(installMarket(entryOf(page), v))} run={run} />
-            : <button disabled={busy} onClick={() => run(installFile())}><Icon name="folder" size={14} /> Install from file…</button>}
+            : thatch.web
+              ? <span className="small muted" title="A package from a file is installed in the desktop app.">Kept in this browser</span>
+              : <button disabled={busy} onClick={() => run(installFile())}><Icon name="folder" size={14} /> Install from file…</button>}
         </div>
         {asking && <Crash where="Installing the plugin" onClose={() => setAsking(null)}><GrantDialog manifest={asking.manifest} granted={asking.granted} fromFile={asking.origin === 'file'} fromMarket={asking.origin === 'market'}
           sha256={asking.sha256} installedVersion={asking.installedVersion}
@@ -220,7 +189,9 @@ function DesktopPlugins({ onClose, groups = null, tab: firstTab = 'installed', f
 function Installed({ plugins, ups, busy, run, open, update, grant }) {
   const [shown, setShown] = useState(() => new Set());
   if (!plugins) return <p className="muted small">Reading the plugins…</p>;
-  if (!plugins.length) return <Empty icon="plug" title="No plugin is installed">Find one in the marketplace, or install one from a file.</Empty>;
+  if (!plugins.length) {
+    return <Empty icon="plug" title="No plugin is installed">{thatch.web ? 'Find one in the marketplace. Plugins are kept in this browser.' : 'Find one in the marketplace, or install one from a file.'}</Empty>;
+  }
   return (
     <>
       <p className="muted small">A plugin brings what an application’s kinds mean. It is active in a window whose cluster serves one of its API groups.

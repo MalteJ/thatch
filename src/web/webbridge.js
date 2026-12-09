@@ -14,10 +14,11 @@
 // this tab, or opens a new one.
 
 import pkg from '../../package.json';
+import { createPlugins } from './plugins.js';
 import { onReopen, request, setContext } from './webtransport.js';
 
 const DESKTOP_ONLY = 'This is in the desktop app only.';
-const PLUGINS_LATER = 'Plugins come to the browser later; the desktop app has them now.';
+const PLUGIN_FILES = 'A plugin\'s package from a file is installed in the desktop app; the browser installs plugins from the marketplace.';
 const MAX_FILE = 1024 * 1024;
 
 const params = new URLSearchParams(location.search);
@@ -149,6 +150,7 @@ function pick() {
 }
 
 const reject = (msg) => () => Promise.reject(new Error(msg));
+const plugins = createPlugins({ thatchVersion: async () => pkg.version });
 const platform = (() => {
   const p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || '';
   return /Mac|iPhone|iPad|iPod/i.test(p) ? 'macos' : /Win/i.test(p) ? 'windows' : 'linux';
@@ -223,22 +225,36 @@ export const thatch = {
     upload: reject('Every kubeconfig in the browser is in the account already.'),
   },
 
-  // --- not in the browser (spec §11) -------------------------------------------
-  plugins: async () => [],
-  onPlugins: () => () => {},
-  marketplaceIndex: async () => ({ index: null, fetchedAt: null, error: PLUGINS_LATER }),
-  onMarketplace: () => () => {},
-  marketplaceInspect: reject(PLUGINS_LATER),
-  marketplaceInstall: reject(PLUGINS_LATER),
-  inspectPluginFile: reject(PLUGINS_LATER),
-  installPluginFile: reject(PLUGINS_LATER),
-  grantPlugin: reject(PLUGINS_LATER),
-  removePlugin: reject(PLUGINS_LATER),
-  setPluginEnabled: reject(PLUGINS_LATER),
-  describePluginKubeconfig: reject(PLUGINS_LATER),
-  pluginAddKubeconfig: reject(PLUGINS_LATER),
-  pluginAddLinkedContext: reject(PLUGINS_LATER),
+  // --- plugins (docs/web.md, "Plugins"): kept in this browser (plugins.js),
+  // from the marketplace the server reads; their frames load from
+  // /plugin-frame/<id>/<version>/ --------------------------------------------
+  plugins: () => plugins.list(),
+  onPlugins: (cb) => plugins.onPlugins(cb),
+  marketplaceIndex: (opts) => plugins.index(opts || {}),
+  onMarketplace: (cb) => plugins.onMarketplace(cb),
+  marketplaceInspect: (id, version) => plugins.inspect(String(id), String(version)),
+  marketplaceInstall: (id, version, opts) => plugins.install(String(id), String(version), opts || {}),
+  inspectPluginFile: reject(PLUGIN_FILES),
+  installPluginFile: reject(PLUGIN_FILES),
+  grantPlugin: (id) => plugins.grant(String(id)),
+  removePlugin: (id) => plugins.remove(String(id)),
+  setPluginEnabled: (id, on) => plugins.setEnabled(String(id), !!on),
+  // What a plugin hands the window goes to the worker, which reads
+  // kubeconfigs; the plugin's grant is checked again first.
+  describePluginKubeconfig: (text) => call('describePlugin', String(text ?? '')),
+  pluginAddKubeconfig: async (plugin, text, opts) => {
+    await plugins.mayAddKubeconfigs(String(plugin));
+    return call('pluginAdd', String(plugin), String(text ?? ''), opts || {});
+  },
+  pluginAddLinkedContext: async (plugin, a) => {
+    if (!context) throw new Error('A linked context is made in a context\'s tab: its source is that context.');
+    await plugins.mayLinkPath(String(plugin), String((a && a.path) || ''));
+    return call('pluginLink', String(plugin), context, a || {});
+  },
+  // Skills are for the Claude Agent, which is in the desktop app only.
   pluginSkills: async () => [],
+
+  // --- not in the browser (spec §11) -------------------------------------------
   agent: new Proxy({}, { get: (_, k) => (typeof k === 'string' && k !== 'then' ? reject(`The Claude Agent: ${DESKTOP_ONLY}`) : undefined) }),
   update: {
     state: async () => ({ status: 'disabled', auto: false }),

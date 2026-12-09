@@ -304,6 +304,18 @@ grant stays. Any other update waits for the person: the window offers it
 with `marketplaceInspect` and `marketplaceInstall`. Then
 `plugins-changed` and `marketplace-changed` are emitted.
 
+In the browser (`src/web/webbridge.js`, `src/web/plugins.js`; `docs/web.md`,
+"Plugins") the Thatch server reads the index and fetches, checks and
+unpacks the packages, with the same rules (thatch-backend `src/plugins.rs`,
+spec §12); the window gets the index from `GET /v1/plugins/index` and a
+version's manifest from `GET /v1/plugins/<id>/<version>`. What is
+installed, turned on and granted is kept in the browser (IndexedDB
+`thatch-plugins`), not in the account. `marketplaceInspect` answers the
+same shape (its `path` is `marketplace:<id>@<version>`); `inspectPluginFile` and
+`installPluginFile` reject (a package from a file is the desktop's);
+`pluginSkills()` is `[]`. The window updates an installed plugin by
+itself, under the desktop's rule, when it reads a newer index.
+
 ## Plugin frames
 
 A plugin's code runs in sandboxed iframes (`sandbox="allow-scripts"`:
@@ -326,6 +338,23 @@ only from `/_host/` and the plugin's own directory, `connect-src 'none'`
 only while it is installed, turned on, valid and granted; else `403`.
 In dev, Vite serves the same paths at the page's origin from the
 directories `THATCH_DEV_PLUGINS` names (`vite.config.js`).
+
+In the browser the Thatch server serves them at the app's own origin,
+under `/plugin-frame/` (thatch-backend `src/plugins.rs`), with the
+version in the path:
+
+| Path | What |
+|------|------|
+| `/plugin-frame/_host/plugin-api.js`, `frame.css` | the web build's copies of `crates/thatch-plugins/frame/` (`vite.config.js`, `webFrame`) |
+| `/plugin-frame/<id>/<version>/.thatch-frame.html` | a frame's page; an import map sends `/_host/…` to `/plugin-frame/_host/…` |
+| `/plugin-frame/<id>/<version>/<file>` | the plugin's files, unpacked from the package the index pins |
+
+The CSP is the desktop's, with `frame-ancestors` the app's origin; its
+`sandbox allow-scripts` makes the origin opaque even when the page is
+opened by itself, so the session's cookie never reaches a frame's
+requests and `connect-src 'none'` forbids them anyway. Only an id and
+version of the current index are served; the server never sees a grant,
+so the window's relay is the only check of it there.
 
 A frame reaches the window only with `postMessage`, the RPC that
 `src/plugin-host/frames.js` describes; its requests go through

@@ -17,7 +17,9 @@ import { baseFor, Conn, frameUrl, makeFrame, themeOf } from '../frames.js';
 import { until } from '../../format.js';
 import { servedKind } from '../../kinds.js';
 
-export const pluginBase = () => baseFor({ dev: !!thatch.dev, platform: thatch.platform, origin: location.origin });
+export const pluginBase = () => baseFor({ dev: !!thatch.dev, web: !!thatch.web, platform: thatch.platform, origin: location.origin });
+// pluginFrame is the URL of a plugin's frame page.
+const pluginFrame = (plugin) => frameUrl(pluginBase(), plugin.id, thatch.web ? plugin.version : undefined);
 
 // usePluginHost is what the views need of the window's plugins: the
 // index of their declarations, whether the context may change, and
@@ -69,7 +71,7 @@ export function logicConn(plugin, hostExtra = {}) {
   if (have && have.version === plugin.version && have.plugin === plugin) return have.conn;
   if (have) { have.conn.close(); have.frame.remove(); }
   followTheme();
-  const frame = makeFrame(document, frameUrl(pluginBase(), plugin.id), { hidden: true, title: `${plugin.name}: code` });
+  const frame = makeFrame(document, pluginFrame(plugin), { hidden: true, title: `${plugin.name}: code` });
   document.body.appendChild(frame);
   const conn = new Conn(frame.contentWindow, { plugin, ...hostExtra });
   conn.setTheme(themeOf());
@@ -99,7 +101,7 @@ export function PluginView({ plugin, view, props, className = '' }) {
   useEffect(() => {
     if (!granted || !plugin.main || !box.current) return undefined;
     followTheme();
-    const frame = makeFrame(document, frameUrl(pluginBase(), plugin.id), { title: `${plugin.name}: ${view}` });
+    const frame = makeFrame(document, pluginFrame(plugin), { title: `${plugin.name}: ${view}` });
     frame.style.height = '0px';
     box.current.appendChild(frame);
     const c = new Conn(frame.contentWindow, {

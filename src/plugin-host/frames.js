@@ -5,7 +5,9 @@
 // iframes (sandbox="allow-scripts": an opaque origin, no Tauri IPC), whose
 // pages and files the backend serves at thatch-plugin://localhost/<id>/…
 // (http://thatch-plugin.localhost/<id>/… on Windows; in dev, Vite at the
-// page's own origin). Each window has one hidden frame per plugin for its
+// page's own origin; in the browser, the Thatch server at
+// /plugin-frame/<id>/<version>/, its CSP sandboxed so that the origin is
+// opaque there too). Each window has one hidden frame per plugin for its
 // values and steps, and a frame for each view it shows.
 //
 // The window and a frame talk with postMessage, through a small RPC: the
@@ -34,13 +36,20 @@ import * as clipboard from './clipboard.js';
 export const VERSION = 1;
 
 // base is where plugin files are served, by platform: 'windows' has its
-// custom protocols at http://<scheme>.localhost; dev has Vite.
-export function baseFor({ dev = false, platform = 'linux', origin = '' } = {}) {
+// custom protocols at http://<scheme>.localhost; dev has Vite; the
+// browser (web) has the Thatch server, at /plugin-frame/<id>/<version>/
+// of the page's origin (thatch-backend src/plugins.rs).
+export function baseFor({ dev = false, web = false, platform = 'linux', origin = '' } = {}) {
+  if (web) return `${origin}/plugin-frame`;
   if (dev) return origin;
   return platform === 'windows' ? 'http://thatch-plugin.localhost' : 'thatch-plugin://localhost';
 }
 
-export const frameUrl = (base, id) => `${base}/${encodeURIComponent(id)}/.thatch-frame.html`;
+// frameUrl is a plugin's frame page; with its version in the browser,
+// where the server serves each version of the marketplace by itself.
+export const frameUrl = (base, id, version) => (version
+  ? `${base}/${encodeURIComponent(id)}/${encodeURIComponent(version)}/.thatch-frame.html`
+  : `${base}/${encodeURIComponent(id)}/.thatch-frame.html`);
 
 const conns = new Map(); // a frame's window → its Conn
 let listening = false;

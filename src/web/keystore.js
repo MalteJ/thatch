@@ -117,3 +117,31 @@ export async function loadTokens(name) {
 export async function dropTokens(name) {
   await tx(OIDC, 'readwrite', (s) => s.delete(name));
 }
+
+// saveKept keeps something else of this session the same way, sealed with
+// the session's key: the contexts plugins added for the session
+// (docs/web.md, "Plugins"). Signing out deletes it with the tokens. false
+// when there is no key (then it lives in the worker's memory only).
+export async function saveKept(name, value) {
+  const rec = await sessionKey();
+  if (!rec) return false;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(`thatch/web/kept/${name}`) }, rec.key,
+    new TextEncoder().encode(JSON.stringify(value))));
+  await tx(OIDC, 'readwrite', (s) => s.put({ iv, data }, `kept:${name}`));
+  return true;
+}
+
+// loadKept is what saveKept kept, or null.
+export async function loadKept(name) {
+  const rec = await sessionKey();
+  if (!rec) return null;
+  const t = await tx(OIDC, 'readonly', (s) => req(s.get(`kept:${name}`)));
+  if (!t) return null;
+  try {
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: t.iv, additionalData: new TextEncoder().encode(`thatch/web/kept/${name}`) }, rec.key, t.data);
+    return JSON.parse(new TextDecoder().decode(plain));
+  } catch {
+    return null;
+  }
+}
