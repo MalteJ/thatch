@@ -14,6 +14,7 @@
 //   ?exec     connect() as an exec plugin would: a device code first
 //   ?update   an update that is ready (?update=0.4.1: of that version)
 //   ?fail     connect() fails as if the server could not be reached
+//   ?busy     connect() fails as if the Thatch server were busy (web)
 //   ?demo     more kubeconfigs: an exec plugin's context, a read-only
 //             one, and a file that cannot be read
 //   ?noplugins  no plugins (else those that THATCH_DEV_PLUGINS names)
@@ -430,6 +431,7 @@ export const thatch = {
       await later(2500);
     }
     if (params.has('fail')) return { ok: false, kind: 'unreachable', error: 'dial tcp 10.0.0.1:443: i/o timeout' };
+    if (params.has('busy')) return { ok: false, kind: 'busy', error: 'At most 128 watches and log streams are open at once for your account, in all its tabs together. Close some views or tabs and try again.' };
     try {
       const r = await fetch('/kube/version');
       if (!r.ok) return { ok: false, kind: r.status === 401 ? 'unauthorized' : 'unreachable', error: `${r.status} ${r.statusText}` };

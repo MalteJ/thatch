@@ -78,6 +78,20 @@ describe('request and stream', () => {
     expect(JSON.parse(r.text).reason).toBe('ThatchConnect');
   });
 
+  it('gives a busy server\'s Retry-After, and rejects an aborted request', async () => {
+    setContext('c');
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+      if (init.signal && init.signal.aborted) throw new DOMException('aborted', 'AbortError');
+      return new Response(JSON.stringify({ kind: 'Status', reason: 'TooManyRequests', code: 429, message: 'At most 32 requests' }),
+        { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '1' } });
+    }));
+    const r = await request({ path: '/version' });
+    expect(r).toMatchObject({ status: 429, retryAfter: '1' });
+    const ctl = new AbortController();
+    ctl.abort();
+    await expect(request({ path: '/api/v1/pods', signal: ctl.signal })).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
   it('streams the body in chunks, after its start', async () => {
     setContext('c');
     const enc = new TextEncoder();

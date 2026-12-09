@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { allows, kube, pathOf } from '../kube.js';
+import { aborted, allows, kube, pathOf } from '../kube.js';
 import { apiVersionOf, byResource, findKind, listable } from '../kinds.js';
 import { cellText, columns, rowTone, rowUid, statusColumn, toneOfWord } from '../tables.js';
 import { profileFor } from '../profiles/index.js';
@@ -21,8 +21,8 @@ import { setPageCommands } from './listed.js';
 import { AskButtons } from './claude/AskButtons.jsx';
 
 // useObject is an object, kept current by a watch on its name, and its
-// row of the server's Table (the list's columns).
-function useObject(kind, ns, name) {
+// row of the server's Table (the list's columns). Exported for its test.
+export function useObject(kind, ns, name) {
   const [obj, setObj] = useState(null);
   const [row, setRow] = useState(null);
   const [table, setTable] = useState(null);
@@ -34,8 +34,9 @@ function useObject(kind, ns, name) {
   useEffect(() => {
     let alive = true;
     let stop = () => {};
+    const ctl = new AbortController();
     const load = async () => {
-      const o = await kube.get(path);
+      const o = await kube.get(path, { signal: ctl.signal });
       if (alive) { setObj(o); setErr(null); setGone(false); }
       return o.metadata.resourceVersion;
     };
@@ -47,26 +48,28 @@ function useObject(kind, ns, name) {
         else setObj(ev.object);
       }, { resourceVersion: rv, query: { fieldSelector: `metadata.name=${name}` }, relist: load });
     }, (e) => {
-      if (!alive) return;
+      if (!alive || aborted(e)) return;
       if (e.status === 404) setGone(true);
       setErr(e);
     });
-    return () => { alive = false; stop(); };
+    return () => { alive = false; ctl.abort(); stop(); };
   }, [path, listP, name]);
 
-  // The Table row, read again when the object changes.
+  // The Table row, read again when the object changes; the read of its
+  // last version, which no one waits for now, is aborted.
   const rv = obj && obj.metadata.resourceVersion;
   useEffect(() => {
     if (!rv) return undefined;
     let alive = true;
-    kube.table(path).then((t) => {
+    const ctl = new AbortController();
+    kube.table(path, { signal: ctl.signal }).then((t) => {
       if (!alive) return;
       const r = t.rows && t.rows[0];
       if (r) r.seen = Date.now();
       setTable(t);
       setRow(r || null);
     }, () => {});
-    return () => { alive = false; };
+    return () => { alive = false; ctl.abort(); };
   }, [path, rv]);
 
   return { obj, row, table, err, gone };

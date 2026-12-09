@@ -909,11 +909,12 @@ async function oidcCancel() {
 
 const closeOnServer = (id) => api('DELETE', `/v1/contexts/${encodeURIComponent(id)}`).catch(() => {});
 
-const KIND_OF = { 400: 'config', 403: 'unreachable', 404: 'config', 409: 'unreachable', 429: 'unreachable', 502: 'unreachable', 503: 'unreachable', 504: 'unreachable' };
+const KIND_OF = { 400: 'config', 403: 'unreachable', 404: 'config', 409: 'unreachable', 429: 'limited', 502: 'unreachable', 503: 'unreachable', 504: 'unreachable' };
 
 // openFailed is a failed POST /v1/contexts as the window takes it: what
 // the server could not reach (a name that does not resolve: 502; an
-// address it may not connect to: 403) is not the kubeconfig's fault.
+// address it may not connect to: 403) is not the kubeconfig's fault. A
+// 429 is a limit of the server's (connect.js tells 'busy' from 'limited').
 const openFailed = (e) => Object.assign(new Error(e.message), { kind: KIND_OF[e.status] || 'unreachable', status: e.status });
 
 // opening sends a context's credentials to the server, as the session

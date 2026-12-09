@@ -181,14 +181,21 @@ function.
 | `account.setServer(url)` | `invoke('account_set_server', { url })` | `AccountStatus`. https, or http on `localhost`/`127.0.0.1`; only while signed out, and not when `THATCH_ACCOUNT_URL` sets it. Kept in `<app data>/account.json` |
 | `account.upload(sourceId)` | `invoke('account_upload', { sourceId })` | `AccountStatus`, after a sync. Puts a `file` (`env`, `default`) or `pasted` source into the account, with its contexts' preferences: a pasted one moves there; a file stays where it lies and is read there (its contexts' names win over the account's copy on this computer). Refused for a kubeconfig that names files (a CA, a certificate, a token file), which would not work elsewhere |
 
-`connect()`, only in a context's window, returns one of:
+`connect({ onBusy })`, only in a context's window, returns one of the
+below. In the browser, a 429 is asked again as its Retry-After says
+(web/connect.js), and `onBusy(n)` hears of attempt `n`; the desktop takes
+no argument.
 
 - `{ ok: true, server, version, user: { username, groups }, namespace }`.
   `version` is `/version`'s `gitVersion`. `user` comes from a
   `SelfSubjectReview`, or `{ username: null, groups: [] }` when the
   cluster does not serve one.
 - `{ ok: false, error, kind }`, where `kind` is `'unreachable'`,
-  `'unauthorized'`, `'exec'` or `'config'`.
+  `'unauthorized'`, `'exec'` or `'config'`; in the browser also
+  `'busy'`, when the Thatch server still answered 429 with one of its
+  limits on what runs at once ("At most N …"), and `'limited'` for any
+  other 429 (the API server's own, or the server's limit on attempts to
+  open a context). The desktop gives neither.
 
 ```ts
 type ContextsState = {

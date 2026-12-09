@@ -16,7 +16,8 @@
 import pkg from '../../package.json';
 import { forgetPlaces, leaving } from './places.js';
 import { createPlugins } from './plugins.js';
-import { onReopen, request, setContext, versionFailed } from './webtransport.js';
+import { connectContext } from './connect.js';
+import { onReopen, request, setContext } from './webtransport.js';
 
 const DESKTOP_ONLY = 'This is in the desktop app only.';
 const PLUGIN_FILES = 'A plugin\'s package from a file is installed in the desktop app; the browser installs plugins from the marketplace.';
@@ -97,40 +98,11 @@ onReopen((why) => {
   return reopening;
 });
 
-const ok = (s) => s >= 200 && s < 300;
-const messageOf = (r) => { try { return JSON.parse(r.text).message || `HTTP ${r.status}`; } catch { return `HTTP ${r.status}`; } };
-
 // connect opens the tab's context on the server (the worker signs in with
 // kubelogin's provider first, when it must), then asks the cluster who
-// the person is, as the desktop's cluster_connect.
-async function connect() {
-  if (!context) return { ok: false, kind: 'config', error: 'This tab has no context.' };
-  let o;
-  try {
-    o = await call('open', context);
-  } catch (e) {
-    return { ok: false, kind: e.kind || 'unreachable', error: e.message };
-  }
-  setContext(o.id);
-  const v = await request({ path: '/version', headers: { Accept: 'application/json' } });
-  if (v.status === 401) return { ok: false, kind: 'unauthorized', error: messageOf(v) };
-  if (!ok(v.status) && v.status !== 403) return { ok: false, kind: 'unreachable', error: versionFailed(v) };
-  let version = '';
-  try { version = JSON.parse(v.text).gitVersion || ''; } catch { /* none */ }
-  let user = { username: null, groups: [] };
-  const r = await request({
-    method: 'POST', path: '/apis/authentication.k8s.io/v1/selfsubjectreviews',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ apiVersion: 'authentication.k8s.io/v1', kind: 'SelfSubjectReview' }),
-  });
-  if (ok(r.status)) {
-    try {
-      const u = JSON.parse(r.text).status.userInfo;
-      user = { username: u.username || null, groups: u.groups || [] };
-    } catch { /* none */ }
-  }
-  return { ok: true, server: o.server, version, user, namespace: o.namespace || 'default' };
-}
+// the person is, as the desktop's cluster_connect (connect.js). onBusy
+// hears that the server asked to wait, and connect asks again.
+const connect = ({ onBusy } = {}) => connectContext({ context, open: (c) => call('open', c), setContext, request, onBusy });
 
 // A file dropped on the page is read here and its text goes to the
 // worker: a browser gives no path.
