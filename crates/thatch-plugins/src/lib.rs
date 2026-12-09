@@ -470,7 +470,9 @@ mod tests {
     fn zip_with_modes(entries: &[(&str, &[u8], u32)]) -> Vec<u8> {
         let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         for (name, data, mode) in entries {
-            w.start_file(*name, zip::write::SimpleFileOptions::default().unix_permissions(*mode)).unwrap();
+            // as a Unix zip, whose modes count, also where the test runs on
+            // Windows (which writes DOS entries, without them, by default)
+            w.start_file(*name, zip::write::SimpleFileOptions::default().unix_permissions(*mode).system(zip::System::Unix)).unwrap();
             w.write_all(data).unwrap();
         }
         w.finish().unwrap().into_inner()
