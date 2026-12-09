@@ -18,6 +18,7 @@ import { active } from '../plugins.js';
 import { newWindowKey, openContext, openStart } from './open.js';
 import { initial } from './initial.js';
 import { MOD, PaletteButton } from './CommandPalette.jsx';
+import { boxOf, FIT_CLASSES, fitOf, sideBySide } from './topbar.js';
 import { declared } from '../plugin-host/declared.js';
 import { pluginPageOf } from '../plugin-host/ui/Perspectives.jsx';
 import { DeclaredList, hasDeclaredList } from '../plugin-host/ui/DeclaredList.jsx';
@@ -317,8 +318,10 @@ function Cluster({ context, info, conn }) {
 function TopBar() {
   const { info, drawer, setDrawer } = React.useContext(ClusterCtx);
   const color = info && info.color;
+  const ref = useRef(null);
+  const fit = useTopbarFit(ref);
   return (
-    <header className={'topbar' + (color ? ' colored' : '')} style={color ? { '--ctx': color } : undefined}>
+    <header ref={ref} className={'topbar' + (color ? ' colored' : '') + (fit ? ' ' + fit : '')} style={color ? { '--ctx': color } : undefined}>
       <button className="ghost icon-btn drawer-btn" onClick={() => setDrawer(!drawer)} aria-expanded={drawer} aria-label="Kinds" title="The cluster's kinds">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
           <path d="M4 6h16M4 12h16M4 18h16" /></svg>
@@ -328,6 +331,40 @@ function TopBar() {
       <ClusterMenu />
     </header>
   );
+}
+
+// useTopbarFit is the fullest fit of the bar whose parts lie side by side
+// within it (topbar.js): tried before each paint, with the classes put on
+// and taken off again at once, and again when the bar's width or a part's
+// changes (the window, the sidebar, the Claude panel; a font that loads).
+const PARTS = ['.switch', '.cmdk-trigger', '.ctx-btn'];
+function useTopbarFit(ref) {
+  const [fit, setFit] = useState('');
+  const measure = useCallback(() => {
+    const el = ref.current;
+    if (!el || !el.clientWidth) return;
+    const keep = el.className;
+    const base = keep.split(/\s+/).filter((c) => c && !FIT_CLASSES.includes(c));
+    const parts = PARTS.map((s) => el.querySelector(s));
+    const found = fitOf((f) => {
+      el.className = [...base, ...(f ? f.split(' ') : [])].join(' ');
+      return sideBySide(el.getBoundingClientRect(), parts.map(boxOf));
+    });
+    el.className = keep;
+    setFit(found);
+  }, [ref]);
+  // Each render: the namespace, a perspective's label and the context's
+  // name come with them.
+  React.useLayoutEffect(measure);
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(el);
+    PARTS.forEach((s) => { const p = el.querySelector(s); if (p) ro.observe(p); });
+    return () => ro.disconnect();
+  }, [ref, measure]);
+  return fit;
 }
 
 // NsPicker picks the namespace: from the cluster's list, or typed in by a
