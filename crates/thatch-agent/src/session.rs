@@ -622,7 +622,9 @@ wait
         assert!(env.contains("ANTHROPIC_API_KEY=sk-ant-test"));
         assert!(!env.contains("from-the-shell"), "no other credential: {env}");
         assert!(env.contains(&format!("CLAUDE_CONFIG_DIR={}", r.dir.path().join("config").display())));
-        assert_eq!(std::fs::read_to_string(bin.join("cwd.txt")).unwrap().trim(), dir.join("work").to_string_lossy());
+        // canonical: on macOS the temporary directory is /var, a link to /private/var
+        let cwd = std::fs::canonicalize(std::fs::read_to_string(bin.join("cwd.txt")).unwrap().trim()).unwrap();
+        assert_eq!(cwd, std::fs::canonicalize(dir.join("work")).unwrap());
         let stdin: Value = serde_json::from_str(&std::fs::read_to_string(bin.join("stdin.txt")).unwrap()).unwrap();
         assert_eq!(stdin["message"]["content"], "why does web crash?");
 
