@@ -1,6 +1,6 @@
 # ADR 0002: A Tauri app; the Rust backend talks to the clusters, the window holds no credential
 
-**Status:** Proposed · **Date:** 2026-12-08
+**Status:** Proposed · **Date:** 2026-12-08 · Amended by ADR 0013
 
 Thatch is a Tauri 2 app. Its window is a React app grown from
 feos-admin's, rendered by the system's web view:
