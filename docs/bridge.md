@@ -128,7 +128,7 @@ function.
 | `pathForFile(file)` | | dropping is done with Tauri's drag-drop event instead: `onFileDrop(cb)` |
 | `onFileDrop(cb)` | `getCurrentWebview().onDragDropEvent` | `cb([paths])` when files are dropped on the window |
 | `addKubeconfigText(text, label)` | `invoke('contexts_add_text', { text, label })` | `ContextsState`. The text is kept encrypted (ADR 0003). If it is not a kubeconfig, it is rejected with a message |
-| `removeSource(id)` | `invoke('contexts_remove_source', { id })` | `ContextsState`. Only sources of the kind `file`, `pasted` and `linked` can be removed; removing a linked context drops its recipe and the credentials in memory |
+| `removeSource(id)` | `invoke('contexts_remove_source', { id })` | `ContextsState`. Only sources of the kind `file`, `pasted`, `linked` and `account` can be removed; removing a linked context drops its recipe and the credentials in memory; removing an `account:<id>` deletes the item in the account (here at once, on the server with the next sync, on every device after theirs) |
 | `describePluginKubeconfig(text)` | `invoke('plugin_describe_kubeconfig', { text })` | `{ contexts: [{ name, renamedFrom, cluster, server, user, namespace, insecure }], tokenExpiresAt, problem }` of a kubeconfig a plugin hands the window, for its dialog: no secret comes back. `problem`: why a plugin may not add it (an exec or auth-provider user, a file it names); `renamedFrom`: its name is taken, so it gets `name (2)`; `tokenExpiresAt`: a bearer token's JWT `exp` (seconds), else `null` |
 | `pluginAddKubeconfig(plugin, text, { name, session, ttl })` | `invoke('plugin_add_kubeconfig', …)` | `{ state: ContextsState, contexts: [names] }`. Only for a plugin granted `kubeconfigs: { add: true }` (checked again), with a kubeconfig without exec or files. `session: true`: kept in memory only, and gone after `ttl` seconds (at most 30 days); else kept encrypted as a pasted source. Either source carries its `plugin` |
 | `pluginAddLinkedContext(plugin, { name, badge, path, body, kubeconfigPath, expiresPath })` | `invoke('plugin_add_linked_context', …)` | `{ state, name, existed }`. A linked context: its source is the calling window's context; the backend keeps only the recipe, a POST of `body` to `path` (an object's subresource, within one of the grant's `contexts.link` patterns, checked again), and reads the kubeconfig at `kubeconfigPath` of the answer (base64 or plain) when it needs one: when the context is first used, shortly before the credentials end (`expiresPath`, else the token's `exp`, else 10 minutes), and on a 401. It is held in memory only. Its name is `<source> › <name> (<badge>)`; one with the same source and path `existed` |
@@ -167,6 +167,19 @@ function.
 | `update.check()` | `invoke('update_check')` | `UpdateState` |
 | `update.restart()` | `invoke('update_restart')` | installs a downloaded update and restarts |
 | `update.setAuto(on)` | `invoke('update_set_auto', { on })` | `UpdateState`, with the checks turned on or off |
+| `account.status()` | `invoke('account_status')` | `AccountStatus` (below). Also in a `ctx-<n>` window; every other `account.*` call only in `main` |
+| `account.onStatus(cb)` | event `account-changed` | `cb(AccountStatus)` when it changes: a sign-in or out, a sync's start and end, an error |
+| `account.signUp(email, password)` | `invoke('account_sign_up', { email, password })` | `undefined`. Makes the account (new salt and vault key, the keys the password gives); the server mails a link to confirm the address, which opens in the browser |
+| `account.signIn(email, password)` | `invoke('account_sign_in', { email, password })` | `AccountStatus`, after the first sync. Signs in as a `desktop` client, device: this computer's name; the session's token and the vault key go to the OS keychain, never to a file or a window. Refused without a keychain, or while signed in |
+| `account.unlock(password)` | `invoke('account_unlock', { password })` | `AccountStatus`: `locked` (the keychain has the session but not the vault key) → `ready`, by signing in anew; the old session ends |
+| `account.signOut()` | `invoke('account_sign_out')` | `AccountStatus`. Ends the session, forgets the token and the vault key, and hides the account's kubeconfigs; their sealed copies stay (see below) |
+| `account.changePassword(old, new)` | `invoke('account_change_password', { oldPassword, newPassword })` | `undefined`. The vault key is sealed with the new password's keys; this session stays, every other ends |
+| `account.requestReset(email)` | `invoke('account_request_reset', { email })` | `undefined`; the reset's link opens in the browser. `confirmReset` and `confirmSignup` are not offered on the desktop: they reject with a message |
+| `account.sync()` | `invoke('account_sync')` | `AccountStatus`; an error is in its `error` |
+| `account.sessions()` / `account.endSession(id)` | `invoke('account_sessions')`, `invoke('account_end_session', { id })` | `[{ id, client, device, createdAt, lastUsedAt, expiresAt, current }]`, as the server lists them; ending this computer's own signs it out |
+| `account.deleteAccount(password)` | `invoke('account_delete', { password })` | `undefined`. The server deletes everything; the kubeconfigs stay on this computer as pasted ones |
+| `account.setServer(url)` | `invoke('account_set_server', { url })` | `AccountStatus`. https, or http on `localhost`/`127.0.0.1`; only while signed out, and not when `THATCH_ACCOUNT_URL` sets it. Kept in `<app data>/account.json` |
+| `account.upload(sourceId)` | `invoke('account_upload', { sourceId })` | `AccountStatus`, after a sync. Puts a `file` (`env`, `default`) or `pasted` source into the account, with its contexts' preferences: a pasted one moves there; a file stays where it lies and is read there (its contexts' names win over the account's copy on this computer). Refused for a kubeconfig that names files (a CA, a certificate, a token file), which would not work elsewhere |
 
 `connect()`, only in a context's window, returns one of:
 
@@ -195,8 +208,8 @@ type ContextsState = {
   }>;
   current: string | null;  // current-context of the first source that has one
   sources: Array<{
-    id: string;            // 'env:<path>' | 'default:<path>' | 'file:<path>' | 'pasted:<uuid>' | 'wsl:<distro>' | 'linked:<uuid>'
-    kind: 'env' | 'default' | 'file' | 'pasted' | 'wsl' | 'linked';
+    id: string;            // 'env:<path>' | 'default:<path>' | 'file:<path>' | 'pasted:<uuid>' | 'wsl:<distro>' | 'linked:<uuid>' | 'account:<itemId>'
+    kind: 'env' | 'default' | 'file' | 'pasted' | 'wsl' | 'linked' | 'account';
     path: string | null;   // the file read; null for pasted
     label: string;         // for the person: the file's path, the label given, 'WSL: Ubuntu'
     error: string | null;  // why it could not be read
@@ -222,6 +235,50 @@ type UpdateState = {
 `unsupported` is the status of a build that cannot update itself, such
 as a development run (`tauri dev`). `url` then links to the release,
 when one is known.
+
+## The account
+
+The Thatch account (thatch-backend `docs/spec.md` §8) on the desktop is
+`src-tauri/src/account.rs`, with the server's client in
+`crates/thatch-account` (`client.rs`).
+
+```ts
+type AccountStatus = {
+  server: string;          // https://cloud.thatch2000.de, the one chosen, or THATCH_ACCOUNT_URL
+  email: string | null;    // null when signed out
+  state: 'signedOut' | 'locked' | 'ready';
+  syncing: boolean;
+  lastSync: string | null; // RFC 3339
+  error: string | null;    // for the person: the last sync's or the keychain's
+  notice: string | null;   // desktop: what the person should know that is not an error,
+                           // such as kubeconfigs kept here as pasted ones
+  items: number;           // kubeconfigs in the account
+  canChangeServer: boolean; // false while signed in, or when THATCH_ACCOUNT_URL sets the server
+};
+```
+
+- **The account's kubeconfigs** are sources of the kind `account`, id
+  `account:<itemId>`, label the item's label, after the pasted ones.
+  Each item (its JSON, with the kubeconfig and the contexts'
+  preferences) is also kept sealed in the local vault by its id, so that
+  it works offline and its exec plugins run as any kubeconfig's. Changing
+  a preference of an account's context writes it into the item.
+- **Sync**: at sign-in, at the start, every five minutes, after a change
+  here, and on request. It reads `/v1/vault?since=` and then writes what
+  changed here. When an item changed here and there, both are kept: the
+  server's as the item, this computer's as a new item
+  `<label> (conflict copy)`. A change wins over a deletion.
+- **`account.json`** in the app's data directory: the server, the
+  account, the revision, and per item its label and revision. No secret.
+- **Signing out**, and a session the server ended (401: a password
+  changed or a reset elsewhere, the session ended), hide the account's
+  kubeconfigs; their sealed copies stay, and come back at the next
+  sign-in to the same account. What the account does not have at all
+  then (it was reset) becomes pasted kubeconfigs, with a `notice`, and
+  `upload` puts them into the account again. Signing in to another
+  account, or deleting the account, also turns the copies into pasted
+  kubeconfigs: this computer never loses a kubeconfig the account cannot
+  give back.
 
 ## Marketplace
 

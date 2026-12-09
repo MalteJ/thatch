@@ -92,14 +92,24 @@ pub async fn contexts_add_text(state: State<'_, AppState>, text: String, label: 
     state.kube().await.add_text(&text, label.as_deref().unwrap_or("")).await
 }
 
+/// contexts_remove_source removes a source; one of the account's is
+/// deleted in the account (account.rs).
 #[tauri::command]
-pub async fn contexts_remove_source(state: State<'_, AppState>, id: String) -> Res<ContextsState> {
+pub async fn contexts_remove_source<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>, id: String) -> Res<ContextsState> {
+    if id.starts_with("account:") {
+        return crate::account::remove_source(&app, state.kube().await, &id).await;
+    }
     state.kube().await.remove_source(&id).await
 }
 
+/// contexts_set_prefs changes a context's preferences; those of an
+/// account's context go into its item as well (account.rs).
 #[tauri::command]
-pub async fn contexts_set_prefs(state: State<'_, AppState>, name: String, prefs: PrefsPatch) -> Res<ContextsState> {
-    state.kube().await.set_prefs(&name, &prefs)
+pub async fn contexts_set_prefs<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>, name: String, prefs: PrefsPatch) -> Res<ContextsState> {
+    let kube = state.kube().await;
+    let st = kube.set_prefs(&name, &prefs)?;
+    crate::account::prefs_changed(&app, kube, &name);
+    Ok(st)
 }
 
 /// contexts_open shows a context in the calling window, in place; with

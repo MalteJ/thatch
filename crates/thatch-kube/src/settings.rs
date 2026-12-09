@@ -4,7 +4,8 @@
 //! The app's settings, a JSON file in its data directory: the kubeconfig
 //! files the person added (their paths, not their contents), the pasted
 //! kubeconfigs (their ids and labels; the texts are in the vault), the
-//! preferences per context, whether updates are checked, and the plugins
+//! account's kubeconfigs shown as sources (the same), the preferences per
+//! context, whether updates are checked, and the plugins
 //! that are turned off.
 
 use std::collections::BTreeMap;
@@ -25,6 +26,15 @@ pub struct PastedEntry {
     /// When its credentials end, in seconds since the epoch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<u64>,
+}
+
+/// A kubeconfig of the Thatch account, shown as a source: its item's id,
+/// by which the item is sealed in the vault, and its label.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountEntry {
+    pub id: String,
+    pub label: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,6 +68,10 @@ pub struct Settings {
     /// match from the first paint.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
+    /// The account's kubeconfigs that are shown, while it is signed in
+    /// (src-tauri's account.rs keeps the rest of the account).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub account: Vec<AccountEntry>,
 }
 
 const FILE: &str = "settings.json";

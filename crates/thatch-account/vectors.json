@@ -1,0 +1,56 @@
+{
+  "about": "Thatch account test vectors (thatch-backend docs/spec.md §1). Byte strings are standard base64. Written by `cargo run -p thatch-account --example vectors --release > crates/thatch-account/vectors.json`.",
+  "derive": [
+    {
+      "authKey": "I8f9xY0UD2OtBpTcFkfaimb/dMJH/frIqjojTAnFcrs=",
+      "params": {
+        "alg": "argon2id",
+        "m": 65536,
+        "p": 1,
+        "t": 3,
+        "v": 19
+      },
+      "password": "correct horse battery staple",
+      "passwordNfkc": "correct horse battery staple",
+      "salt": "AAECAwQFBgcICQoLDA0ODw==",
+      "wrapKey": "hkXx0r7NmnopukxrZ87/PFoppu43D2w6lp2w9TXGCGo="
+    },
+    {
+      "authKey": "6RXZrN6TRSeBkuWHkluZOadrBSz++2gEjpBnwuUJ15I=",
+      "params": {
+        "alg": "argon2id",
+        "m": 65536,
+        "p": 2,
+        "t": 4,
+        "v": 19
+      },
+      "password": "Ｔｈａｔｃｈ ﬁ Å Café ①²",
+      "passwordNfkc": "Thatch fi Å Café 12",
+      "salt": "oKGio6SlpqeoqaqrrK2urw==",
+      "wrapKey": "SdVTJGKIF4t6J4Yy//OWBnwEVxnAmanD3A2mLz8RPBY="
+    }
+  ],
+  "items": {
+    "sealed": [
+      {
+        "blob": "AcDBwsPExcbHyMnKy8zNzs/Q0dLT1NXW1yFzpMjIx/OnPutFF/IKI0+J8ApEK7tiIqzj0TwjyMga5rN4DOPJPwxs230hNrFpK/L6g/ezGdmUmwcGaF64jJO9DM6AZ5MLFRLxlIIb7CmaIcgEkvnm0o56qsPgcWWOywvGShdEwIVqeGQ4a4WcIZYSugBuQ+KdT6UqOubxwFWM/2Wob/oRCfTZTiz3274r7UygxdtLB/NWhBQSZDZALQK0hS5qNJcDHyIqPzKOZ1LhgDDFNXFzFnJuCsvb83OHEvQ9kYVZ/+Vksgekwcjj4oN451x7LneWWuffdB6EuWJI3QyuLHhOOkXBk8fyfeNs5katlJtK9oCqqVxZzFYSVSD2r8E3gA56Var+a3sxieE=",
+        "itemId": "3b5c4b0e-8f1a-4c2d-9e7b-6a1f0c2d3e4f",
+        "nonce": "wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX",
+        "plaintext": "{\"v\":1,\"label\":\"prod clusters · Zürich\",\"kubeconfig\":\"apiVersion: v1\\nkind: Config\\nclusters:\\n- name: prod\\n  cluster:\\n    server: https://k8s.example.com:6443\\n\",\"prefs\":{\"prod\":{\"readOnly\":true,\"color\":\"#e5484d\"}},\"createdAt\":\"2026-12-09T10:00:00Z\"}"
+      },
+      {
+        "blob": "AeDh4uPk5ebn6Onq6+zt7u/w8fLz9PX298S8m/G2Uv0f6dfOIbwDfSU=",
+        "itemId": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+        "nonce": "4OHi4+Tl5ufo6err7O3u7/Dx8vP09fb3",
+        "plaintext": ""
+      }
+    ],
+    "vaultKey": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8="
+  },
+  "vaultKey": {
+    "nonce": "gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaX",
+    "sealed": "gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXl1eU9wbTpAwxd5oD6wN/nY+NkQf9H7iK0d1H9Rz4WP8gYgGi96YnpQzp8cvuU1v3",
+    "vaultKey": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8=",
+    "wrapKeyOf": 0
+  }
+}

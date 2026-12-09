@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Malte Janduda
 // SPDX-License-Identifier: Apache-2.0
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -170,7 +171,7 @@ function devMarketplace() {
   };
 }
 
-export default defineConfig({
+const desktop = {
   plugins: [react(), devPlugins(), devMarketplace()],
   server: {
     port: 5173,
@@ -179,4 +180,58 @@ export default defineConfig({
   },
   build: { outDir: 'dist', emptyOutDir: true, target: ['es2022', 'chrome120', 'safari16'] },
   test: { environment: 'node', include: ['src/**/*.test.js'] },
-});
+};
+
+// webShell writes, at build time, the service worker of the web build
+// (src/web/sw.js) with the app shell's files and a version made of their
+// names: the page, its hashed assets, the icons and the manifest.
+function webShell() {
+  const pub = path.resolve('src/web/public');
+  const walk = (dir, rel = '') => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory()
+    ? walk(path.join(dir, e.name), `${rel}/${e.name}`) : [`${rel}/${e.name}`]));
+  return {
+    name: 'thatch-web-shell',
+    apply: 'build',
+    generateBundle(_, bundle) {
+      const files = ['/', '/index.html', ...Object.keys(bundle).filter((f) => f !== 'index.html' && !f.endsWith('.map')).map((f) => '/' + f),
+        ...walk(pub).filter((f) => f !== '/sw.js')].sort();
+      const version = createHash('sha256').update(files.join('\n')).digest('hex').slice(0, 16);
+      const sw = fs.readFileSync(path.resolve('src/web/sw.js'), 'utf8')
+        .replace('__THATCH_VERSION__', version).replace('__THATCH_SHELL__', JSON.stringify(files));
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source: sw });
+    },
+  };
+}
+
+// The web build (docs/web.md): `npm run build:web` puts the page the
+// server serves (THATCH_WEB_DIR) into dist-web/: src/web/index.html, its
+// assets, the vault worker, the service worker, the manifest and icons.
+// `npm run dev:web` serves it on :5174 against a thatch-backend that runs
+// on THATCH_BACKEND_URL (http://127.0.0.1:8080): /v1, /kube (with
+// WebSockets) and /oidc go there, except /oidc/callback, which is this
+// page's. import.meta.env.MODE is 'web': bridge.js and transport.js pick
+// the browser's.
+const backend = process.env.THATCH_BACKEND_URL || 'http://127.0.0.1:8080';
+const web = {
+  root: path.resolve('src/web'),
+  publicDir: path.resolve('src/web/public'),
+  envDir: path.resolve('.'),
+  base: '/',
+  plugins: [react(), webShell()],
+  worker: { format: 'es' },
+  server: {
+    port: 5174,
+    strictPort: true,
+    // Patterns, not prefixes: a prefix /kube would take the module
+    // /kubeconfig.js too.
+    proxy: {
+      '^/v1(/|$)': { target: backend, changeOrigin: false },
+      '^/kube/': { target: backend, changeOrigin: false, ws: true },
+      '^/oidc(/|$)': { target: backend, changeOrigin: false, bypass: (req) => (req.url.startsWith('/oidc/callback') ? '/index.html' : undefined) },
+    },
+  },
+  preview: { port: 5174, strictPort: true },
+  build: { outDir: path.resolve('dist-web'), emptyOutDir: true, target: ['es2022', 'chrome120', 'safari16'] },
+};
+
+export default defineConfig(({ mode }) => (mode === 'web' ? web : desktop));

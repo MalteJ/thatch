@@ -24,3 +24,8 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+# Argon2id derives the account's keys (thatch-account); unoptimized it
+# takes seconds under `tauri dev`.
+[profile.dev.package.argon2]
+opt-level = 3

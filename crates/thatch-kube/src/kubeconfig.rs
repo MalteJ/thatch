@@ -41,6 +41,9 @@ pub enum SourceKind {
     /// A linked context's recipe (linked.rs): its credentials are asked
     /// for through another context.
     Linked,
+    /// A kubeconfig of the person's Thatch account (thatch-account), kept
+    /// sealed in the vault as well, so that it works offline.
+    Account,
 }
 
 impl SourceKind {

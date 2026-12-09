@@ -327,6 +327,11 @@ impl Kube {
                 pasted_sources.push(LoadedSource { id: format!("pasted:{}", e.id), kind: SourceKind::Pasted, path: None, label: e.label.clone(), error: None, config, runner: Runner::Local, origin });
             }
         }
+        // The account's kubeconfigs, after the pasted ones.
+        let account = self.inner.settings.lock().unwrap().account.clone();
+        for e in &account {
+            pasted_sources.push(self.account_source(e));
+        }
         sources.splice(at..at, pasted_sources);
 
         let mut merged = kubeconfig::merge(&sources);
@@ -734,6 +739,53 @@ impl Kube {
             Some(v) => v.remove(id),
             None => Ok(()),
         }
+    }
+
+    // --- The account's kubeconfigs ---------------------------------------
+    //
+    // src-tauri's account.rs syncs them with the Thatch account. Each is
+    // an item (thatch_account::Item, JSON with its `kubeconfig`), kept in
+    // the vault by its id, so that it works offline; the settings list
+    // those that are shown, as sources `account:<id>`.
+
+    /// account_entries are the account's kubeconfigs that are shown.
+    pub fn account_entries(&self) -> Vec<crate::settings::AccountEntry> {
+        self.inner.settings.lock().unwrap().account.clone()
+    }
+
+    /// set_account_entries shows these of the account's kubeconfigs, and
+    /// no others; their items must be in the vault (seal_secret).
+    pub async fn set_account_entries(&self, entries: Vec<crate::settings::AccountEntry>) -> Result<ContextsState, String> {
+        if let Some(e) = entries.iter().find(|e| !is_pasted_id(&e.id)) {
+            return Err(format!("{} is not the id of an account's kubeconfig", e.id));
+        }
+        let changed = {
+            let mut s = self.inner.settings.lock().unwrap();
+            let changed = s.account != entries;
+            s.account = entries;
+            changed
+        };
+        if changed {
+            self.save_settings()?;
+            self.reload().await;
+        }
+        Ok(self.state())
+    }
+
+    /// account_source reads an account's kubeconfig from the vault.
+    fn account_source(&self, e: &crate::settings::AccountEntry) -> LoadedSource {
+        let text = match &self.inner.vault {
+            Some(v) => v.unseal(&e.id).and_then(|t| {
+                let item: serde_json::Value = serde_json::from_str(&t).map_err(|e| e.to_string())?;
+                item.get("kubeconfig").and_then(|k| k.as_str()).map(str::to_string).ok_or_else(|| "it has no kubeconfig".to_string())
+            }),
+            None => Err("it is kept encrypted, and the keychain cannot be reached".to_string()),
+        };
+        let (config, error) = match text.and_then(|t| kubeconfig::parse(&t)) {
+            Ok(kc) => (Some(kc), None),
+            Err(err) => (None, Some(format!("The account's kubeconfig cannot be read: {err}"))),
+        };
+        LoadedSource { id: format!("account:{}", e.id), kind: SourceKind::Account, path: None, label: e.label.clone(), error, config, runner: Runner::Local, origin: SourceOrigin::default() }
     }
 
     /// has_context says whether a context of this name is known.
@@ -1319,6 +1371,33 @@ contexts: [{name: b, context: {cluster: c, user: u, namespace: nb}}]
         assert_eq!(k.unseal_secret(id), None);
         let none = kube(dir.path(), None, Arc::new(NoKeyStore), false).await;
         assert!(none.seal_secret(id, "x").is_err());
+    }
+
+    #[tokio::test]
+    async fn shows_the_accounts_kubeconfigs_from_the_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let k = kube(dir.path(), None, Arc::new(FixedKeyStore([4; 32])), false).await;
+        let id = "1b0e9a52-35c7-4d1f-9a43-5b6b0f2b7c11";
+        let item = serde_json::json!({ "v": 1, "label": "prod", "kubeconfig": KC2, "prefs": {}, "createdAt": "2026-12-09T10:00:00Z" });
+        k.seal_secret(id, &item.to_string()).unwrap();
+        let entry = crate::settings::AccountEntry { id: id.into(), label: "prod".into() };
+        let st = k.set_account_entries(vec![entry.clone()]).await.unwrap();
+        let src = st.sources.iter().find(|s| s.id == format!("account:{id}")).unwrap();
+        assert_eq!((src.kind, src.label.as_str(), src.contexts, src.error.as_deref()), (SourceKind::Account, "prod", 1, None));
+        assert_eq!(st.contexts.iter().find(|c| c.name == "b").unwrap().source, format!("account:{id}"));
+        assert!(!serde_json::to_string(&st).unwrap().contains("secret-b"));
+        // kept in the settings, and read again at the next start
+        drop(k);
+        let k = kube(dir.path(), None, Arc::new(FixedKeyStore([4; 32])), false).await;
+        assert_eq!(k.account_entries(), vec![entry]);
+        assert!(k.has_context("b"));
+        // an item that is not in the vault is a source with an error
+        k.remove_secret(id).unwrap();
+        k.reload().await;
+        assert!(k.state().sources.iter().any(|s| s.kind == SourceKind::Account && s.error.is_some()));
+        let st = k.set_account_entries(Vec::new()).await.unwrap();
+        assert!(st.sources.iter().all(|s| s.kind != SourceKind::Account));
+        assert!(k.set_account_entries(vec![crate::settings::AccountEntry { id: "../x".into(), label: "x".into() }]).await.is_err());
     }
 
     #[tokio::test]
