@@ -263,8 +263,12 @@ kbd { font: 500 10.5px/1 var(--sans); color: var(--muted); background: var(--pan
 .side-foot { border-top: 1px solid var(--border-soft); padding: 10px 6px 0; display: grid; gap: 1px; }
 .side-foot .trunc { max-width: 100%; }
 
-/* the top bar, under the system's title bar */
-.topbar { --ctx: transparent; height: var(--headh); flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 440px) minmax(0, 1fr);
+/* the top bar, under the system's title bar: the namespace, search in the
+   middle, the cluster. Each side keeps all it shows and search its least,
+   so a bar too narrow for them runs over its end rather than lay one over
+   another; the bar then tries a narrower fit (topbar.js), by its own width
+   as the sidebar and the Claude panel leave it, not the window's. */
+.topbar { --ctx: transparent; height: var(--headh); flex: none; display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(220px, 440px) minmax(max-content, 1fr);
   align-items: center; gap: var(--s3); padding: 0 var(--s4); border-bottom: 1px solid var(--border-soft); background: var(--bg0); }
 .topbar > :first-child { justify-self: start; }
 .topbar > :last-child { justify-self: end; }
@@ -288,9 +292,27 @@ kbd { font: 500 10.5px/1 var(--sans); color: var(--muted); background: var(--pan
 .switch-foot .check { margin: 0; }
 
 /* the command palette's button in the top bar */
-.cmdk-trigger { width: 100%; justify-content: flex-start; gap: 8px; color: var(--faint); background: var(--panel2); border-color: transparent; box-shadow: none; padding: 4px 8px 4px 10px; font-weight: 400; }
+.cmdk-trigger { width: 100%; min-width: 0; overflow: hidden; justify-content: flex-start; gap: 8px; color: var(--faint); background: var(--panel2); border-color: transparent; box-shadow: none; padding: 4px 8px 4px 10px; font-weight: 400; }
 .cmdk-trigger:hover:not(:disabled) { background: var(--panel3); color: var(--muted); }
 .cmdk-trigger .spacer { display: block; }
+.cmdk-trigger > .icon, .cmdk-trigger .cmdk-hint { flex: none; }
+.cmdk-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* a narrow, tight or tiny top bar, beside the sidebar (phones have their own, 15.) */
+@media not all and (max-width: 700px) {
+  .topbar.narrow { grid-template-columns: minmax(max-content, 1fr) minmax(140px, 440px) minmax(max-content, 1fr); }
+  .topbar.narrow .switch-label, .topbar.narrow .cmdk-trigger .cmdk-hint, .topbar.tight .switch-label { display: none; }
+  .topbar.narrow .ctx-btn { max-width: 260px; }
+  .topbar.tight { grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--s2); padding: 0 var(--s3); }
+  .topbar.tight .switcher { min-width: 0; }
+  .topbar.tight .switch { min-width: 0; max-width: min(280px, 100%); }
+  .topbar.tight .cmdk-trigger { width: 32px; height: 32px; padding: 0; justify-content: center; background: transparent; }
+  .topbar.tight .cmdk-trigger:hover:not(:disabled) { background: var(--panel2); }
+  .topbar.tight .cmdk-trigger > :not(.icon) { display: none; }
+  .topbar.tight .ctx-btn { max-width: 200px; }
+  .topbar.tiny .ctx-btn { padding: 3px; }
+  .topbar.tiny .ctx-btn .user-name, .topbar.tiny .ctx-btn .chip, .topbar.tiny .ctx-btn > .icon:last-child { display: none; }
+}
 
 /* the cluster menu, at the top right */
 .usermenu { position: relative; }
@@ -344,9 +366,8 @@ kbd { font: 500 10.5px/1 var(--sans); color: var(--muted); background: var(--pan
 
 @media (max-width: 1000px) {
   :root { --side-w: 208px; }
-  .topbar { padding: 0 var(--s3); grid-template-columns: auto minmax(120px, 1fr) auto; }
+  .topbar { padding: 0 var(--s3); }
   .content { padding-left: var(--s5); padding-right: var(--s5); }
-  .cmdk-trigger .cmdk-hint { display: none; }
 }
 /* the drawer's button and back: phones only (15.) */
 .drawer-btn, .drawer-back { display: none; }

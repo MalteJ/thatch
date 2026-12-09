@@ -55,9 +55,9 @@ export function PaletteButton() {
   usePaletteKeys(setOpen, go);
   return (
     <>
-      <button className="cmdk-trigger" onClick={() => setOpen(true)} title={`Search kinds, objects, namespaces and contexts (${MOD}+K)`}>
+      <button className="cmdk-trigger" onClick={() => setOpen(true)} title={`Search kinds, objects, namespaces and contexts (${MOD}+K)`} aria-label="Search or jump to…">
         <Icon name="search" size={14} />
-        <span>Search or jump to…</span>
+        <span className="cmdk-text">Search or jump to…</span>
         <span className="spacer" />
         {!touch && <span className="cmdk-hint"><kbd>{MOD}</kbd> <kbd>K</kbd></span>}
       </button>
