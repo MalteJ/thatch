@@ -11,7 +11,7 @@ import { load } from '../plugins.js';
 import { incompatible } from '../semver.js';
 import { pageActions, parseIndex, recommended, search, updates, whyNot } from '../marketplace.js';
 import { Glyph, Icon } from '../Icon.jsx';
-import { Ago, ArmButton, Empty, ErrBox, Tabs, useNow, useUpdate } from '../components.jsx';
+import { Ago, ArmButton, Empty, ErrBox, Tabs, touch, useNow, useUpdate } from '../components.jsx';
 import { Contributes, GrantDialog, Permissions, skillsOf } from '../plugin-host/ui/PluginSettings.jsx';
 
 // thatchVersion is this Thatch's version, read once: plugins'
@@ -203,7 +203,8 @@ function Installed({ plugins, ups, busy, run, open, update, grant }) {
             <li key={p.id} className={'plugin' + (p.enabled ? '' : ' off')}>
               <div className="plugin-main">
                 <div className="plugin-title">
-                  {p.icon && <Glyph svg={p.icon} size={18} />}
+                  {/* one without an icon of its own has the plug's: the names line up */}
+                  <Glyph svg={p.icon} name="plug" size={18} className={p.icon ? '' : 'plugin-noicon'} />
                   <strong>{p.name}</strong> <span className="mono small muted">{p.version}</span>
                   {p.publisher && <span className="small muted">by {p.publisher}</span>}
                 </div>
@@ -272,7 +273,7 @@ function Market({ market, plugins, version, ups, open }) {
     <>
       <div className="list-tools market-tools">
         <label className="search"><Icon name="search" size={14} />
-          <input placeholder="Search by name, description or API group…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></label>
+          <input placeholder="Search by name, description or API group…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus={!touch} /></label>
         <span className="spacer" />
         <IndexState market={market} />
       </div>

@@ -10,7 +10,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Glyph, Icon } from '../../Icon.jsx';
-import { BrandMark, Empty, Link } from '../../components.jsx';
+import { BrandMark, Empty, Link, touch } from '../../components.jsx';
 import { useCluster } from '../../views/cluster.jsx';
 import { openStart } from '../../views/open.js';
 import { MOD } from '../../views/CommandPalette.jsx';
@@ -62,7 +62,7 @@ export function Switcher() {
                 <span className="pswitch-title">{it.title}</span>
                 <span className="pswitch-desc small muted">{it.disabled ? 'Not granted yet' : it.description}</span>
               </span>
-              {it.shortcut && <span className="cmdk-hint"><kbd>{MOD}</kbd> <kbd>{it.shortcut}</kbd></span>}
+              {it.shortcut && !touch && <span className="cmdk-hint"><kbd>{MOD}</kbd> <kbd>{it.shortcut}</kbd></span>}
             </button>
           ))}
           <div className="menu-sep" />

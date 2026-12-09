@@ -318,7 +318,9 @@ function ServerField({ st }) {
 const STATE_WORDS = { signedOut: 'Not signed in', locked: 'Locked', ready: 'Signed in', offline: 'The server cannot be reached' };
 
 function Status({ st }) {
-  const now = useNow(30000);
+  // A sync that lands between two ticks is said as just now, not as of
+  // the last tick.
+  const now = Math.max(useNow(10000), Date.parse(st.lastSync) || 0);
   return (
     <div className="acct-status">
       <span className={'acct-avatar' + (st.state === 'ready' ? ' on' : '')}><Icon name={st.state === 'locked' ? 'lock' : 'user'} size={16} /></span>
@@ -341,7 +343,10 @@ function Status({ st }) {
 export function AccountDialog({ onClose }) {
   const st = useAccount();
   const [view, setView] = useState('home'); // home | signup | forgot | password | sessions | delete
-  const { busy, err, run } = useRun();
+  const { busy, err, setErr, run } = useRun();
+  // A sync that lands takes the error of a Sync now that failed with it.
+  const lastSync = st && st.lastSync;
+  useEffect(() => { setErr(''); }, [lastSync, setErr]);
   useEffect(() => {
     const esc = (e) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', esc);

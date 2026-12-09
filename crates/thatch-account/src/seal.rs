@@ -169,7 +169,12 @@ pub fn open_item(vault_key: &VaultKey, item_id: &str, blob: &[u8]) -> Result<Zer
 }
 
 /// A context's preferences in an item.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+///
+/// They are read as leniently as the browser reads them
+/// (src/web/kubeconfig.js `publicContext`): what is not an object is no
+/// preferences, `readOnly` is what JavaScript takes for true, and a
+/// `color` that is not a non-empty string is none.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextPrefs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -181,17 +186,68 @@ pub struct ContextPrefs {
     pub extra: Map<String, Value>,
 }
 
+impl<'de> Deserialize<'de> for ContextPrefs {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let Value::Object(mut extra) = Value::deserialize(d)? else {
+            return Ok(ContextPrefs::default());
+        };
+        let read_only = match extra.remove("readOnly") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(truthy(&v)),
+        };
+        let color = match extra.remove("color") {
+            Some(Value::String(c)) if !c.is_empty() => Some(c),
+            _ => None,
+        };
+        Ok(ContextPrefs { read_only, color, extra })
+    }
+}
+
+/// truthy is what JavaScript's `!!v` gives.
+fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(_) | Value::Object(_) => true,
+    }
+}
+
+/// prefs_or_none reads an item's `prefs`: `null`, or anything that is not
+/// an object, is no preferences, as in the browser.
+fn prefs_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<String, ContextPrefs>, D::Error> {
+    let Value::Object(m) = Value::deserialize(d)? else {
+        return Ok(BTreeMap::new());
+    };
+    m.into_iter().map(|(k, v)| ContextPrefs::deserialize(v).map(|p| (k, p)).map_err(serde::de::Error::custom)).collect()
+}
+
+/// string_or_empty reads a string that may be missing, `null` or of
+/// another type: then it is empty.
+fn string_or_empty<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::String(s) => s,
+        _ => String::new(),
+    })
+}
+
 /// An item's plaintext: one kubeconfig of the account, with its label and
 /// its contexts' preferences.
+///
+/// Only `v`, `label` and `kubeconfig` must be there, as for the browser
+/// (src/account/crypto.js `openItemJson`); the rest is read leniently, so
+/// an item the browser opens opens here too.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
     pub v: u32,
     pub label: String,
     pub kubeconfig: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "prefs_or_none")]
     pub prefs: BTreeMap<String, ContextPrefs>,
-    /// RFC 3339.
+    /// RFC 3339; empty when the item has none, and then not written.
+    #[serde(default, deserialize_with = "string_or_empty", skip_serializing_if = "String::is_empty")]
     pub created_at: String,
     /// Fields a newer Thatch wrote, kept when the item is rewritten.
     #[serde(flatten)]
@@ -381,6 +437,47 @@ mod tests {
         assert_eq!(back, item);
         let again: Value = serde_json::to_value(&back).unwrap();
         assert_eq!(again, serde_json::from_str::<Value>(json).unwrap());
+    }
+
+    #[test]
+    fn an_item_reads_as_leniently_as_in_the_browser() {
+        // What the browser's openItemJson takes: no createdAt, prefs null.
+        for json in [
+            r#"{"v":1,"label":"no-created","kubeconfig":"k","prefs":{}}"#,
+            r#"{"v":1,"label":"no-created","kubeconfig":"k","prefs":null}"#,
+            r#"{"v":1,"label":"no-created","kubeconfig":"k","createdAt":null}"#,
+        ] {
+            let blob = seal_item(&key(5), ID, json.as_bytes()).unwrap();
+            let item = Item::open(&key(5), ID, &blob).unwrap_or_else(|e| panic!("{json}: {e}"));
+            assert_eq!((item.label.as_str(), item.created_at.as_str()), ("no-created", ""));
+            assert!(item.prefs.is_empty());
+            // rewritten, it gains no createdAt it did not have
+            assert!(serde_json::to_value(&item).unwrap().get("createdAt").is_none());
+        }
+        // A context's preferences of an odd shape, as the browser reads them;
+        // fields it does not know are kept.
+        let json = r##"{"v":1,"label":"l","kubeconfig":"k","createdAt":"2026-12-09T10:00:00Z","prefs":{
+            "a":{"readOnly":1,"color":"#5fcf8e","xFuturePref":"keep-me-pref"},
+            "b":{"readOnly":null,"color":7},
+            "c":{"readOnly":"","color":""},
+            "d":null,
+            "e":"x"}}"##;
+        let blob = seal_item(&key(5), ID, json.as_bytes()).unwrap();
+        let item = Item::open(&key(5), ID, &blob).unwrap();
+        let a = &item.prefs["a"];
+        assert_eq!((a.read_only, a.color.as_deref()), (Some(true), Some("#5fcf8e")));
+        assert_eq!(a.extra["xFuturePref"], "keep-me-pref");
+        assert_eq!(item.prefs["b"], ContextPrefs::default());
+        assert_eq!((item.prefs["c"].read_only, item.prefs["c"].color.as_deref()), (Some(false), None));
+        assert_eq!(item.prefs["d"], ContextPrefs::default());
+        assert_eq!(item.prefs["e"], ContextPrefs::default());
+        let back = Item::open(&key(5), ID, &item.seal(&key(5), ID).unwrap()).unwrap();
+        assert_eq!(back, item);
+        // Without v, label or kubeconfig it is not an item, there neither.
+        for json in [r#"{"label":"l","kubeconfig":"k"}"#, r#"{"v":1,"kubeconfig":"k"}"#, r#"{"v":1,"label":"l"}"#] {
+            let blob = seal_item(&key(5), ID, json.as_bytes()).unwrap();
+            assert!(matches!(Item::open(&key(5), ID, &blob), Err(CryptoError::ItemJson(_))), "{json}");
+        }
     }
 
     #[test]

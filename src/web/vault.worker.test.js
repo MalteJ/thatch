@@ -60,7 +60,7 @@ function makeServer() {
   const accounts = new Map();
   const sessions = new Map();
   const srv = {
-    cookie: null, down: false, log: [], contextsOpened: [], hold: null, failOpen: null,
+    cookie: null, down: false, log: [], contextsOpened: [], hold: null, failOpen: null, wrongPassword: false,
     account(email) {
       const a = { id: `acc-${email}`, email, vk: C.newVaultKey(), items: new Map(), revision: 0 };
       accounts.set(email, a);
@@ -106,6 +106,10 @@ function makeServer() {
     }
     if (method === 'POST' && url.pathname === '/v1/signout') { sessions.delete(s.id); srv.cookie = null; return json(204, null); }
     if (method === 'DELETE' && url.pathname.startsWith('/v1/sessions/')) { sessions.delete(decodeURIComponent(url.pathname.split('/').pop())); return json(204, null); }
+    // A wrong password is the server's 403 (spec §3), not a 401.
+    const wrong = () => json(403, { error: 'forbidden', message: 'The password is wrong.' });
+    if (method === 'POST' && url.pathname === '/v1/password') return srv.wrongPassword ? wrong() : json(204, null);
+    if (method === 'DELETE' && url.pathname === '/v1/account' && srv.wrongPassword) return wrong();
     if (method === 'DELETE' && url.pathname === '/v1/account') {
       for (const [id, x] of sessions) if (x.account === a) sessions.delete(id);
       accounts.delete(a.email);
@@ -494,5 +498,89 @@ describe('deleting the account', () => {
     expect(s.reason).toBe('deleted');
     await until(() => heard.some((m) => m.type === 'signedOut'), 'the broadcast');
     expect(heard.find((m) => m.type === 'signedOut')).toEqual({ type: 'signedOut', session: a1, reason: 'deleted' });
+  });
+});
+
+describe('a wrong password', () => {
+  it('is the server\'s 403: said as such, and the session stays', async () => {
+    const A = srv.account('a@example.org');
+    signedInAs(A);
+    const w = await boot();
+    srv.wrongPassword = true;
+    const e1 = await w.call('changePassword', 'not the password', 'a new long enough password').catch((x) => x);
+    expect(e1.status).toBe(403);
+    expect(e1.message).toBe('The current password is not right.');
+    const e2 = await w.call('deleteAccount', 'not the password').catch((x) => x);
+    expect(e2.status).toBe(403);
+    expect(e2.message).toBe('The password is not right.');
+    expect((await w.status()).state).toBe('ready');
+  });
+});
+
+describe('a context\'s preferences', () => {
+  it('leave readOnly out when it is off, as the desktop does, and keep what else is there', async () => {
+    const A = srv.account('a@example.org');
+    const id = C.newItemId();
+    await srv.put(A, id, C.newItem({ label: 'a', kubeconfig: KC(), prefs: { one: { readOnly: true, color: '#e5484d', xFuturePref: 'keep-me' } } }));
+    signedInAs(A);
+    const w = await boot();
+    const stored = async () => (await C.openItemJson(A.vk, id, C.fromB64(A.items.get(id).blob))).prefs.one;
+    await w.call('setPrefs', 'one', { readOnly: false });
+    expect(await stored()).toEqual({ color: '#e5484d', xFuturePref: 'keep-me' });
+    await w.call('setPrefs', 'one', { readOnly: true });
+    expect(await stored()).toEqual({ color: '#e5484d', xFuturePref: 'keep-me', readOnly: true });
+  });
+
+  it('leave no entry for a context with none left, as the desktop does', async () => {
+    const A = srv.account('a@example.org');
+    const id = C.newItemId();
+    await srv.put(A, id, C.newItem({ label: 'a', kubeconfig: KC(), prefs: { one: { readOnly: true } } }));
+    signedInAs(A);
+    const w = await boot();
+    await w.call('setPrefs', 'one', { readOnly: false });
+    expect((await C.openItemJson(A.vk, id, C.fromB64(A.items.get(id).blob))).prefs).toEqual({});
+  });
+});
+
+describe('a sync that failed while the server was away', () => {
+  it('leaves its error only until the browser is back online', async () => {
+    const on = {};
+    vi.stubGlobal('addEventListener', (type, fn) => { on[type] = fn; });
+    const A = srv.account('a@example.org');
+    signedInAs(A);
+    const w = await boot();
+    const first = (await w.status()).lastSync;
+    srv.down = true;
+    later(60e3);
+    await expect(w.call('sync')).rejects.toThrow('The server cannot be reached.');
+    expect((await w.status()).error).toBe('The server cannot be reached.');
+    srv.down = false;
+    on.online();
+    await until(async () => (await w.status()).error === null, 'the error to go');
+    const s = await w.status();
+    expect(s.state).toBe('ready');
+    expect(Date.parse(s.lastSync)).toBeGreaterThan(Date.parse(first));
+  });
+
+  it('goes when a later write gets through, and is asked again without online', async () => {
+    const A = srv.account('a@example.org');
+    await srv.put(A, C.newItemId(), C.newItem({ label: 'a', kubeconfig: KC() }));
+    signedInAs(A);
+    const w = await boot();
+    srv.down = true;
+    await w.call('sync').catch(() => {});
+    expect((await w.status()).error).toBe('The server cannot be reached.');
+    srv.down = false;
+    later(11e3);
+    await w.call('setPrefs', 'one', { color: '#5fcf8e' });
+    expect((await w.status()).error).toBe(null);
+    // and with no write, the retry every 20 s syncs again
+    srv.down = true;
+    await w.call('sync').catch(() => {});
+    srv.down = false;
+    const n = srv.log.length;
+    vi.advanceTimersByTime(20e3);
+    await until(async () => (await w.status()).error === null, 'the retry');
+    expect(srv.log.slice(n).some((l) => l.startsWith('GET /v1/vault?'))).toBe(true);
   });
 });

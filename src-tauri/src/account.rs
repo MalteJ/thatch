@@ -67,7 +67,7 @@ const FULL_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 const MAX_BLOB: usize = 1 << 20;
 const MAX_ITEMS: usize = 200;
 
-const ENDED: &str = "The account's session ended: the password was changed or the account was reset elsewhere, or the session was ended. \
+const ENDED: &str = "The account's session ended: the password was changed, the account was reset or deleted, or the session was ended on another device. \
 Sign in again; the account's kubeconfigs come back then.";
 
 // --- The keychain ---------------------------------------------------------

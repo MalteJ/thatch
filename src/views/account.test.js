@@ -32,7 +32,7 @@ describe('the account in the browser', () => {
   });
 
   it('says why the person was signed out', () => {
-    const ended = html(A.SignedOut, { st: { state: 'signedOut', reason: 'ended', notice: 'Your session ended: the password was changed or the account was reset, or the session was ended on another device. Sign in again.' } });
+    const ended = html(A.SignedOut, { st: { state: 'signedOut', reason: 'ended', notice: 'Your session ended: the password was changed, the account was reset or deleted, or the session was ended on another device. Sign in again.' } });
     expect(text(ended)).toContain('Your session ended');
     expect(ended).toContain('role="status"');
     const deleted = html(A.SignedOut, { st: { state: 'signedOut', reason: 'deleted', notice: 'The account was deleted.' } });

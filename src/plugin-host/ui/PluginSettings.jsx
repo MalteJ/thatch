@@ -48,7 +48,7 @@ function SkillNote({ skills }) {
   if (!skills || !skills.length) return null;
   return (
     <li className="note" title="Text only: how to operate its objects. It reads and changes nothing by itself.">
-      <Icon name="book" size={12} /> brings a skill for Claude{skills.length > 1 ? ` (${skills.map((s) => s.id).join(', ')})` : ''}
+      <Icon name="book" size={12} /> <span className="perms-what">brings a skill for Claude{skills.length > 1 ? ` (${skills.map((s) => s.id).join(', ')})` : ''}</span>
     </li>
   );
 }
@@ -71,7 +71,7 @@ export function Permissions({ declared, granted, marks = true, skills = [] }) {
     <ul className="perms">
       {all.map((w) => (
         <li key={w} className={!marks ? 'asked' : pend.has(w) ? 'pending' : 'granted'}>
-          <Icon name={!marks ? 'arrowRight' : pend.has(w) ? 'alert' : 'check'} size={12} /> {w}
+          <Icon name={!marks ? 'arrowRight' : pend.has(w) ? 'alert' : 'check'} size={12} /> <span className="perms-what">{w}</span>
           {marks && pend.has(w) && <span className="chip">not granted</span>}
         </li>
       ))}

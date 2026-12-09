@@ -78,6 +78,9 @@ document.addEventListener('visibilitychange', () => {
   if (lastStatus.state === 'ready') call('sync').catch(() => {});
   else if (lastStatus.state === 'offline') call('retry').catch(() => {});
 });
+// The connection is back: the worker asks again at once, rather than at
+// its next retry.
+window.addEventListener('online', () => { call('online').catch(() => {}); });
 
 // --- this tab's context --------------------------------------------------------
 

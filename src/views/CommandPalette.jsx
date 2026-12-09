@@ -4,6 +4,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { thatch } from '../bridge.js';
 import { Icon } from '../Icon.jsx';
+import { touch } from '../components.jsx';
 import { rank } from '../fuzzy.js';
 import { listable, byResource, kindKey } from '../kinds.js';
 import { listPath } from '../routes.js';
@@ -21,8 +22,6 @@ const GO_OF = Object.fromEntries(Object.entries(GO).map(([k, v]) => [v.join('/')
 const PER_GROUP = 7;
 const isTyping = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
 export const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl';
-// A touch screen has no keys to show: the palette leaves its shortcuts out.
-const touch = typeof matchMedia === 'function' && matchMedia('(hover: none)').matches;
 
 // usePaletteKeys opens the palette on Ctrl/Cmd-K, and goes to a kind on
 // g and a letter.
@@ -107,7 +106,7 @@ export function CommandPalette({ onClose }) {
       { id: 'a:plugins', label: 'Plugins…', hint: 'settings', icon: 'plug', keys: ['Plugins', 'settings'], run: () => window.dispatchEvent(new CustomEvent('thatch:plugins')) },
       // The Claude Agent is the desktop app's (docs/web.md).
       ...(thatch.web ? [] : [
-        { id: 'a:claude', label: 'Claude: Open the Claude Agent', hint: `${MOD}+J`, icon: 'message', keys: ['Claude Agent', 'claude ask chat ai assistant'], run: () => openClaude() },
+        { id: 'a:claude', label: 'Claude: Open the Claude Agent', hint: touch ? undefined : `${MOD}+J`, icon: 'message', keys: ['Claude Agent', 'claude ask chat ai assistant'], run: () => openClaude() },
         ...(currentSubject() ? [(() => {
           const { kind, obj } = currentSubject();
           return { id: 'a:claude-ask', label: `Claude: Ask about ${obj.metadata.name}`, hint: kind.kind, icon: 'message', keys: [`Claude ask ${obj.metadata.name}`, 'claude explain this'], run: () => openClaude({ ask: questions.about(kind, obj) }) };
