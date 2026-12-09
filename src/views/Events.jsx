@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { kube } from '../kube.js';
+import { aborted, kube } from '../kube.js';
 import { callOf, callSpecs, eventCount, eventTime } from '../timeline.js';
 import { ago, zulu } from '../format.js';
 import { Icon } from '../Icon.jsx';
@@ -32,6 +32,8 @@ export function useObjectEvents(kind, obj) {
     if (!uid) return undefined;
     let alive = true;
     let stop = () => {};
+    // The events of an object no longer shown are not read to their end.
+    const ctl = new AbortController();
     const byId = new Map();
     const publish = () => alive && setEvents([...byId.values()].sort(newestFirst));
     const mine = (e) => {
@@ -51,7 +53,7 @@ export function useObjectEvents(kind, obj) {
       for (const path of paths) {
         for (const fieldSelector of selectors) {
           try {
-            const items = await kube.list(path, { fieldSelector });
+            const items = await kube.list(path, { fieldSelector, signal: ctl.signal });
             const got = items.filter(mine);
             if (got.length || fieldSelector === selectors.at(-1)) return { path, fieldSelector, items: got, rv: items.resourceVersion };
           } catch (e) {
@@ -80,11 +82,11 @@ export function useObjectEvents(kind, obj) {
         publish();
       }, { resourceVersion: r.rv, query: { fieldSelector: r.fieldSelector }, relist: async () => (await load()).rv });
     }, (e) => {
-      if (!alive) return;
+      if (!alive || aborted(e)) return;
       setErr(e.status === 403 ? 'Your user may not list the events here.' : e.message);
       setEvents([]);
     });
-    return () => { alive = false; stop(); };
+    return () => { alive = false; ctl.abort(); stop(); };
   }, [uid, ns, name, kind.kind]);
 
   return [events, err];

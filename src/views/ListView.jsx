@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { kube, pathOf } from '../kube.js';
+import { aborted, kube, pathOf } from '../kube.js';
 import { ageOf, applyEvent, cellText, columns, rowTone, rowUid, sortRows, statusColumn } from '../tables.js';
 import { profileFor } from '../profiles/index.js';
 import { objectPath } from '../routes.js';
@@ -29,8 +29,10 @@ export function useTable(kind, ns, labelSelector) {
   useEffect(() => {
     let alive = true;
     let stop = () => {};
+    // A list no longer shown is not read to its end.
+    const ctl = new AbortController();
     const first = async () => {
-      const t = await kube.table(path, { limit: PAGE, labelSelector, includeObject });
+      const t = await kube.table(path, { limit: PAGE, labelSelector, includeObject, signal: ctl.signal });
       const seen = Date.now();
       (t.rows || []).forEach((r) => { r.seen = seen; });
       contRef.current = (t.metadata && t.metadata.continue) || '';
@@ -50,8 +52,8 @@ export function useTable(kind, ns, labelSelector) {
         onState: (live) => alive && setState((s) => ({ ...s, live })),
         onError: (e) => alive && e.status === 403 && setState((s) => ({ ...s, live: 'denied' })),
       });
-    }, (e) => alive && setState((s) => ({ ...s, err: e, rows: [] })));
-    return () => { alive = false; stop(); };
+    }, (e) => alive && !aborted(e) && setState((s) => ({ ...s, err: e, rows: [] })));
+    return () => { alive = false; ctl.abort(); stop(); };
   }, [path, labelSelector, includeObject]);
 
   const more = useCallback(async () => {

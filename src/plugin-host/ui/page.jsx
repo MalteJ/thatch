@@ -8,7 +8,7 @@
 // what it gives, or its own page for a kind no plugin lays out.
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { kube, pathOf } from '../../kube.js';
+import { aborted, kube, pathOf } from '../../kube.js';
 import { objectPath } from '../../routes.js';
 import { fmtDate } from '../../format.js';
 import { Icon } from '../../Icon.jsx';
@@ -49,6 +49,9 @@ export function useRelations(decl, obj) {
   useEffect(() => {
     if (!obj || !rels.length) { setFound([]); return undefined; }
     let alive = true;
+    // The object changed, or its page went: the lists of its last version
+    // are not read to their end.
+    const ctl = new AbortController();
     const ctx = { object: obj, ns: obj.metadata.namespace || '' };
     Promise.all(rels.map(async (rel) => {
       const k = servedKind(kinds, rel.target);
@@ -64,15 +67,17 @@ export function useRelations(decl, obj) {
         const items = await kube.list(pathOf(k, ns), {
           labelSelector: rel.selector ? renderText(rel.selector, ctx) : undefined,
           fieldSelector: rel.fieldSelector ? renderText(rel.fieldSelector, ctx) : undefined,
+          signal: ctl.signal,
         });
         let hits = rel.refersBack ? items.filter((o) => allOf(o, rel.refersBack).flatMap((v) => (Array.isArray(v) ? v : [v])).some((v) => v === obj.metadata.name)) : items;
         if (rel.where) hits = hits.filter((o) => holds(rel.where, o));
         return { rel, kind: k, items: hits.map((o) => ({ ...link(o.metadata.name, o.metadata.namespace || ''), obj: o })) };
       } catch (e) {
+        if (aborted(e)) throw e;
         return { rel, kind: k, items: [], err: e.status === 403 ? 'your user may not list them' : e.message };
       }
-    })).then((r) => alive && setFound(r));
-    return () => { alive = false; };
+    })).then((r) => alive && setFound(r), () => {});
+    return () => { alive = false; ctl.abort(); };
   }, [key, decl]); // eslint-disable-line react-hooks/exhaustive-deps
   return found;
 }

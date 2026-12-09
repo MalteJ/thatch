@@ -49,6 +49,11 @@ export function errorOf(status, text) {
 
 const ok = (status) => status >= 200 && status < 300;
 
+// aborted says whether an error is a request's own signal ending it: a
+// view that went away, or a request that a newer one replaced. It is no
+// error to show.
+export const aborted = (e) => !!e && e.name === 'AbortError';
+
 // call makes one request and returns its body, parsed as JSON, or throws
 // an ApiError.
 async function call(path, { method = 'GET', accept = 'application/json', body, contentType, query: q, signal } = {}) {
