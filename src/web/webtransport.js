@@ -6,7 +6,8 @@
 // /kube/<contextId>/<path>, with the header X-Thatch; the server adds the
 // context's credentials, which the page never has. Streams (watches, logs
 // that follow) are read from fetch's ReadableStream. The contract is the
-// desktop's: { status, contentType, text }, and onStart / onChunk.
+// desktop's: { status, contentType, text }, and onStart / onChunk; an
+// answer with Retry-After has it as retryAfter too.
 //
 // An open context ends on the server (30 minutes unused, 12 hours, a
 // restart): its id then answers the server's own 404. The context is then
@@ -115,8 +116,11 @@ export async function request(req) {
       ct = res.headers.get('content-type') || '';
     }
     const e2 = serverError(ct, text);
-    if (e2) return asStatus(res.status, e2);
-    return { status: res.status, contentType: ct, text };
+    const out = e2 ? asStatus(res.status, e2) : { status: res.status, contentType: ct, text };
+    // A busy server (429) says when to ask again; connect.js waits so long.
+    const after = res.headers.get('retry-after');
+    if (after) out.retryAfter = after;
+    return out;
   } catch (e) {
     if (isAbort(e)) throw e;
     if (e && e.status === 400) return status(400, e.message, 'BadRequest');

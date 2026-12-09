@@ -7,26 +7,31 @@
 // person granted (relay.js's refusedWhy), as its frame's requests are.
 
 import { useEffect, useMemo, useState } from 'react';
-import { kube, pathOf } from '../../kube.js';
+import { aborted, kube, pathOf } from '../../kube.js';
 import { refusedWhy } from '../relay.js';
 import { holds } from '../predicate.js';
 
 const uidOf = (o) => o.metadata.uid || `${o.metadata.namespace}/${o.metadata.name}`;
 const subs = new Map(); // key → { items: Map, state, listeners: Set, stop }
+export const LINGER = 3000; // ms a query is kept after its last reader
 
-function subscribe(key, path, q, listener) {
+// subscribe reads a query's objects for listener, which gets { items,
+// err } at once and on each change; it returns the end of it.
+export function subscribe(key, path, q, listener) {
   let s = subs.get(key);
   if (!s) {
     s = { items: new Map(), state: { items: null, err: null }, listeners: new Set(), stop: () => {} };
     subs.set(key, s);
     const sub = s;
     let alive = true;
+    // A query no one reads any more is not read to its end.
+    const ctl = new AbortController();
     const publish = () => {
       sub.state = { items: [...sub.items.values()], err: null };
       for (const l of sub.listeners) l(sub.state);
     };
     const first = async () => {
-      const items = await kube.list(path, q);
+      const items = await kube.list(path, { ...q, signal: ctl.signal });
       sub.items.clear();
       for (const o of items) sub.items.set(uidOf(o), o);
       publish();
@@ -41,20 +46,22 @@ function subscribe(key, path, q, listener) {
         publish();
       }, { resourceVersion: rv, relist: first, query: q });
     }, (e) => {
-      if (!alive) return;
+      if (!alive || aborted(e)) return;
       sub.state = { items: [], err: e };
       for (const l of sub.listeners) l(sub.state);
     });
-    s.stop = () => { alive = false; stopWatch(); };
+    s.stop = () => { alive = false; ctl.abort(); stopWatch(); };
   }
   s.listeners.add(listener);
   listener(s.state);
   return () => {
     s.listeners.delete(listener);
-    // Kept a little, for the next page that reads the same.
+    // Kept a little, for the next page that reads the same: a watch
+    // counts against the account's requests on the Thatch server, so not
+    // for long.
     setTimeout(() => {
       if (!s.listeners.size && subs.get(key) === s) { s.stop(); subs.delete(key); }
-    }, 15000);
+    }, LINGER);
   };
 }
 

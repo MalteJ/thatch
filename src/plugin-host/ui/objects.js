@@ -7,7 +7,7 @@
 // (Secrets: never their values).
 
 import { useEffect, useState } from 'react';
-import { kube, pathOf } from '../../kube.js';
+import { aborted, kube, pathOf } from '../../kube.js';
 import { applyEvent, rowUid } from '../../tables.js';
 
 const uidOf = (o) => o.metadata.uid || `${o.metadata.namespace}/${o.metadata.name}`;
@@ -20,10 +20,12 @@ export function useObjects(kind, ns, { labelSelector, fieldSelector, enabled = t
     if (!path || !enabled) return undefined;
     let alive = true;
     let stop = () => {};
+    // A list no longer shown is not read to its end.
+    const ctl = new AbortController();
     const by = new Map();
     const publish = () => alive && setState((s) => ({ ...s, items: [...by.values()], err: null }));
     const first = async () => {
-      const items = await kube.list(path, { labelSelector, fieldSelector });
+      const items = await kube.list(path, { labelSelector, fieldSelector, signal: ctl.signal });
       by.clear();
       for (const o of items) by.set(uidOf(o), o);
       publish();
@@ -40,8 +42,8 @@ export function useObjects(kind, ns, { labelSelector, fieldSelector, enabled = t
         resourceVersion: rv, relist: first, query: { labelSelector, fieldSelector },
         onState: (live) => alive && setState((s) => ({ ...s, live })),
       });
-    }, (e) => alive && setState({ items: [], err: e, live: '' }));
-    return () => { alive = false; stop(); };
+    }, (e) => alive && !aborted(e) && setState({ items: [], err: e, live: '' }));
+    return () => { alive = false; ctl.abort(); stop(); };
   }, [path, labelSelector, fieldSelector, enabled]);
   return state;
 }
@@ -55,8 +57,9 @@ export function useTableRows(kind, ns, { labelSelector, fieldSelector, enabled =
     if (!path || !enabled) return undefined;
     let alive = true;
     let stop = () => {};
+    const ctl = new AbortController();
     const first = async () => {
-      const t = await kube.table(path, { labelSelector, fieldSelector, includeObject });
+      const t = await kube.table(path, { labelSelector, fieldSelector, includeObject, signal: ctl.signal });
       const seen = Date.now();
       (t.rows || []).forEach((r) => { r.seen = seen; });
       if (alive) setState((s) => ({ ...s, table: t, rows: t.rows || [], err: null }));
@@ -74,8 +77,8 @@ export function useTableRows(kind, ns, { labelSelector, fieldSelector, enabled =
         resourceVersion: rv, table: true, relist: first, query: { labelSelector, fieldSelector, includeObject },
         onState: (live) => alive && setState((s) => ({ ...s, live })),
       });
-    }, (e) => alive && setState({ table: null, rows: [], err: e, live: '' }));
-    return () => { alive = false; stop(); };
+    }, (e) => alive && !aborted(e) && setState({ table: null, rows: [], err: e, live: '' }));
+    return () => { alive = false; ctl.abort(); stop(); };
   }, [path, labelSelector, fieldSelector, enabled, includeObject]);
   return state;
 }

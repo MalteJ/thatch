@@ -44,6 +44,7 @@ export function ContextApp({ context }) {
   const [lines, setLines] = useState([]);
   const [info, setInfo] = useState(null); // the context's entry in ContextsState
   const [attempt, setAttempt] = useState(0);
+  const [asking, setAsking] = useState(0); // the attempt connect is at, when asked to wait (web)
 
   useEffect(() => {
     document.title = `${context} · Thatch`;
@@ -55,13 +56,15 @@ export function ContextApp({ context }) {
     let alive = true;
     setConn(null);
     setLines([]);
+    setAsking(0);
     const off = thatch.onExecOutput(({ text }) => alive && setLines((l) => [...l, text].slice(-200)));
-    thatch.connect().then((c) => alive && setConn(c), (e) => alive && setConn({ ok: false, kind: 'config', error: e.message || String(e) }));
+    // The desktop takes no argument, and is never asked to wait.
+    thatch.connect({ onBusy: (n) => alive && setAsking(n) }).then((c) => alive && setConn(c), (e) => alive && setConn({ ok: false, kind: 'config', error: e.message || String(e) }));
     return () => { alive = false; off && off(); };
   }, [attempt]);
 
   if (!conn || !conn.ok) {
-    return <Connecting context={context} info={info} conn={conn} lines={lines} retry={() => setAttempt((n) => n + 1)} />;
+    return <Connecting context={context} info={info} conn={conn} lines={lines} asking={asking} retry={() => setAttempt((n) => n + 1)} />;
   }
   return <Cluster context={context} info={info} conn={conn} />;
 }
@@ -71,6 +74,10 @@ const KIND_TITLE = {
   unauthorized: 'The cluster does not accept the credentials',
   exec: 'The exec plugin failed',
   config: 'The kubeconfig cannot be used',
+  // In the browser only (connect.js): the Thatch server runs as many of
+  // the account's requests as it may; or a server asks to wait.
+  busy: 'The Thatch server is busy for your account',
+  limited: 'Too many requests for now',
 };
 
 const KIND_HINT = {
@@ -78,6 +85,8 @@ const KIND_HINT = {
   unauthorized: 'The token or certificate may have expired. Sign in again with the tool that made the kubeconfig.',
   exec: 'Thatch runs the plugin as kubectl does. Check that it is installed and on your PATH, and what it wrote below.',
   config: 'The context, its cluster or its user may be missing or incomplete in the kubeconfig.',
+  busy: 'All your Thatch tabs count together: their open contexts, requests, watches and log streams. Close some views or tabs, then try again.',
+  limited: 'The message above says who asks to wait, and how long. Then try again.',
 };
 
 // Linked makes the URLs in an exec plugin's line clickable: they open in
@@ -89,7 +98,7 @@ function Linked({ text }) {
     : <React.Fragment key={i}>{p}</React.Fragment>));
 }
 
-function Connecting({ context, info, conn, lines, retry }) {
+export function Connecting({ context, info, conn, lines, asking = 0, retry }) {
   const failed = conn && !conn.ok;
   const prompt = useOidcPrompt();
   // A context the browser does not open says so, and that the desktop does.
@@ -108,9 +117,11 @@ function Connecting({ context, info, conn, lines, retry }) {
         {!failed && (
           <div className="connecting">
             <span className="spinner" />
+            {/* asking comes after the sign-in: the context is open then. */}
             <span>{prompt ? <>Signing in at <span className="mono">{prompt.host}</span>…</>
-              : info && info.oidcIssuer ? 'Signing in…'
-                : info && info.exec ? <>Signing in with <span className="mono">{info.execCommand || 'the exec plugin'}</span>…</> : 'Connecting…'}</span>
+              : asking ? `The server asks to wait. Connecting, attempt ${asking}…`
+                : info && info.oidcIssuer ? 'Signing in…'
+                  : info && info.exec ? <>Signing in with <span className="mono">{info.execCommand || 'the exec plugin'}</span>…</> : 'Connecting…'}</span>
           </div>
         )}
         {!failed && prompt && <OidcSignIn prompt={prompt} />}
