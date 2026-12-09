@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Malte Janduda
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "thatch-account"
+description = "A Thatch account: the keys a password gives, sealed kubeconfigs, and the server's API"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+argon2 = "0.5"
+hkdf = "0.12"
+sha2 = "0.10"
+chacha20poly1305 = "0.10"
+getrandom = "0.3"
+base64 = "0.22"
+unicode-normalization = "0.1"
+zeroize = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
