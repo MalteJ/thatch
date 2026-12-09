@@ -38,6 +38,19 @@ updates itself from then on: it offers a new version when it starts.
   This is needed once: updates that Thatch installs itself open
   without asking.
 
+### An account, and Thatch in the browser
+
+Since 0.5, a Thatch account, optional, keeps your kubeconfigs on the
+Thatch server, sealed with a key from your password that the server
+never sees. Sign in from the start view of the app to have them on every
+computer. At [cloud.thatch2000.de](https://cloud.thatch2000.de) the same
+Thatch runs in a browser and on phones, where it installs as an app.
+There the server opens your clusters for you while you use them;
+contexts that need an exec plugin open in the desktop app only. Forget
+the password and the account can only be reset, empty: nobody can bring
+its kubeconfigs back. See [ADR 0013](docs/adr/0013-an-account-and-thatch-in-the-browser.md)
+and [docs/web.md](docs/web.md).
+
 ## The decisions
 
 | ADR | What it decides |
@@ -52,6 +65,9 @@ updates itself from then on: it offers a new version when it starts.
 | [0008](docs/adr/0008-a-plugin-brings-an-applications-meaning.md) | A plugin brings an application's meaning: perspectives, pages, guided actions; FeOS is the first |
 | [0009](docs/adr/0009-releases-and-updates.md) | Windows first; released on GitHub, updated by itself, a site on GitHub Pages |
 | [0010](docs/adr/0010-plugins-are-found-in-a-marketplace.md) | Plugins are found in a marketplace: a catalogue on GitHub ([thatch-plugins](https://github.com/thatch2000/thatch-plugins)) |
+| [0011](docs/adr/0011-a-plugin-can-bring-a-perspective-of-its-own.md) | A plugin can bring a perspective of its own |
+| [0012](docs/adr/0012-claude-reaches-clusters-through-thatch-never-past-it.md) | Claude reaches clusters through Thatch, never past it |
+| [0013](docs/adr/0013-an-account-and-thatch-in-the-browser.md) | An account, whose vault the server cannot read, and Thatch in the browser |
 
 ## Where it comes from
 
