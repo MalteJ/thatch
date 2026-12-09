@@ -1,6 +1,6 @@
 # ADR 0001: What we build: a desktop app for any Kubernetes cluster
 
-**Status:** Proposed · **Date:** 2026-12-08
+**Status:** Proposed · **Date:** 2026-12-08 · Amended by ADR 0013
 
 Thatch is a desktop app, for Windows first and Linux and macOS after
 (ADR 0009), that shows and

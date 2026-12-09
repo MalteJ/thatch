@@ -1,6 +1,6 @@
 # ADR 0003: The kubeconfig is the sign-in
 
-**Status:** Proposed · **Date:** 2026-12-08
+**Status:** Proposed · **Date:** 2026-12-08 · Amended by ADR 0013
 
 Thatch signs in with kubeconfigs and nothing else.
 
