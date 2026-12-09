@@ -5,6 +5,7 @@
 // about this", and, for a pod whose containers fail, "Why does it crash?".
 
 import React, { useEffect } from 'react';
+import { thatch } from '../../bridge.js';
 import { Icon } from '../../Icon.jsx';
 import { askClaude, crashing, questions, setSubject } from './dock.js';
 
@@ -15,7 +16,8 @@ export function AskButtons({ kind, obj }) {
     setSubject({ kind, obj });
     return () => setSubject(null);
   }, [uid]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!obj) return null;
+  // The browser has no Claude Agent: it runs in the desktop app.
+  if (!obj || thatch.web) return null;
   return (
     <>
       {crashing(kind, obj) && (

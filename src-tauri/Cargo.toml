@@ -23,6 +23,7 @@ tauri-build = { version = "2.8", features = [] }
 thatch-kube = { path = "../crates/thatch-kube" }
 thatch-plugins = { path = "../crates/thatch-plugins" }
 thatch-agent = { path = "../crates/thatch-agent" }
+thatch-account = { path = "../crates/thatch-account" }
 tauri = { version = "2.13", features = [] }
 tauri-plugin-single-instance = "2.5"
 tauri-plugin-dialog = "2.9"
@@ -37,9 +38,14 @@ url = "2"
 # The marketplace's index and packages (marketplace.rs): rustls with the
 # provider thatch-kube installs (ring), no cookies.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+# The account (account.rs): its session and vault key in the OS keychain,
+# the same keyring thatch-kube's vault uses.
+keyring = "4.2"
+zeroize = "1"
 
 [dev-dependencies]
 tempfile = "3"
+thatch-account = { path = "../crates/thatch-account", features = ["mock"] }
 
 # On Linux the plugin frames' scheme is made CORS-enabled in WebKitGTK, so
 # that a sandboxed frame loads its module scripts (plugin_host.rs). The

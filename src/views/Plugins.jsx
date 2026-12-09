@@ -79,7 +79,42 @@ const canonical = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object'
 // on a tab, or on a marketplace plugin's page.
 // onInstalled(manifest), when given, hears of a plugin installed, or
 // granted, for the first time: the window then shows what it brings.
-export function PluginsDialog({ onClose, groups = null, tab: firstTab = 'installed', focus = null, onInstalled = null }) {
+export function PluginsDialog(props) {
+  return thatch.web ? <BrowserPlugins {...props} /> : <DesktopPlugins {...props} />;
+}
+
+// BrowserPlugins is the plugins' dialog in the browser (docs/web.md):
+// plugins come there later; their frames are to run in sandboxes of their
+// own, never beside the credentials.
+function BrowserPlugins({ onClose, focus = null, tab: firstTab = 'installed' }) {
+  const [tab, setTab] = useState(focus ? 'marketplace' : firstTab === 'recommended' ? 'marketplace' : firstTab);
+  useEffect(() => {
+    const esc = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', esc);
+    return () => document.removeEventListener('keydown', esc);
+  }, [onClose]);
+  return (
+    <div className="dialog-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="dialog plugins-dialog" role="dialog" aria-label="Plugins">
+        <div className="dialog-head">
+          <h2><Icon name="plug" size={16} /> Plugins</h2>
+          <span className="spacer" />
+          <button className="ghost icon-btn" onClick={onClose} title="Close" aria-label="Close"><Icon name="x" size={15} /></button>
+        </div>
+        <Tabs tabs={[{ key: 'installed', label: 'Installed', icon: 'plug' }, { key: 'marketplace', label: 'Marketplace', icon: 'globe' }]} active={tab} onSelect={setTab} />
+        <div className="plugins-body">
+          <Empty icon={tab === 'marketplace' ? 'globe' : 'plug'} title="Plugins come to the browser later">
+            {tab === 'marketplace'
+              ? 'The marketplace is in the desktop app for now. In the browser, a plugin is to run walled off on its own, away from the page that reaches your clusters, and that is not built yet.'
+              : 'The desktop app runs plugins today: they bring an application\'s meaning to its custom resources, perspectives and flows. In the browser they follow, each walled off on its own.'}
+          </Empty>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DesktopPlugins({ onClose, groups = null, tab: firstTab = 'installed', focus = null, onInstalled = null }) {
   const plugins = usePlugins();
   const version = useThatchVersion();
   const market = useMarketplace();

@@ -6,6 +6,7 @@
 //! ask for what they show through the commands in `commands`, and hold no
 //! credential.
 
+mod account;
 mod agent;
 mod bindings;
 mod commands;
@@ -85,6 +86,19 @@ pub fn run() {
             marketplace::marketplace_index,
             marketplace::marketplace_inspect,
             marketplace::marketplace_install,
+            account::account_status,
+            account::account_sign_up,
+            account::account_sign_in,
+            account::account_unlock,
+            account::account_sign_out,
+            account::account_change_password,
+            account::account_request_reset,
+            account::account_sync,
+            account::account_sessions,
+            account::account_end_session,
+            account::account_delete,
+            account::account_set_server,
+            account::account_upload,
         ]))
         .setup(|app| {
             let handle = app.handle().clone();
@@ -101,6 +115,9 @@ pub fn run() {
             // The marketplace's index and packages, and the updates it
             // brings (marketplace.rs).
             app.manage(marketplace::Market::new(data_dir.join("marketplace"), &version));
+            // The Thatch account (account.rs): opened on first use, synced
+            // once the kubeconfigs are read.
+            app.manage(account::Accounts::new(data_dir.clone(), app.config().identifier.clone()));
             st.init(data_dir, app.config().identifier.clone(), version);
             st.set_theme(theme);
             windows::show_start(&handle)?;
@@ -111,6 +128,7 @@ pub fn run() {
                 let st = handle.state::<AppState>();
                 let kube = st.kube().await;
                 Updater::start(&handle, kube.update_auto());
+                account::start(&handle, kube.clone());
                 let mut rx = kube.subscribe();
                 let _ = handle.emit("contexts-changed", rx.borrow_and_update().clone());
                 while rx.changed().await.is_ok() {

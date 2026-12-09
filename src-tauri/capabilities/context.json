@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "context",
-  "description": "A window opened on request for a context: it reaches its own cluster, sees the contexts and their preferences, switches to another context, and may open another context's window or go back to the main window. It cannot add or remove kubeconfigs, except a kubeconfig or a linked context a plugin granted kubeconfigs: add or contexts: link hands it and the person confirms (plugin_add_kubeconfig, plugin_add_linked_context), nor install, remove, or turn plugins on or off.",
+  "description": "A window opened on request for a context: it reaches its own cluster, sees the contexts and their preferences, switches to another context, and may open another context's window or go back to the main window. It cannot add or remove kubeconfigs, except a kubeconfig or a linked context a plugin granted kubeconfigs: add or contexts: link hands it and the person confirms (plugin_add_kubeconfig, plugin_add_linked_context), nor install, remove, or turn plugins on or off, nor sign in to or change the Thatch account (it may read its status).",
   "windows": ["ctx-*"],
   "permissions": [
     "core:event:allow-listen",
@@ -48,6 +48,7 @@
     "allow-agent-terminal-revoke",
     "allow-agent-skills",
     "allow-agent-skills-write",
-    "allow-marketplace-index"
+    "allow-marketplace-index",
+    "allow-account-status"
   ]
 }

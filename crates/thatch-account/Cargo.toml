@@ -12,10 +12,11 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
-argon2 = "0.5"
+argon2 = { version = "0.5", features = ["zeroize"] }
 hkdf = "0.12"
 sha2 = "0.10"
-chacha20poly1305 = "0.10"
+# The version thatch-kube's vault uses, so that the app has one.
+chacha20poly1305 = { version = "0.11", features = ["zeroize"] }
 getrandom = "0.3"
 base64 = "0.22"
 unicode-normalization = "0.1"
@@ -24,3 +25,18 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
+
+# The client of the server's API (client.rs): rustls with the provider the
+# app installs (thatch_kube::init_tls), no cookies; tokio for the key
+# derivation off the async threads, and for the mock server.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+tokio = { version = "1.48", features = ["rt", "sync", "time"] }
+url = "2"
+
+[features]
+# mock: an in-memory server of the API on 127.0.0.1, for the app's tests.
+mock = ["tokio/net", "tokio/io-util", "tokio/rt-multi-thread"]
+
+[dev-dependencies]
+tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "io-util"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }

@@ -103,12 +103,15 @@ export function CommandPalette({ onClose }) {
     const actions = [
       { id: 'a:start', label: 'All clusters', hint: 'the list of contexts', icon: 'home', keys: ['All clusters', 'start contexts back'], run: () => openStart() },
       { id: 'a:plugins', label: 'Plugins…', hint: 'settings', icon: 'plug', keys: ['Plugins', 'settings'], run: () => window.dispatchEvent(new CustomEvent('thatch:plugins')) },
-      { id: 'a:claude', label: 'Claude: Open the Claude Agent', hint: `${MOD}+J`, icon: 'message', keys: ['Claude Agent', 'claude ask chat ai assistant'], run: () => openClaude() },
-      ...(currentSubject() ? [(() => {
-        const { kind, obj } = currentSubject();
-        return { id: 'a:claude-ask', label: `Claude: Ask about ${obj.metadata.name}`, hint: kind.kind, icon: 'message', keys: [`Claude ask ${obj.metadata.name}`, 'claude explain this'], run: () => openClaude({ ask: questions.about(kind, obj) }) };
-      })()] : []),
-      { id: 'a:claude-setup', label: 'Claude: Hook up Claude…', hint: 'settings', icon: 'key', keys: ['Claude Hook up', 'claude api key settings'], run: () => openClaude({ setup: true }) },
+      // The Claude Agent is the desktop app's (docs/web.md).
+      ...(thatch.web ? [] : [
+        { id: 'a:claude', label: 'Claude: Open the Claude Agent', hint: `${MOD}+J`, icon: 'message', keys: ['Claude Agent', 'claude ask chat ai assistant'], run: () => openClaude() },
+        ...(currentSubject() ? [(() => {
+          const { kind, obj } = currentSubject();
+          return { id: 'a:claude-ask', label: `Claude: Ask about ${obj.metadata.name}`, hint: kind.kind, icon: 'message', keys: [`Claude ask ${obj.metadata.name}`, 'claude explain this'], run: () => openClaude({ ask: questions.about(kind, obj) }) };
+        })()] : []),
+        { id: 'a:claude-setup', label: 'Claude: Hook up Claude…', hint: 'settings', icon: 'key', keys: ['Claude Hook up', 'claude api key settings'], run: () => openClaude({ setup: true }) },
+      ]),
       ...['system', 'light', 'dark'].map((t) => ({
         id: 'a:theme-' + t, label: `Theme: ${t[0].toUpperCase() + t.slice(1)}`, hint: 'appearance', icon: t === 'system' ? 'monitor' : t === 'light' ? 'sun' : 'moon',
         keys: [`Theme ${t}`, `${t} mode appearance`], run: () => setChoice(t),
@@ -171,6 +174,8 @@ export function CommandPalette({ onClose }) {
           <Icon name="search" size={16} />
           <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search kinds, objects, namespaces, contexts…"
             role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-activedescendant={flat[at] ? 'cmdk-' + at : undefined} spellCheck={false} />
+          {/* a phone has no Escape: the palette's own close (styles.css, 15.) */}
+          <button className="ghost icon-btn cmdk-close" onClick={onClose} title="Close" aria-label="Close"><Icon name="x" size={15} /></button>
         </div>
         <div className="cmdk-list" id="cmdk-list" role="listbox" ref={listRef}>
           {groups.map((g) => (

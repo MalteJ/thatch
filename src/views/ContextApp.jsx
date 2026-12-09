@@ -29,6 +29,13 @@ import { useQueries } from '../plugin-host/ui/queries.js';
 import { AddContextDialog } from '../plugin-host/ui/AddContextDialog.jsx';
 import { ClaudeDock } from './claude/ClaudePanel.jsx';
 import { openClaude } from './claude/dock.js';
+import { AccountDialog } from './Account.jsx';
+import { OidcSignIn, useOidcPrompt } from './OidcSignIn.jsx';
+
+// In the browser (docs/web.md) the Claude Agent and the updates are the
+// desktop app's, and a context opens in a tab.
+const web = !!thatch.web;
+const NEW_WINDOW = web ? 'a new tab' : 'a new window';
 
 // ContextApp is a context's window: it connects to the cluster, and then
 // shows its kinds, their lists and their objects.
@@ -84,6 +91,9 @@ function Linked({ text }) {
 
 function Connecting({ context, info, conn, lines, retry }) {
   const failed = conn && !conn.ok;
+  const prompt = useOidcPrompt();
+  // A context the browser does not open says so, and that the desktop does.
+  const desktop = failed && info && info.unavailable;
   return (
     <div className="login">
       <div className="login-card wide">
@@ -98,14 +108,19 @@ function Connecting({ context, info, conn, lines, retry }) {
         {!failed && (
           <div className="connecting">
             <span className="spinner" />
-            <span>{info && info.exec ? <>Signing in with <span className="mono">{info.execCommand || 'the exec plugin'}</span>…</> : 'Connecting…'}</span>
+            <span>{prompt ? <>Signing in at <span className="mono">{prompt.host}</span>…</>
+              : info && info.oidcIssuer ? 'Signing in…'
+                : info && info.exec ? <>Signing in with <span className="mono">{info.execCommand || 'the exec plugin'}</span>…</> : 'Connecting…'}</span>
           </div>
         )}
+        {!failed && prompt && <OidcSignIn prompt={prompt} />}
         {failed && (
           <div className="errbox" role="alert">
             <Icon name="alert" size={15} />
-            <span><b>{KIND_TITLE[conn.kind] || 'Thatch cannot connect'}</b><br />{conn.error}<br />
-              <span className="muted small">{KIND_HINT[conn.kind] || ''}</span></span>
+            <span><b>{desktop ? 'This context opens in the desktop app' : (web && info && info.oidcIssuer && conn.kind === 'exec') ? 'The sign-in failed' : KIND_TITLE[conn.kind] || 'Thatch cannot connect'}</b><br />{desktop ? String(conn.error).replace(/\s*It opens in the desktop app\.$/, '') : conn.error}<br />
+              <span className="muted small">{desktop ? 'The browser reaches clusters through the Thatch server, which runs no command and reads no file. The desktop app reaches the cluster itself.'
+                : web && conn.kind === 'unreachable' ? 'The Thatch server makes the requests: it reaches public API servers only, unless its operator allows a network.'
+                  : (web && info && info.oidcIssuer && conn.kind === 'exec') ? 'Try again; the provider is asked once more.' : KIND_HINT[conn.kind] || ''}</span></span>
           </div>
         )}
         {lines.length > 0 && (
@@ -117,7 +132,7 @@ function Connecting({ context, info, conn, lines, retry }) {
         <div className="row">
           <button className="ghost" onClick={() => openStart().catch(() => {})}><Icon name="arrowLeft" size={14} /> All clusters</button>
           <span className="spacer" />
-          {failed && <button className="primary" onClick={retry}><Icon name="refresh" size={14} /> Try again</button>}
+          {failed && !desktop && <button className="primary" onClick={retry}><Icon name="refresh" size={14} /> Try again</button>}
         </div>
       </div>
     </div>
@@ -128,6 +143,10 @@ function Connecting({ context, info, conn, lines, retry }) {
 // rules review, and the routes.
 function Cluster({ context, info, conn }) {
   const [hash, go] = useHash();
+  // On a phone the sidebar is a drawer, behind the top bar's menu button;
+  // going anywhere closes it.
+  const [drawer, setDrawer] = useState(false);
+  useEffect(() => { setDrawer(false); }, [hash]);
   const [kinds, setKinds] = useState(null);
   const [discErr, setDiscErr] = useState('');
   const nsStore = useMemo(() => stored(context, 'namespace', null), [context]);
@@ -215,8 +234,8 @@ function Cluster({ context, info, conn }) {
   }, [ns]);
 
   const value = useMemo(() => ({ context, info, conn, kinds: kinds || [], groups, ns, setNs, review, navigate, nss, plugins,
-    hash, go, perspective: persp, switcher, switchTo, openPlugin: setOpening }),
-  [context, info, conn, kinds, groups, ns, setNs, review, navigate, nss, plugins, hash, go, persp, switcher, switchTo]);
+    hash, go, perspective: persp, switcher, switchTo, openPlugin: setOpening, drawer, setDrawer }),
+  [context, info, conn, kinds, groups, ns, setNs, review, navigate, nss, plugins, hash, go, persp, switcher, switchTo, drawer]);
 
   const kind = kinds && route.resource ? byResource(kinds, route.group, route.resource) : null;
   // A plugin's page (ADR 0008), its routes beside routes.js's.
@@ -261,8 +280,9 @@ function Cluster({ context, info, conn }) {
 
   return (
     <ClusterCtx.Provider value={value}>
-      <div className="app">
+      <div className={'app' + (drawer ? ' drawer-open' : '')}>
         {persp ? <PerspectiveSidebar perspective={persp} current={kind} /> : <Sidebar current={kind} />}
+        {drawer && <div className="drawer-back" onClick={() => setDrawer(false)} aria-hidden="true" />}
         <div className="main">
           <TopBar />
           {groups && <Recommend groups={groups} />}
@@ -270,17 +290,21 @@ function Cluster({ context, info, conn }) {
           <FlowLayer />
           <AddContextDialog />
         </div>
-        <ClaudeDock />
+        {!web && <ClaudeDock />}
       </div>
     </ClusterCtx.Provider>
   );
 }
 
 function TopBar() {
-  const { info } = React.useContext(ClusterCtx);
+  const { info, drawer, setDrawer } = React.useContext(ClusterCtx);
   const color = info && info.color;
   return (
     <header className={'topbar' + (color ? ' colored' : '')} style={color ? { '--ctx': color } : undefined}>
+      <button className="ghost icon-btn drawer-btn" onClick={() => setDrawer(!drawer)} aria-expanded={drawer} aria-label="Kinds" title="The cluster's kinds">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+          <path d="M4 6h16M4 12h16M4 18h16" /></svg>
+      </button>
       <NsPicker />
       <PaletteButton />
       <ClusterMenu />
@@ -378,6 +402,7 @@ function ClusterMenu() {
   const { context, info, conn, groups: apiGroups, openPlugin } = React.useContext(ClusterCtx);
   const [open, setOpen] = useState(false);
   const [showPlugins, setShowPlugins] = useState(false); // false, or { focus }
+  const [showAccount, setShowAccount] = useState(false);
   // The command palette's "Plugins…" opens them here; a recommendation, on
   // its plugin's page.
   useEffect(() => {
@@ -435,12 +460,17 @@ function ClusterMenu() {
           <div className="menu-sep" />
           <div className="menu-label">Theme</div>
           <div className="menu-theme"><ThemePicker /></div>
+          {thatch.account && <button className="menu-item" onClick={() => { setOpen(false); setShowAccount(true); }}><Icon name="user" size={14} /> Account…</button>}
           <button className="menu-item" onClick={() => { setOpen(false); setShowPlugins({}); }}><Icon name="plug" size={14} /> Plugins…</button>
-          <button className="menu-item" onClick={() => { setOpen(false); openClaude({ toggle: true }); }}><Icon name="message" size={14} /> Claude Agent <span className="spacer" /><span className="small muted">{MOD}+J</span></button>
-          <button className="menu-item" onClick={() => { setOpen(false); openClaude({ setup: true }); }}><Icon name="key" size={14} /> Hook up Claude…</button>
+          {web
+            ? <div className="menu-item menu-off" title="The Claude Agent runs Claude Code on your computer: it is in the desktop app."><Icon name="message" size={14} /> Claude Agent <span className="spacer" /><span className="small muted">desktop app only</span></div>
+            : <>
+              <button className="menu-item" onClick={() => { setOpen(false); openClaude({ toggle: true }); }}><Icon name="message" size={14} /> Claude Agent <span className="spacer" /><span className="small muted">{MOD}+J</span></button>
+              <button className="menu-item" onClick={() => { setOpen(false); openClaude({ setup: true }); }}><Icon name="key" size={14} /> Hook up Claude…</button>
+            </>}
           <div className="menu-sep" />
-          <div className="menu-label">Thatch {version}</div>
-          {up && (
+          <div className="menu-label">Thatch {version}{web ? ' in the browser' : ''}</div>
+          {up && !web && (
             <>
               {words && <div className="menu-empty small muted">{words}{up.version && up.status !== 'none' ? ` (${up.version})` : ''}
                 {up.status === 'downloading' && up.percent != null ? ` · ${Math.round(up.percent)}%` : ''}
@@ -460,6 +490,7 @@ function ClusterMenu() {
           )}
         </div>
       )}
+      {showAccount && <AccountDialog onClose={() => setShowAccount(false)} />}
       {showPlugins && <Crash where="Plugins" onClose={() => setShowPlugins(false)}><PluginsDialog groups={apiGroups} focus={showPlugins.focus} onClose={() => setShowPlugins(false)}
         onInstalled={(m) => {
           // A plugin this cluster makes active: the dialog closes, and its
@@ -509,7 +540,7 @@ function OtherContexts({ context, go }) {
             {groups.length > 1 && <div className="menu-src small muted mono" title={s.path || s.label}>{s.label}</div>}
             {contexts.flatMap((c) => [c, ...under(c.name)]).filter((c) => c.name !== context).map((c) => (
               <div key={c.name} className={'menu-kc' + (c.linked ? ' linked' : '')} style={c.color ? { '--ctx': c.color } : undefined}>
-                <button className="menu-item" title={`Open ${c.name} here; Ctrl or ⌘ for a new window`}
+                <button className="menu-item" title={`Open ${c.name} here; Ctrl or ⌘ for ${NEW_WINDOW}`}
                   onClick={(e) => go(() => openContext(c.name, newWindowKey(e)))}>
                   <span className={'ctx-stripe' + (c.color ? ' on' : '')} />
                   <span className="menu-kc-text">
@@ -519,7 +550,7 @@ function OtherContexts({ context, go }) {
                   {c.linked && c.linked.badge && <span className={'chip role role-' + c.linked.badge.replace(/[^a-z]/gi, '')}>{c.linked.badge}</span>}
                   {c.readOnly && <Icon name="lock" size={12} />}
                 </button>
-                <button className="ghost icon-btn" title={`Open ${c.name} in a new window`} onClick={() => go(() => openContext(c.name, true))}>
+                <button className="ghost icon-btn" title={`Open ${c.name} in ${NEW_WINDOW}`} onClick={() => go(() => openContext(c.name, true))}>
                   <Icon name="external" size={13} />
                 </button>
               </div>
