@@ -8,7 +8,7 @@
 //!
 //! - The index is read at the start, once a day, and when the person asks
 //!   (`marketplace_index` with `refresh`), from
-//!   `https://maltej.github.io/thatch-plugins/index.json`, and kept in
+//!   `https://thatch2000.github.io/thatch-plugins/index.json`, and kept in
 //!   `<app data>/marketplace/` with its ETag, so that an unchanged index is
 //!   a 304. The request carries no cookie and nothing about the person or
 //!   their clusters: its User-Agent is "Thatch", and nothing else is sent.

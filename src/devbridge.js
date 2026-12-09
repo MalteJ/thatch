@@ -117,7 +117,7 @@ function state() {
 
 let update = params.has('update')
   ? { status: 'ready', auto: true, version: params.get('update') || '0.1.1', notes: 'Fixes.' } // ?update=<version>
-  : { status: 'unsupported', auto: true, version: '0.1.1', url: 'https://github.com/MalteJ/thatch/releases' };
+  : { status: 'unsupported', auto: true, version: '0.1.1', url: 'https://github.com/thatch2000/thatch/releases' };
 
 // A file dropped on the page has no path in a browser: the dev bridge
 // makes one of its name.

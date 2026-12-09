@@ -16,7 +16,7 @@ edition = "2024"
 rust-version = "1.95"
 license = "Apache-2.0"
 authors = ["Malte Janduda"]
-repository = "https://github.com/MalteJ/thatch"
+repository = "https://github.com/thatch2000/thatch"
 
 [profile.release]
 codegen-units = 1

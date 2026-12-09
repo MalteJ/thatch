@@ -202,7 +202,7 @@ code that runs.
 ### The FeOS plugin
 
 The first one, in its own repository,
-[github.com/MalteJ/thatch-plugin-feos](https://github.com/MalteJ/thatch-plugin-feos),
+[github.com/thatch2000/thatch-plugin-feos](https://github.com/thatch2000/thatch-plugin-feos),
 published to the marketplace like any other. Its first version declares
 only the sandbox's timeline profile, which until then was written into
 the window's code; the rest follows. It brings:

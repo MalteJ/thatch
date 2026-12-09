@@ -8,7 +8,7 @@
 // Without the API (no release yet, offline, rate limited) they keep their
 // link to the releases page.
 
-const REPO = 'MalteJ/thatch';
+const REPO = 'thatch2000/thatch';
 const API = `https://api.github.com/repos/${REPO}/releases/latest`;
 const RELEASES = `https://github.com/${REPO}/releases`;
 
@@ -134,7 +134,7 @@ turbo();
 // CI builds and Pages serves to any origin. Each plugin is a card; the
 // search filters by name, id, description and activation group.
 
-const INDEX = 'https://maltej.github.io/thatch-plugins/index.json';
+const INDEX = 'https://thatch2000.github.io/thatch-plugins/index.json';
 
 function pluginCard(p) {
   const latest = (p.versions || []).at(-1);
@@ -169,7 +169,7 @@ async function plugins() {
     index = await r.json();
   } catch {
     state.textContent = 'The catalogue cannot be read just now. ';
-    state.append(el('a', { href: 'https://github.com/MalteJ/thatch-plugins' }, 'See it on GitHub.'));
+    state.append(el('a', { href: 'https://github.com/thatch2000/thatch-plugins' }, 'See it on GitHub.'));
     return;
   }
   const all = (index.plugins || []).slice().sort((a, b) => a.name.localeCompare(b.name));

@@ -61,7 +61,7 @@ The first release that someone installs on Windows and uses.
 - [ ] Plugin code in a sandboxed frame; `@thatch/plugin-api` over
   `postMessage`; permissions enforced in the backend.
 - [ ] Profiles from the annotation on a CustomResourceDefinition.
-- [x] The marketplace (ADR 0010): `MalteJ/thatch-plugins` with its
+- [x] The marketplace (ADR 0010): `thatch2000/thatch-plugins` with its
   catalogue, its CI, and `index.json` on Pages.
 - [x] Settings → Plugins: installed, marketplace, recommended for this
   cluster. Install with the package's SHA-256 checked against the index,
@@ -72,7 +72,7 @@ The first release that someone installs on Windows and uses.
   signature does not verify; then each package signed by its publisher's
   key (`publishers/<id>.json`). Until then the index is read over HTTPS
   from GitHub Pages and says `signed: false`, and Thatch says so.
-- [ ] The FeOS plugin, in `MalteJ/thatch-plugin-feos`: the perspective,
+- [ ] The FeOS plugin, in `thatch2000/thatch-plugin-feos`: the perspective,
   sandboxes with the door, templates, tenants and credentials, with their
   guided actions. Published as `maltej.feos`.
 - [ ] FeOS: native requests to pause, hibernate and wake a sandbox (for
@@ -116,8 +116,8 @@ The first release that someone installs on Windows and uses.
   Azure Artifact Signing. macOS: an Apple Developer ID. Both are needed
   before 0.1 goes beyond the first testers.
 - **The annotation's domain** for profiles (`thatch.dev/timeline` in
-  ADR 0005). It needs a domain the project owns, or the GitHub
-  address's (`maltej.github.io/thatch`) as a prefix.
+  ADR 0005). It needs a domain the project owns, such as
+  `thatch2000.de`.
 - **An app ID and a domain**: `dev.thatch.app` only if the domain is
   available.
 - **TypeScript or JavaScript.** feos-admin is JavaScript with JSX, and
