@@ -14,6 +14,7 @@
 const DB = 'thatch-keys';
 const SESSION = 'session';
 const OIDC = 'oidc';
+const SIGN_OUT = 'signout';
 const HOLD_MS = 12 * 3600 * 1000;
 
 let dbp = null;
@@ -76,11 +77,27 @@ export async function load(sessionId) {
   }
 }
 
-// clear deletes the kept keys and kubelogin's tokens.
+// peek is what is kept of the session without opening it: its id, address
+// and when it was kept; null when none. The page says by it whose session
+// ended, or who is signed in while the server cannot be reached.
+export async function peek() {
+  const rec = await tx(SESSION, 'readonly', (s) => req(s.get('current')));
+  return rec ? { sessionId: rec.sessionId, email: rec.email, createdAt: rec.createdAt } : null;
+}
+
+// clear deletes the kept keys and kubelogin's tokens. A sign-out the
+// server has not heard of yet stays.
 export async function clear() {
-  await tx(SESSION, 'readwrite', (s) => s.clear());
+  await tx(SESSION, 'readwrite', (s) => s.delete('current'));
   await tx(OIDC, 'readwrite', (s) => s.clear());
 }
+
+// A sign-out that did not reach the server (offline, or it failed) is
+// kept until it does: the cookie, which script cannot delete, still holds
+// the session, and the server still holds its open contexts.
+export const markSignOut = (sessionId) => tx(SESSION, 'readwrite', (s) => s.put({ sessionId: sessionId || null, at: Date.now() }, SIGN_OUT));
+export const pendingSignOut = () => tx(SESSION, 'readonly', (s) => req(s.get(SIGN_OUT))).then((r) => r || null);
+export const signedOutThere = () => tx(SESSION, 'readwrite', (s) => s.delete(SIGN_OUT));
 
 async function sessionKey() {
   const rec = await tx(SESSION, 'readonly', (s) => req(s.get('current')));

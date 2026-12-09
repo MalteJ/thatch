@@ -1034,10 +1034,15 @@ h3.gap { margin-top: var(--s5); }
    finger taps is 40 px at least. The desktop's widths keep their layout. */
 @media (hover: none) {
   .ctx-acts .icon-btn, .menu-kc .icon-btn { opacity: 1; }
+  /* a touch screen has no keys to name */
+  .cmdk-foot { display: none; }
 }
 @media (max-width: 700px) {
   :root { --headh: 52px; }
-  html, body { overflow-x: hidden; }
+  /* The window scrolls, not the body: hidden on both would make the body
+     the scroller, and iOS then keeps its bars and its tap-to-top away. */
+  html { overflow-x: hidden; }
+  body { overflow-x: clip; }
   .app { grid-template-columns: minmax(0, 1fr); height: 100vh; height: 100dvh; }
   .main { border-left: 0; }
   .app > .sidebar { display: flex; position: fixed; z-index: 55; top: 0; bottom: 0; left: 0; width: min(300px, 86vw); padding-bottom: calc(var(--s6) + env(safe-area-inset-bottom));
@@ -1129,14 +1134,14 @@ h3.gap { margin-top: var(--s5); }
   /* what a finger taps */
   button:not(.swatch):not(.yl-fold):not(.yl-more):not(.chip-x):not(.seg button), .button, select { min-height: 40px; }
   .icon-btn { min-width: 40px; min-height: 40px; }
-  button.small, .button.small { padding: 4px 10px; }
+  button.small, .button.small { padding: 4px 10px; min-width: 40px; }
   input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px; min-height: 40px; }
   input.tiny { font-size: 16px; }
   .nav-item { padding-top: 9px; padding-bottom: 9px; }
   .nav-item.kind { padding-top: 8px; padding-bottom: 8px; }
   .menu-item, .switch-item { min-height: 44px; }
-  .seg button { min-height: 34px; min-width: 36px; }
-  .swatch { width: 30px; height: 30px; }
+  .seg button { min-height: 40px; min-width: 40px; }
+  .swatch { width: 40px; height: 40px; }
   .swatches { flex-wrap: wrap; gap: 8px; }
   .check { min-height: 40px; }
   .table.hover tbody td { padding-top: 10px; padding-bottom: 10px; }

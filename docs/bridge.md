@@ -246,16 +246,22 @@ The Thatch account (thatch-backend `docs/spec.md` §8) on the desktop is
 type AccountStatus = {
   server: string;          // https://cloud.thatch2000.de, the one chosen, or THATCH_ACCOUNT_URL
   email: string | null;    // null when signed out
-  state: 'signedOut' | 'locked' | 'ready';
+  state: 'signedOut' | 'locked' | 'ready' | 'offline'; // 'offline': the browser's only
   syncing: boolean;
   lastSync: string | null; // RFC 3339
   error: string | null;    // for the person: the last sync's or the keychain's
-  notice: string | null;   // desktop: what the person should know that is not an error,
-                           // such as kubeconfigs kept here as pasted ones
+  notice: string | null;   // what the person should know that is not an error: on the
+                           // desktop, kubeconfigs kept here as pasted ones; in the
+                           // browser, why it signed out (reason)
+  reason?: 'ended' | 'expired' | 'deleted' | 'reset' | 'pending' | null; // the browser's only
   items: number;           // kubeconfigs in the account
   canChangeServer: boolean; // false while signed in, or when THATCH_ACCOUNT_URL sets the server
 };
 ```
+
+The window shows `notice` beside the status, and on the browser's
+sign-in page. The browser's states and reasons, and its
+`account.retry()`, are in `docs/web.md` ("The session in the browser").
 
 - **The account's kubeconfigs** are sources of the kind `account`, id
   `account:<itemId>`, label the item's label, after the pasted ones.
@@ -267,9 +273,24 @@ type AccountStatus = {
   here, and on request. It reads `/v1/vault?since=` and then writes what
   changed here. When an item changed here and there, both are kept: the
   server's as the item, this computer's as a new item
-  `<label> (conflict copy)`. A change wins over a deletion.
+  `<label> (conflict copy)`; the same content here and there is no
+  conflict. A change wins over a deletion. The conflict copy is in
+  `account.json` before the item's copy here is overwritten, so a sync
+  that stops half-way loses nothing. A problem with one item (it cannot
+  be opened, say an item of a newer Thatch, or its copy here cannot be
+  read) is in `error`, does not stop the others, and the revision read up
+  to stays below it, so that each sync tries it again. A write whose
+  answer did not come may have been done: the digest of its blob is kept,
+  and the server having that blob is this computer's write, not a
+  conflict (a deletion before the next sync deletes it there too). The
+  first sync after the start, and one a day, read the whole vault
+  (`since` 0), as does a sync that finds the account's revision below its
+  own: a vault the server restored from a backup is read again then. An
+  item there at a lower revision than this computer saw is kept as a
+  change here would be (a conflict copy if it differs).
 - **`account.json`** in the app's data directory: the server, the
-  account, the revision, and per item its label and revision. No secret.
+  account, the revision, and per item its label, revision, and the
+  digest of a write whose answer has not come. No secret.
 - **Signing out**, and a session the server ended (401: a password
   changed or a reset elsewhere, the session ended), hide the account's
   kubeconfigs; their sealed copies stay, and come back at the next

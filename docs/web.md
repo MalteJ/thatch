@@ -36,7 +36,8 @@ is the desktop's, unchanged.
 - **The keystore** (`keystore.js`, IndexedDB `thatch-keys`) keeps the vault
   key across reloads, wrapped with a non-extractable AES-GCM key of this
   browser, for one session and at most 12 hours. Signing out, or the
-  server ending the session, clears it.
+  server ending the session, clears it. It also keeps a sign-out the
+  server has not heard of yet (below).
 - **The transport** (`webtransport.js`) sends the window's requests to
   `/kube/<id>/<path>` with `X-Thatch: 1`; the server adds the context's
   credentials. Paths are those of the API server only (`/api`, `/apis`,
@@ -67,6 +68,13 @@ file (spec §11). `kubeconfig.js`'s `classify` sorts each context:
   "desktop app" chip and the reason; `connect()` answers
   `{ ok: false, kind: 'exec', error: '… It opens in the desktop app.' }`.
 - **broken**: the kubeconfig lacks the context's cluster or user.
+
+When opening fails, the server's answer says whose fault it is: a 400 or
+404 is the kubeconfig's ("cannot be used"); a 403 (an address the server
+may not connect to), a 502 (a name that does not resolve, a server that
+does not answer) and the rest are the cluster's ("cannot be reached"). An
+address that answers 404 for `/version` is said to be no Kubernetes API
+server.
 
 `ContextsState` in the browser has two more fields per context:
 `oidcIssuer` (kubelogin's issuer, or null) and `unavailable` (the reason a
@@ -117,6 +125,64 @@ code with its verifier.
   context's menu): status, sync, sessions, changing the password, signing
   out, deleting the account. On the desktop it signs in and has "Into the
   account" on file and pasted sources.
+
+## The session in the browser
+
+Every tab of a browser has its own vault worker, and all of them share
+one session cookie (its name is the server's business: nothing here
+reads it). So the worker binds what it holds (the vault key, the items,
+the revision it synced to) to the session `/v1/me` names, its id and its
+account's:
+
+- At the start, when another tab says it signed in (`unlocked`) or out
+  (`signedOut`, with the session's id and why), and every five minutes,
+  the worker asks `/v1/me`. A session that is not the one it holds (a
+  tab signed in as someone else, or again) is taken over: what it held
+  is dropped, and it opens with that session's kept key, or is
+  `locked`. A 401 signs it out and tells the other tabs.
+- Before it reads or writes the vault, or gives the server a context's
+  credentials (`POST /v1/contexts`), it checks `/v1/me` again when its
+  last check is older than 10 s, or was asked before another tab last
+  said it signed in or out (that answer may name the session before). A
+  check on its way when another tab speaks is followed by a new one. So
+  a tab writes into, or opens a context as, another session only if it
+  missed that tab's message (a tab of an older Thatch) and its last
+  check is under 10 s old.
+- A generation counter, counted up at every sign-out and sign-in, drops
+  the answer of a sync, write or open that started before: a sign-out
+  never leaves a sync's items behind, and a new session reads the vault
+  from revision 0.
+- A vault whose revision went below the worker's (the server's database
+  put back from a backup) is read again whole.
+
+What the account's status says in the browser (`AccountStatus`,
+`docs/bridge.md`):
+
+- `offline`: `/v1/me` failed without a 401 (no network, or the server
+  failed) while no session was open in the tab. The gate shows "The
+  server cannot be reached", with the address the keystore holds, and
+  "Try again" (`thatch.account.retry()`); the worker tries again every
+  20 s, when the browser is online again, and when the tab is looked at.
+  No sign-in form: the person may well be signed in still. A tab that is
+  open stays so while the server is away; its calls say what failed.
+- `reason` and `notice`, after a sign-out the person did not ask for
+  here: `ended` (the password was changed, the account reset, or the
+  session ended elsewhere), `expired` (12 hours), `deleted`, `reset`,
+  and `pending` (below). The sign-in page shows the notice. A deleted
+  account's address is not offered again (`thatch-account-email`).
+- **Signing out while the server cannot be reached** (or fails): the
+  worker forgets the account here anyway, closes the contexts it opened
+  as far as the server answers, keeps the sign-out in the keystore, and
+  says `pending`: the cookie is HttpOnly, so the session and its open
+  contexts live on the server until it hears of it. The worker tells it
+  (`POST /v1/signout`) every 20 s, when the browser is online again, at
+  the next start, and before the next sign-in; until then a reload shows
+  nobody signed in, not "Unlock". It ends only the session that was
+  signed out: when the cookie holds another by then, that one stays.
+- Each context's places in this browser (`localStorage`
+  `thatch:<context>:…`: its namespaces, routes, open groups, flows) name
+  the account's contexts and objects: `webbridge.js` deletes them when
+  the status turns `signedOut`, or another account signs in.
 
 ## Plugins
 
@@ -190,8 +256,15 @@ sandboxed frames; it never runs beside the page that holds the session.
   button; the top bar keeps the namespace, search and the cluster's menu;
   menus, dialogs and the command palette (with its own close button) fill
   the screen; wide tables scroll sideways inside their pane, never the
-  page; touch targets are 40 px at least, and inputs 16 px so phones do
-  not zoom. `styles.css`, section 15. Wider windows keep the desktop's
+  page; touch targets are 40 px at least (the theme's buttons, the
+  colour swatches and small buttons too), and inputs 16 px so phones do
+  not zoom. The window scrolls, not the body (`overflow-x` hidden on
+  `html`, clipped on `body`), so iOS hides its bars and taps to the top.
+  The viewport has `interactive-widget=resizes-content`: the keyboard
+  makes the page shorter, so a focused field stays in view. Escape
+  closes the drawer. On a touch screen nothing focuses by itself (the
+  contexts' filter), the palette shows no keyboard shortcuts, and Paste
+  brings its box into view. `styles.css`, section 15. Wider windows keep the desktop's
   layout.
 - `public/manifest.webmanifest`: name Thatch, `start_url` `/`,
   `display: standalone`, dark theme colours, icons of 192 and 512 px, also
@@ -199,5 +272,9 @@ sandboxed frames; it never runs beside the page that holds the session.
 - `sw.js` (made by `vite.config.js`'s `webShell` at build time) keeps the
   app shell: `index.html` network first, the hashed assets, icons and
   manifest from the cache. It never touches `/v1`, `/kube` or `/oidc`.
+  Only the app's own pages (`/`, `/index.html`, `/account/…`) are
+  answered and kept as `index.html`, and only an HTML answer: any other
+  address opened as a page (`/healthz`, an icon, the manifest) goes to
+  the network alone, so it never becomes what an offline start shows.
   Offline the app starts and says the server cannot be reached. Only the
   built page registers it.

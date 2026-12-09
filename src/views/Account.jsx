@@ -25,6 +25,8 @@ const web = !!thatch.web;
 
 const lastEmail = () => { try { return localStorage.getItem(LAST_EMAIL) || ''; } catch { return ''; } };
 const keepEmail = (e) => { try { localStorage.setItem(LAST_EMAIL, String(e || '').trim().toLowerCase()); } catch { /* none */ } };
+// A deleted account's address is not offered again.
+const forgetEmail = () => { try { localStorage.removeItem(LAST_EMAIL); } catch { /* none */ } };
 const hostOf = (url) => { try { return new URL(url).host; } catch { return url || ''; } };
 const tokenOf = (hash) => new URLSearchParams(String(hash || '').replace(/^#/, '')).get('t') || '';
 
@@ -35,8 +37,14 @@ export function useAccount() {
     const a = thatch.account;
     if (!a) return undefined;
     let alive = true;
-    a.status().then((s) => alive && setSt(s), (e) => alive && setSt({ state: 'signedOut', error: e.message || String(e), email: null, server: '' }));
-    const off = a.onStatus((s) => alive && setSt(s));
+    // The address goes before a sign-in form could show it again.
+    const take = (s) => {
+      if (!alive) return;
+      if (s && s.reason === 'deleted') forgetEmail();
+      setSt(s);
+    };
+    a.status().then(take, (e) => take({ state: 'signedOut', error: e.message || String(e), email: null, server: '' }));
+    const off = a.onStatus(take);
     return () => { alive = false; off && off(); };
   }, []);
   return st;
@@ -115,6 +123,13 @@ function KeyWarning() {
         them back without it, Thatch neither. If you forget it, a reset deletes everything in the account.</span>
     </div>
   );
+}
+
+// Notice is what the person should know that is not an error: why they
+// were signed out, or that the server has not heard of a sign-out.
+function Notice({ text }) {
+  if (!text) return null;
+  return <div className="notice acct-notice" role="status"><Icon name="flag" size={15} /><span>{text}</span></div>;
 }
 
 // --- the forms -----------------------------------------------------------------
@@ -279,7 +294,7 @@ function DeleteAccount() {
       <Field label="Password"><input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
       <ErrBox err={err} />
       <div className="row"><ArmButton className="danger" armedText="Delete everything?" disabled={busy || !pw}
-        onClick={() => run(async () => { await thatch.account.deleteAccount(pw); setPw(''); })}><Icon name="trash" size={13} /> Delete the account</ArmButton></div>
+        onClick={() => run(async () => { await thatch.account.deleteAccount(pw); forgetEmail(); setPw(''); })}><Icon name="trash" size={13} /> Delete the account</ArmButton></div>
     </div>
   );
 }
@@ -300,7 +315,7 @@ function ServerField({ st }) {
 
 // --- the dialog (both) and the button (the start window) -------------------------
 
-const STATE_WORDS = { signedOut: 'Not signed in', locked: 'Locked', ready: 'Signed in' };
+const STATE_WORDS = { signedOut: 'Not signed in', locked: 'Locked', ready: 'Signed in', offline: 'The server cannot be reached' };
 
 function Status({ st }) {
   const now = useNow(30000);
@@ -349,8 +364,9 @@ export function AccountDialog({ onClose }) {
         {st && view === 'home' && (
           <>
             <Status st={st} />
+            <Notice text={st.notice} />
             {st.error && <ErrBox err={st.error} />}
-            <ErrBox err={err} />
+            {err !== st.error && <ErrBox err={err} />}
             {st.state === 'signedOut' && (
               <>
                 {!web && <p className="small muted">An account keeps your kubeconfigs on the Thatch server, sealed with a key from your password, which
@@ -360,6 +376,7 @@ export function AccountDialog({ onClose }) {
               </>
             )}
             {st.state === 'locked' && <Unlock st={st} />}
+            {st.state === 'offline' && thatch.account.retry && <Retry />}
             {st.state === 'ready' && (
               <div className="acct-actions">
                 <button onClick={() => run(() => thatch.account.sync())} disabled={busy || st.syncing}><Icon name="refresh" size={13} /> Sync now</button>
@@ -483,7 +500,33 @@ function ResetPage() {
   );
 }
 
-function SignedOut({ st }) {
+// Retry asks the server again (the browser's, while it cannot be reached).
+function Retry() {
+  const { busy, err, run } = useRun();
+  return (
+    <div className="acct-form">
+      <ErrBox err={err} />
+      <button className="primary acct-submit" disabled={busy} onClick={() => run(() => thatch.account.retry())}>
+        {busy ? <><span className="spinner" /> Asking the server…</> : <><Icon name="refresh" size={14} /> Try again</>}</button>
+    </div>
+  );
+}
+
+// Offline stands before the window while the server cannot be reached:
+// the person may well be signed in still, and a sign-in form would say
+// otherwise. The worker asks again by itself.
+export function Offline({ st }) {
+  return (
+    <Card title="The server cannot be reached">
+      <p className="acct-lead">{st.email ? <>You are still signed in as <b>{st.email}</b>. </> : null}Thatch opens your kubeconfigs once
+        it reaches {hostOf(st.server) || 'the server'} again: check the connection. It tries again by itself.</p>
+      {st.error && st.error !== 'The server cannot be reached.' && <ErrBox err={st.error} />}
+      <Retry />
+    </Card>
+  );
+}
+
+export function SignedOut({ st }) {
   const [mode, setMode] = useState('signin');
   const titles = { signin: 'Sign in to Thatch', signup: 'Create an account', forgot: 'Forgot the password' };
   const leads = {
@@ -493,6 +536,7 @@ function SignedOut({ st }) {
   };
   return (
     <Card title={titles[mode]} lead={leads[mode]}>
+      {mode === 'signin' && <Notice text={st.notice} />}
       {st.error && mode === 'signin' && <ErrBox err={st.error} />}
       {mode === 'signin' && <SignIn toSignUp={() => setMode('signup')} toForgot={() => setMode('forgot')} />}
       {mode === 'signup' && <SignUp toSignIn={() => setMode('signin')} />}
@@ -517,6 +561,7 @@ export function AccountGate({ children }) {
     );
   }
   if (st.state === 'signedOut') return <SignedOut st={st} />;
+  if (st.state === 'offline') return <Offline st={st} />;
   if (st.state === 'locked') return <Card title="Unlock"><Unlock st={st} /></Card>;
   return children;
 }

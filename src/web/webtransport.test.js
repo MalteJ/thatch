@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { asStatus, headersOf, kubeUrl, onReopen, request, serverError, setContext, stream } from './webtransport.js';
+import { asStatus, headersOf, kubeUrl, onReopen, request, serverError, setContext, stream, versionFailed } from './webtransport.js';
 
 describe('kubeUrl', () => {
   it('puts the context\'s id before the API server\'s path', () => {
@@ -98,5 +98,20 @@ describe('request and stream', () => {
     const head = await stream({ path: '/api/v1/pods' }, (t) => chunks.push(t));
     expect(head.status).toBe(403);
     expect(JSON.parse(chunks.join('')).reason).toBe('Forbidden');
+  });
+});
+
+describe('versionFailed', () => {
+  const json = 'application/json';
+  it('says that an address answering 404 for /version is no Kubernetes API server', () => {
+    expect(versionFailed({ status: 404, contentType: 'text/html', text: '<h1>Not Found</h1>' })).toMatch(/like no Kubernetes API server: HTTP 404 for \/version/);
+    expect(versionFailed({ status: 404, contentType: json, text: '{"kind":"Status","message":"the server could not find the requested resource"}' }))
+      .toMatch(/like no Kubernetes API server/);
+  });
+  it('passes on the server\'s own message, and the API server\'s', () => {
+    expect(versionFailed({ status: 502, contentType: json, text: '{"error":"bad_gateway","message":"Cannot reach k.example.org."}' })).toBe('Cannot reach k.example.org.');
+    expect(versionFailed({ status: 404, contentType: json, text: '{"error":"not_found","message":"This context is not open."}' })).toBe('This context is not open.');
+    expect(versionFailed({ status: 500, contentType: json, text: '{"kind":"Status","message":"etcd is down"}' })).toBe('etcd is down');
+    expect(versionFailed({ status: 503, contentType: 'text/plain', text: 'busy' })).toBe('HTTP 503');
   });
 });

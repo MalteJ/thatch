@@ -46,12 +46,21 @@ struct Session {
 struct State {
     auto_confirm: bool,
     offline: bool,
+    /// Vault writes are done, and their answers dropped.
+    lose_write_answers: bool,
     accounts: HashMap<String, Account>,
     /// By token.
     sessions: HashMap<String, Session>,
     confirm: HashMap<String, String>,
     heads: Vec<String>,
     bodies: Vec<String>,
+}
+
+/// An account's vault at one moment: [`Mock::backup`].
+#[derive(Clone)]
+pub struct Backup {
+    revision: u64,
+    items: BTreeMap<String, Item>,
 }
 
 /// A running mock server; it stops with the test's runtime.
@@ -94,6 +103,29 @@ impl Mock {
     /// set_offline makes the server drop each connection without an answer.
     pub fn set_offline(&self, on: bool) {
         self.state.lock().unwrap().offline = on;
+    }
+
+    /// set_lose_write_answers makes the server do each vault write and then
+    /// drop the connection without an answer, as a link that breaks after
+    /// the server committed.
+    pub fn set_lose_write_answers(&self, on: bool) {
+        self.state.lock().unwrap().lose_write_answers = on;
+    }
+
+    /// backup is an account's vault as it is now, for [`Mock::restore`].
+    pub fn backup(&self, email: &str) -> Backup {
+        let s = self.state.lock().unwrap();
+        let a = s.accounts.get(email).expect("an account");
+        Backup { revision: a.revision, items: a.items.clone() }
+    }
+
+    /// restore puts an account's vault back as a backup has it, revision
+    /// included, as an operator's restore of the database would.
+    pub fn restore(&self, email: &str, b: &Backup) {
+        let mut s = self.state.lock().unwrap();
+        let a = s.accounts.get_mut(email).expect("an account");
+        a.revision = b.revision;
+        a.items = b.items.clone();
     }
 
     /// confirm_token is the token of the confirmation mail to an address.
@@ -180,7 +212,12 @@ async fn serve(mut s: TcpStream, st: Arc<Mutex<State>>) -> std::io::Result<()> {
         }
         state.heads.push(head.clone());
         state.bodies.push(body.clone());
-        route(&mut state, &head, &body)
+        let out = route(&mut state, &head, &body);
+        let write = head.starts_with("PUT /v1/vault/items/") || head.starts_with("DELETE /v1/vault/items/");
+        if write && state.lose_write_answers {
+            return Ok(());
+        }
+        out
     };
     let text = out.map(|v| v.to_string()).unwrap_or_default();
     let reason = match status {
