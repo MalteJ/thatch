@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React from 'react';
+import { svgUrl } from './svgicon.js';
 
 // A small set of stroke icons (24 × 24 view box), inlined, so that the UI
 // needs nothing at run time but React.
@@ -76,4 +77,11 @@ export function Icon({ name, size = 16, className = '', strokeWidth = 2 }) {
       {PATHS[name]}
     </svg>
   );
+}
+
+// Glyph is a plugin's SVG (svg, its text) as an image, or else the icon
+// of that name: Thatch's own, drawn with its strokes.
+export function Glyph({ svg, name, size = 16, className = '' }) {
+  if (svg) return <img className={'glyph ' + className} src={svgUrl(svg)} width={size} height={size} alt="" draggable={false} />;
+  return <Icon name={name} size={size} className={className} />;
 }

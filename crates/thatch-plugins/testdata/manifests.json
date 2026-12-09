@@ -4186,6 +4186,88 @@
    "problems": [
     "contributions.actions[0].steps[2].timeout is not a duration"
    ]
+  },
+  {
+   "why": "an icon of the package",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "icon": "icons/widgets.svg"
+   },
+   "problems": []
+  },
+  {
+   "why": "an icon that leaves the package",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "icon": "../icon.svg"
+   },
+   "problems": [
+    "icon is not the path of an .svg file of the package"
+   ]
+  },
+  {
+   "why": "an icon that is not an svg",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "icon": "icon.png"
+   },
+   "problems": [
+    "icon is not the path of an .svg file of the package"
+   ]
+  },
+  {
+   "why": "an icon that is a name",
+   "manifest": {
+    "id": "acme.widgets",
+    "name": "Widgets",
+    "version": "1.0.0",
+    "publisher": "acme",
+    "engines": {
+     "thatch": ">=0.2.0"
+    },
+    "activation": {
+     "apiGroups": [
+      "widgets.acme.io"
+     ]
+    },
+    "icon": "globe"
+   },
+   "problems": [
+    "icon is not the path of an .svg file of the package"
+   ]
   }
  ]
 }

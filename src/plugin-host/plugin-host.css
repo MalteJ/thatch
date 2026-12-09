@@ -126,6 +126,9 @@ th.act-col, td.act-cell { width: 44px; text-align: right; }
 .pswitch-item:hover:not(:disabled), .pswitch-item.on { background: var(--panel2); border-color: transparent; }
 .pswitch-item.on { box-shadow: inset 2px 0 0 var(--accent); }
 .pswitch-icon { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-sm); color: var(--accent); background: rgba(var(--accent-rgb), .12); }
+.pswitch-icon.own { background: var(--panel2); }
+.pswitch-mark { flex: none; border-radius: 6px; }
+.glyph { flex: none; display: inline-block; object-fit: contain; vertical-align: middle; }
 .pswitch-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .pswitch-title { font-weight: 500; color: var(--text); }
 .pswitch-item .cmdk-hint { flex: none; }

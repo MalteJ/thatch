@@ -15,6 +15,7 @@
 // A plugin's id has one dot, so <plugin>.<perspective> has two, and a
 // sidebar section's route (#/p/<plugin>/<entry>, routes.js) has one.
 
+import { svgOf } from '../svgicon.js';
 import { isGranted } from '../plugins.js';
 import { holds } from './predicate.js';
 import { all } from './jsonpath.js';
@@ -82,7 +83,8 @@ export function perspectivesOf(plugins) {
   const out = [];
   for (const p of [...(plugins || [])].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
     for (const s of p.perspectives || []) {
-      out.push({ ...s, key: perspectiveKey(p.id, s.id), plugin: p, disabled: !isGranted(p) });
+      // its icon: an SVG of its own, else the plugin's, else the named one
+      out.push({ ...s, key: perspectiveKey(p.id, s.id), plugin: p, disabled: !isGranted(p), svg: svgOf(s.icon, p.icons) || p.icon || null });
     }
   }
   return out;
@@ -93,7 +95,7 @@ export function perspectivesOf(plugins) {
 export function switcherItems(perspectives) {
   const items = [{ key: KUBERNETES, title: 'Kubernetes', description: 'The cluster as Kubernetes sees it', icon: 'kubernetes' },
     ...perspectives.map((s) => ({ key: s.key, title: s.title, description: s.description || `From the plugin ${s.plugin.name}`, icon: s.icon || 'plug',
-      disabled: s.disabled, plugin: s.plugin }))];
+      svg: s.svg || null, disabled: s.disabled, plugin: s.plugin }))];
   return items.map((it, i) => ({ ...it, shortcut: i < 9 ? i + 1 : null }));
 }
 

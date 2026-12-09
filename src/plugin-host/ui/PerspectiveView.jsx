@@ -9,7 +9,7 @@
 // sidebar.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Icon } from '../../Icon.jsx';
+import { Glyph, Icon } from '../../Icon.jsx';
 import { BrandMark, Empty, Link } from '../../components.jsx';
 import { useCluster } from '../../views/cluster.jsx';
 import { openStart } from '../../views/open.js';
@@ -43,7 +43,7 @@ export function Switcher() {
     <div className="pswitch" ref={ref}>
       <button className={'brand pswitch-btn' + (open ? ' open' : '')} onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}
         title="Switch the perspective">
-        <BrandMark size={26} />
+        {curItem && curItem.svg ? <Glyph svg={curItem.svg} size={26} className="pswitch-mark" /> : <BrandMark size={26} />}
         <span className="pswitch-name">
           <span className="brand-name">{curItem ? curItem.title : 'Thatch'}</span>
           {curItem && curItem.key !== KUBERNETES && <span className="pswitch-by">Thatch · {curItem.plugin.name}</span>}
@@ -57,7 +57,7 @@ export function Switcher() {
             <button key={it.key} role="menuitemradio" aria-checked={it.key === cur} className={'pswitch-item' + (it.key === cur ? ' on' : '')}
               disabled={it.disabled} title={it.disabled ? `Grant the plugin ${it.plugin.name} what it asks for first (Plugins…)` : ''}
               onClick={() => { setOpen(false); switchTo(it.key); }}>
-              <span className="pswitch-icon">{it.key === KUBERNETES ? <BrandMark size={20} /> : <Icon name={it.icon} size={16} />}</span>
+              <span className={'pswitch-icon' + (it.svg ? ' own' : '')}>{it.key === KUBERNETES ? <BrandMark size={20} /> : <Glyph svg={it.svg} name={it.icon} size={it.svg ? 22 : 16} />}</span>
               <span className="pswitch-text">
                 <span className="pswitch-title">{it.title}</span>
                 <span className="pswitch-desc small muted">{it.disabled ? 'Not granted yet' : it.description}</span>

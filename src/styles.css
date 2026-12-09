@@ -862,6 +862,7 @@ h3.gap { margin-top: var(--s5); }
 .plugin.off .plugin-main { opacity: .6; }
 .plugin-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .plugin-title { display: flex; align-items: baseline; gap: 8px; }
+.plugin-title .glyph { align-self: center; }
 .plugin-groups { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: var(--muted); }
 .plugin-groups .chip { margin-left: 0; font-family: var(--mono); }
 .plugin-problem { color: var(--danger); }
@@ -898,6 +899,7 @@ h3.gap { margin-top: var(--s5); }
 .market-icon { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-sm); color: var(--accent);
   background: rgba(var(--accent-rgb), .12); }
 .market-icon.big { width: 44px; height: 44px; border-radius: var(--r); }
+.market-icon.own { background: var(--panel2); }
 .market-desc { margin: 0; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .market-card-foot { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
 .market-card-foot .spacer { flex: 1; }

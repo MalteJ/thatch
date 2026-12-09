@@ -34,6 +34,11 @@
         }
       }
     },
+    "icon": {
+      "description": "The plugin's icon (Thatch 0.4.3): an SVG file of the package, at most 64 KB, shown as an image in the plugin's lists and for its perspectives, unless a perspective names an SVG of its own. A perspective's icon may name one of Thatch's icons as well, which a Thatch before 0.4.3 shows.",
+      "type": "string",
+      "pattern": "^(?!/)(?!.*(^|/)\\.\\.?(/|$))[A-Za-z0-9._/-]+\\.svg$"
+    },
     "main": {
       "description": "The plugin's code: an ES module in the package, run in a sandboxed frame of its own. Left out, nothing of the plugin runs.",
       "type": "string",
