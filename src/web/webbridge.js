@@ -14,8 +14,9 @@
 // this tab, or opens a new one.
 
 import pkg from '../../package.json';
+import { forgetPlaces, leaving } from './places.js';
 import { createPlugins } from './plugins.js';
-import { onReopen, request, setContext } from './webtransport.js';
+import { onReopen, request, setContext, versionFailed } from './webtransport.js';
 
 const DESKTOP_ONLY = 'This is in the desktop app only.';
 const PLUGIN_FILES = 'A plugin\'s package from a file is installed in the desktop app; the browser installs plugins from the marketplace.';
@@ -39,7 +40,13 @@ let lastPrompt = null;
 worker.onmessage = (e) => {
   const m = e.data || {};
   if (m.event) {
-    if (m.event === 'status') { lastStatus = m.value; emit(listeners.status, m.value); }
+    if (m.event === 'status') {
+      // The contexts' places go with the account, before the window shows
+      // the sign-in.
+      if (leaving(lastStatus, m.value)) forgetPlaces();
+      lastStatus = m.value;
+      emit(listeners.status, m.value);
+    }
     else if (m.event === 'contexts') emit(listeners.contexts, m.value);
     else if (m.event === 'oidc') { lastPrompt = m.value; emit(listeners.oidc, m.value); }
     return;
@@ -64,9 +71,12 @@ const call = (op, ...args) => new Promise((resolve, reject) => {
   worker.postMessage({ id, op, args });
 });
 
-// The vault follows other devices when the tab is looked at again.
+// The vault follows other devices when the tab is looked at again; a
+// server that could not be reached is asked again.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && lastStatus && lastStatus.state === 'ready') call('sync').catch(() => {});
+  if (document.visibilityState !== 'visible' || !lastStatus) return;
+  if (lastStatus.state === 'ready') call('sync').catch(() => {});
+  else if (lastStatus.state === 'offline') call('retry').catch(() => {});
 });
 
 // --- this tab's context --------------------------------------------------------
@@ -101,7 +111,7 @@ async function connect() {
   setContext(o.id);
   const v = await request({ path: '/version', headers: { Accept: 'application/json' } });
   if (v.status === 401) return { ok: false, kind: 'unauthorized', error: messageOf(v) };
-  if (!ok(v.status) && v.status !== 403) return { ok: false, kind: 'unreachable', error: messageOf(v) };
+  if (!ok(v.status) && v.status !== 403) return { ok: false, kind: 'unreachable', error: versionFailed(v) };
   let version = '';
   try { version = JSON.parse(v.text).gitVersion || ''; } catch { /* none */ }
   let user = { username: null, groups: [] };
@@ -218,6 +228,9 @@ export const thatch = {
     confirmReset: (token, password) => call('confirmReset', token, password),
     confirmSignup: (token) => call('confirmSignup', token),
     sync: () => call('sync'),
+    // The browser's only: the server is asked again after it could not be
+    // reached (status 'offline').
+    retry: () => call('retry'),
     sessions: () => call('sessions'),
     endSession: (id) => call('endSession', id),
     deleteAccount: (password) => call('deleteAccount', password),

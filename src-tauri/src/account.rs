@@ -19,6 +19,16 @@
 //!   as the item, this computer's as a new item "<label> (conflict copy)".
 //!   A change wins over a deletion. It runs at sign-in, at the start,
 //!   every five minutes, after a change here, and on request.
+//! - account.json is written before an item's copy here is overwritten
+//!   (with the conflict copy, if any), so that a sync that stops half-way
+//!   loses nothing. A problem with one item does not stop the others; the
+//!   revision read up to stays below an item that could not be taken in,
+//!   so that each sync tries it again (and says so).
+//! - A write whose answer did not come may have been done: the digest of
+//!   its blob is kept, and the server having that blob is not a conflict.
+//! - The first sync after the start, and one a day, read the whole vault:
+//!   a vault the server restored from a backup may have passed this
+//!   computer's revision again, which a revision alone does not show.
 //! - Signing out (or a session the server ended) forgets the token and the
 //!   key, and hides the account's kubeconfigs; their sealed copies stay,
 //!   and come back at the next sign-in to the same account. What the
@@ -36,7 +46,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use thatch_account::client::{ApiError, Client, DEFAULT_SERVER, SessionInfo, check_server, normalize_email};
-use thatch_account::{CryptoError, Item, VaultKey, b64, from_b64, is_item_id, new_item_id};
+use thatch_account::{CryptoError, Item, VaultKey, b64, blob_digest, from_b64, is_item_id, new_item_id};
 use thatch_kube::settings::AccountEntry;
 use thatch_kube::{ContextsState, Kube, PrefsPatch, SourceKind};
 use zeroize::Zeroizing;
@@ -51,6 +61,8 @@ const KEY: &str = "account-vault-key";
 const FILE: &str = "account.json";
 /// How often the account is synced while the app runs.
 const EVERY: Duration = Duration::from_secs(5 * 60);
+/// How often a sync reads the whole vault while the app runs.
+const FULL_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// The most an item's blob may be (spec §3).
 const MAX_BLOB: usize = 1 << 20;
 const MAX_ITEMS: usize = 200;
@@ -138,6 +150,18 @@ struct Meta {
     /// Deleted here, not deleted there yet.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     deleted: bool,
+    /// The digest of the blob of a write whose answer has not come
+    /// (thatch_account::blob_digest): the server may have it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sent: Option<String>,
+}
+
+impl Meta {
+    /// sent_is says whether a blob the server has is this computer's own
+    /// write, whose answer did not come.
+    fn sent_is(&self, blob: Option<&[u8]>) -> bool {
+        self.sent.as_deref().is_some_and(|d| blob.is_some_and(|b| blob_digest(b) == d))
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -284,6 +308,12 @@ pub struct Account {
     wake: tokio::sync::Notify,
     notify: Notify,
     last: Mutex<Option<Status>>,
+    /// When a sync last read the whole vault; none since the start.
+    /// The wall clock: an Instant stands still while a Mac sleeps.
+    full_read: Mutex<Option<std::time::SystemTime>>,
+    /// Where a test stops a sync, as a crash there would: stop_at.
+    #[cfg(test)]
+    stop: Mutex<Option<&'static str>>,
 }
 
 fn now_rfc3339() -> String {
@@ -425,6 +455,9 @@ impl Account {
             wake: tokio::sync::Notify::new(),
             notify,
             last: Mutex::new(None),
+            full_read: Mutex::new(None),
+            #[cfg(test)]
+            stop: Mutex::new(None),
         }
     }
 
@@ -490,6 +523,25 @@ impl Account {
         let entries = f.entries();
         *self.file.lock().unwrap() = f;
         kube.set_account_entries(entries).await?;
+        Ok(())
+    }
+
+    /// stop_at ends a sync where a test chose, as a crash there would;
+    /// elsewhere it does nothing.
+    fn stop_at(&self, _at: &str) -> Res<()> {
+        #[cfg(test)]
+        if *self.stop.lock().unwrap() == Some(_at) {
+            return Err(format!("stopped at {_at}"));
+        }
+        Ok(())
+    }
+
+    /// keep writes account.json and holds it, without showing the
+    /// kubeconfigs again (commit does): for a step that must be on disk
+    /// before the next one.
+    fn keep(&self, f: &AccountFile) -> Res<()> {
+        f.save(&self.dir)?;
+        *self.file.lock().unwrap() = f.clone();
         Ok(())
     }
 
@@ -800,7 +852,7 @@ impl Account {
             }
             let id = new_item_id();
             keep_item(kube, &id, &item)?;
-            f.items.insert(id, Meta { label: item.label.clone(), revision: 0, changed: true, deleted: false });
+            f.items.insert(id, Meta { label: item.label.clone(), changed: true, ..Default::default() });
             self.commit(kube, f).await?;
             if src.kind == SourceKind::Pasted {
                 kube.remove_source(source).await?;
@@ -821,7 +873,9 @@ impl Account {
                 return Err("Sign in to the account first.".into());
             }
             let m = f.items.get_mut(id).filter(|m| !m.deleted).ok_or_else(|| format!("There is no kubeconfig {source}."))?;
-            if m.revision == 0 {
+            // One never written there goes at once; one whose write's
+            // answer did not come may be there, and is deleted there too.
+            if m.revision == 0 && m.sent.is_none() {
                 f.items.remove(id);
             } else {
                 m.deleted = true;
@@ -910,9 +964,12 @@ impl Account {
     async fn sync_locked(&self, kube: &Kube, client: &Client, key: &VaultKey) -> Result<Vec<String>, Fail> {
         let mut problems = Vec::new();
         let since = self.file.lock().unwrap().revision;
-        let mut page = client.vault(since).await?;
-        let mut full = since == 0;
-        if page.revision < since {
+        // Once after the start and once a day, all of it: a vault restored
+        // from a backup that others wrote past this computer's revision
+        // again has items this computer would not read otherwise.
+        let mut full = since == 0 || self.full_read.lock().unwrap().is_none_or(|t| t.elapsed().ok().is_none_or(|d| d >= FULL_EVERY));
+        let mut page = client.vault(if full { 0 } else { since }).await?;
+        if page.revision < since && !full {
             // The account's revision went back: read all of it again.
             page = client.vault(0).await?;
             full = true;
@@ -920,21 +977,45 @@ impl Account {
 
         let mut f = self.file();
         let mut seen = HashSet::new();
+        // The lowest revision of an item not taken in: the revision read
+        // up to stays below it, so that the next sync reads it again.
+        let mut retry: Option<u64> = None;
+        let mut hold = |r: u64| retry = Some(retry.map_or(r, |x| x.min(r)));
         for it in &page.items {
             if !is_item_id(&it.id) {
                 continue;
             }
             seen.insert(it.id.clone());
             let local = f.items.get(&it.id).cloned();
+            if let Some(m) = local.as_ref().filter(|m| m.sent_is(it.blob.as_deref())) {
+                // This computer's own write, whose answer did not come: done.
+                // What changed here since still goes with the push.
+                let same = || Item::open(key, &it.id, it.blob.as_deref().unwrap_or_default()).ok().zip(read_item(kube, &it.id).ok()).is_some_and(|(t, m)| t == m);
+                let changed = m.changed && !m.deleted && !same();
+                let m = f.items.get_mut(&it.id).unwrap();
+                (m.revision, m.changed, m.sent) = (it.revision, changed, None);
+                continue;
+            }
+            // The server has an older revision than this computer saw: it
+            // went back (a restore). What is here may be newer: it is kept as
+            // a change here would be.
+            let behind = local.as_ref().is_some_and(|m| m.revision > it.revision);
             if it.deleted {
                 match local {
                     None => {}
                     // Changed here, deleted there: the change is written
                     // again, over the tombstone.
-                    Some(m) if m.changed && !m.deleted => f.items.get_mut(&it.id).unwrap().revision = it.revision,
-                    Some(_) => {
+                    Some(m) if (m.changed || behind) && !m.deleted => {
+                        let m = f.items.get_mut(&it.id).unwrap();
+                        (m.revision, m.changed) = (it.revision, true);
+                    }
+                    Some(m) => {
+                        if let Err(e) = kube.remove_secret(&it.id) {
+                            problems.push(format!("{}: {e}", m.label));
+                            hold(it.revision);
+                            continue;
+                        }
                         f.items.remove(&it.id);
-                        kube.remove_secret(&it.id)?;
                     }
                 }
                 continue;
@@ -944,23 +1025,61 @@ impl Account {
             if local.as_ref().is_some_and(|m| m.revision == it.revision) {
                 continue;
             }
+            // Deleted here after what the server went back to: the deletion
+            // goes with the push.
+            if behind && local.as_ref().is_some_and(|m| m.deleted) {
+                f.items.get_mut(&it.id).unwrap().revision = it.revision;
+                continue;
+            }
             let theirs = match Item::open(key, &it.id, it.blob.as_deref().unwrap_or_default()) {
                 Ok(i) => i,
                 Err(e) => {
-                    problems.push(format!("A kubeconfig of the account cannot be opened: {e}."));
+                    problems.push(format!("A kubeconfig of the account cannot be opened ({e}); each sync tries it again, and a newer version of Thatch may open it."));
+                    hold(it.revision);
                     continue;
                 }
             };
-            if local.as_ref().is_some_and(|m| m.changed && !m.deleted) {
-                // Changed here and there: both are kept.
-                let mine = read_item(kube, &it.id)?;
-                self.conflict_copy(kube, &mut f, mine)?;
+            if let Some(m) = local.as_ref().filter(|m| (m.changed || behind) && !m.deleted) {
+                let mine = match read_item(kube, &it.id) {
+                    Ok(i) => i,
+                    Err(e) => {
+                        problems.push(format!("{}: {e} Remove it here, and the account's version comes back.", m.label));
+                        hold(it.revision);
+                        continue;
+                    }
+                };
+                // The same here and there (a write whose answer did not
+                // come, say) is no conflict.
+                if mine != theirs {
+                    // Changed here and there: both are kept. account.json
+                    // has the copy, and the item as not changed here, before
+                    // the item's copy here is overwritten: a sync that stops
+                    // in between loses nothing, and the next adopts it.
+                    let copy = match self.conflict_copy(kube, &mut f, mine) {
+                        Ok(c) => c,
+                        Err(e) => {
+                            problems.push(format!("{}: {e}", m.label));
+                            hold(it.revision);
+                            continue;
+                        }
+                    };
+                    f.items.get_mut(&it.id).unwrap().changed = false;
+                    if let Err(e) = self.keep(&f) {
+                        let _ = kube.remove_secret(&copy);
+                        return Err(e.into());
+                    }
+                }
             }
             // (Deleted here, changed there: the change wins.)
-            adopt(kube, &it.id, &theirs)?;
-            f.items.insert(it.id.clone(), Meta { label: theirs.label.clone(), revision: it.revision, changed: false, deleted: false });
+            if let Err(e) = adopt(kube, &it.id, &theirs) {
+                problems.push(format!("{}: {e}", theirs.label));
+                hold(it.revision);
+                continue;
+            }
+            self.stop_at("adopted")?;
+            f.items.insert(it.id.clone(), Meta { label: theirs.label.clone(), revision: it.revision, ..Default::default() });
         }
-        f.revision = page.revision;
+        f.revision = retry.map_or(page.revision, |r| page.revision.min(r.saturating_sub(1)));
         if full {
             // What the account does not know at all, it lost (a reset): it
             // stays here as a pasted kubeconfig, to be uploaded again.
@@ -984,11 +1103,24 @@ impl Account {
             }
         }
         self.commit(kube, f).await?;
+        if full {
+            *self.full_read.lock().unwrap() = Some(std::time::SystemTime::now());
+        }
 
         // Push what changed here; conflict copies made on the way go in
-        // the next round.
+        // the next round. An item that failed is not tried again in this
+        // sync.
+        let mut failed = HashSet::new();
         for _ in 0..3 {
-            let pending: Vec<(String, Meta)> = self.file.lock().unwrap().items.iter().filter(|(_, m)| m.changed || m.deleted).map(|(i, m)| (i.clone(), m.clone())).collect();
+            let pending: Vec<(String, Meta)> = self
+                .file
+                .lock()
+                .unwrap()
+                .items
+                .iter()
+                .filter(|(i, m)| (m.changed || m.deleted) && !failed.contains(*i))
+                .map(|(i, m)| (i.clone(), m.clone()))
+                .collect();
             if pending.is_empty() {
                 break;
             }
@@ -996,7 +1128,10 @@ impl Account {
                 match self.push(kube, client, key, &id, &m).await {
                     Ok(()) => {}
                     Err(Fail::Api(e)) if e.unauthorized() || matches!(e, ApiError::Unreachable(_)) => return Err(Fail::Api(e)),
-                    Err(e) => problems.push(format!("{}: {e}", m.label)),
+                    Err(e) => {
+                        problems.push(format!("{}: {e}", m.label));
+                        failed.insert(id);
+                    }
                 }
             }
         }
@@ -1004,20 +1139,20 @@ impl Account {
     }
 
     /// conflict_copy keeps this computer's version of an item as a new
-    /// item, to be written.
-    fn conflict_copy(&self, kube: &Kube, f: &mut AccountFile, mut mine: Item) -> Res<()> {
+    /// item, to be written; it gives the new item's id.
+    fn conflict_copy(&self, kube: &Kube, f: &mut AccountFile, mut mine: Item) -> Res<String> {
         let id = new_item_id();
         mine.label = format!("{} (conflict copy)", mine.label);
         keep_item(kube, &id, &mine)?;
-        f.items.insert(id, Meta { label: mine.label, revision: 0, changed: true, deleted: false });
-        Ok(())
+        f.items.insert(id.clone(), Meta { label: mine.label, changed: true, ..Default::default() });
+        Ok(id)
     }
 
     /// push writes one item's change.
     async fn push(&self, kube: &Kube, client: &Client, key: &VaultKey, id: &str, m: &Meta) -> Result<(), Fail> {
         let mut f = self.file();
         if m.deleted {
-            let r = if m.revision == 0 { Ok(0) } else { client.delete_item(id, m.revision).await };
+            let r = if m.revision == 0 && m.sent.is_none() { Ok(0) } else { client.delete_item(id, m.revision).await };
             match r {
                 Ok(_) => {
                     f.items.remove(id);
@@ -1028,11 +1163,16 @@ impl Account {
                 Err(ApiError::Conflict(cur)) if cur.deleted => {
                     f.items.remove(id);
                 }
+                // This computer's own write, whose answer did not come.
+                Err(ApiError::Conflict(cur)) if m.sent_is(cur.blob.as_deref()) => {
+                    client.delete_item(id, cur.revision).await?;
+                    f.items.remove(id);
+                }
                 Err(ApiError::Conflict(cur)) => {
                     // Changed elsewhere: the change wins over the deletion.
                     let theirs = Item::open(key, id, cur.blob.as_deref().unwrap_or_default())?;
                     adopt(kube, id, &theirs)?;
-                    f.items.insert(id.to_string(), Meta { label: theirs.label.clone(), revision: cur.revision, changed: false, deleted: false });
+                    f.items.insert(id.to_string(), Meta { label: theirs.label.clone(), revision: cur.revision, ..Default::default() });
                 }
                 Err(e) => return Err(e.into()),
             }
@@ -1042,22 +1182,43 @@ impl Account {
         } else {
             let mine = read_item(kube, id)?;
             let blob = mine.seal(key, id)?;
+            // Kept before it is sent: if the answer does not come, the next
+            // sync knows the blob again.
+            if let Some(x) = f.items.get_mut(id) {
+                x.sent = Some(blob_digest(&blob));
+            }
+            self.keep(&f)?;
             let rev = match client.put_item(id, &blob, m.revision).await {
                 Ok(rev) => rev,
                 // Deleted elsewhere: written again, over the tombstone.
                 Err(ApiError::Conflict(cur)) if cur.deleted => client.put_item(id, &blob, cur.revision).await?,
+                // An earlier write of this computer whose answer did not
+                // come: written again, over it.
+                Err(ApiError::Conflict(cur)) if m.sent_is(cur.blob.as_deref()) => client.put_item(id, &blob, cur.revision).await?,
                 Err(ApiError::Conflict(cur)) => {
-                    // Changed there too: the server's stays the item, and
-                    // this one becomes a copy.
                     let theirs = Item::open(key, id, cur.blob.as_deref().unwrap_or_default())?;
-                    self.conflict_copy(kube, &mut f, mine)?;
-                    adopt(kube, id, &theirs)?;
+                    // The same there (a write whose answer did not come,
+                    // say) is no conflict.
+                    if theirs != mine {
+                        // Changed there too: the server's stays the item,
+                        // and this one becomes a copy, in account.json before
+                        // the item's copy here is overwritten.
+                        let copy = self.conflict_copy(kube, &mut f, mine)?;
+                        if let Some(x) = f.items.get_mut(id) {
+                            (x.changed, x.sent) = (false, None);
+                        }
+                        if let Err(e) = self.keep(&f) {
+                            let _ = kube.remove_secret(&copy);
+                            return Err(e.into());
+                        }
+                        adopt(kube, id, &theirs)?;
+                    }
                     cur.revision
                 }
                 Err(e) => return Err(e.into()),
             };
             let label = read_item(kube, id).map(|i| i.label).unwrap_or_else(|_| m.label.clone());
-            f.items.insert(id.to_string(), Meta { label, revision: rev, changed: false, deleted: false });
+            f.items.insert(id.to_string(), Meta { label, revision: rev, ..Default::default() });
         }
         self.commit(kube, f).await?;
         Ok(())
@@ -1497,5 +1658,236 @@ mod tests {
         assert!(check_upload(&with_file).unwrap_err().contains("--flatten"));
         assert!(check_upload("not: a kubeconfig").is_err());
         assert!(now_rfc3339().ends_with('Z'));
+    }
+
+    /// kc is KC_A with its own context and server.
+    fn kc(name: &str) -> String {
+        KC_A.replace("a.example", &format!("{name}.example")).replace("{name: a,", &format!("{{name: {name},"))
+    }
+
+    /// put_in pastes a kubeconfig and uploads it; it gives the item's id.
+    async fn put_in(d: &Desk, text: &str, label: &str) -> String {
+        d.kube.add_text(text, label).await.unwrap();
+        let find = |kind| d.kube.state().sources.iter().find(|s| s.kind == kind && s.label == label).map(|s| s.id.clone());
+        d.acc.upload(&d.kube, &find(SourceKind::Pasted).unwrap()).await.unwrap();
+        find(SourceKind::Account).unwrap().strip_prefix("account:").unwrap().to_string()
+    }
+
+    fn color(d: &Desk, id: &str, ctx: &str) -> Option<String> {
+        read_item(&d.kube, id).unwrap().prefs.get(ctx).and_then(|p| p.color.clone())
+    }
+
+    async fn set_color(d: &Desk, ctx: &str, c: &str) {
+        d.kube.set_prefs(ctx, &PrefsPatch { read_only: None, color: Some(Some(c.into())) }).unwrap();
+        d.acc.prefs_changed(&d.kube, ctx).await.unwrap();
+    }
+
+    fn sorted(mut v: Vec<String>) -> Vec<String> {
+        v.sort();
+        v
+    }
+
+    #[tokio::test]
+    async fn a_conflict_is_on_disk_before_the_item_is_overwritten_and_one_bad_item_stops_nothing() {
+        let mock = Mock::start().await;
+        let (a, b) = signed_up(&mock).await;
+        let prod = put_in(&a, KC_A, "prod").await;
+        let dev = put_in(&a, KC_B, "dev").await;
+        b.acc.sync(&b.kube).await;
+        // Both change both before they sync; b first.
+        for (d, c) in [(&a, "#111111"), (&b, "#222222")] {
+            set_color(d, "a", c).await;
+            set_color(d, "b", c).await;
+        }
+        assert_eq!(b.acc.sync(&b.kube).await.error, None);
+        // a's copy of dev cannot be read.
+        a.kube.remove_secret(&dev).unwrap();
+        let st = a.acc.sync(&a.kube).await;
+        assert!(st.error.as_deref().is_some_and(|e| e.contains("dev")), "{st:?}");
+
+        // prod's conflict is done all the same, and account.json has it.
+        let disk = AccountFile::load(&a.data);
+        let copy = disk.items.iter().find(|(_, m)| m.label == "prod (conflict copy)").map(|(i, _)| i.clone()).expect("the copy in account.json");
+        assert_eq!(color(&a, &copy, "a").as_deref(), Some("#111111"));
+        assert_eq!(color(&a, &prod, "a").as_deref(), Some("#222222"));
+        assert!(!disk.items[&prod].changed);
+        // dev stays as it was, and the revision read up to stays below
+        // b's write of it (3 or 4; the copy is 5).
+        assert!(disk.items[&dev].changed);
+        assert!(disk.revision < 4, "{}", disk.revision);
+        assert_eq!(mock.live_items("ada@example.org").len(), 3);
+
+        // The next sync tries dev again, and makes no second copy.
+        let st = a.acc.sync(&a.kube).await;
+        assert!(st.error.as_deref().is_some_and(|e| e.contains("dev")), "{st:?}");
+        assert_eq!(mock.live_items("ada@example.org").len(), 3);
+        assert_eq!(sorted(sources(&a, SourceKind::Account)), ["dev", "prod", "prod (conflict copy)"]);
+
+        // Removing it here brings the account's version back.
+        a.acc.remove(&a.kube, &format!("account:{dev}")).await.unwrap();
+        assert_eq!(a.acc.sync(&a.kube).await.error, None);
+        assert_eq!(color(&a, &dev, "b").as_deref(), Some("#222222"));
+        assert_eq!(AccountFile::load(&a.data).revision, 5);
+    }
+
+    #[tokio::test]
+    async fn a_sync_that_stops_after_overwriting_a_conflicted_item_loses_nothing() {
+        let mock = Mock::start().await;
+        let (a, b) = signed_up(&mock).await;
+        let prod = put_in(&a, KC_A, "prod").await;
+        b.acc.sync(&b.kube).await;
+        set_color(&a, "a", "#111111").await;
+        set_color(&b, "a", "#222222").await;
+        assert_eq!(b.acc.sync(&b.kube).await.error, None);
+        // a stops (a crash) once prod here is the server's version.
+        *a.acc.stop.lock().unwrap() = Some("adopted");
+        assert!(a.acc.sync(&a.kube).await.error.is_some_and(|e| e.contains("stopped")));
+        assert_eq!(color(&a, &prod, "a").as_deref(), Some("#222222"));
+        let disk = AccountFile::load(&a.data);
+        let copy = disk.items.iter().find(|(_, m)| m.label == "prod (conflict copy)").map(|(i, _)| i.clone()).expect("the copy in account.json");
+        assert_eq!(color(&a, &copy, "a").as_deref(), Some("#111111"));
+
+        // Started again, it finishes: one copy, a's version.
+        let a2 = open(&a.data, a.secrets.clone(), &mock.url).await;
+        assert_eq!(a2.sync(&a.kube).await.error, None);
+        assert_eq!(sorted(sources(&a, SourceKind::Account)), ["prod", "prod (conflict copy)"]);
+        assert_eq!(mock.live_items("ada@example.org").len(), 2);
+        assert_eq!(color(&a, &copy, "a").as_deref(), Some("#111111"));
+    }
+
+    #[tokio::test]
+    async fn an_item_that_cannot_be_opened_is_read_again_at_each_sync() {
+        let mock = Mock::start().await;
+        let (a, b) = signed_up(&mock).await;
+        // A newer Thatch writes an item of a format this one does not know.
+        let token = a.secrets.get(TOKEN).unwrap().unwrap();
+        let key: [u8; 32] = from_b64(&a.secrets.get(KEY).unwrap().unwrap()).unwrap().try_into().unwrap();
+        let (key, client) = (VaultKey::from_bytes(key), Client::new(&mock.url).unwrap().with_token(&token));
+        let id = new_item_id();
+        let mut newer = Item::new("newer", kc("n"), now_rfc3339());
+        newer.v = 2;
+        let rev = client.put_item(&id, &newer.seal(&key, &id).unwrap(), 0).await.unwrap();
+        put_in(&a, KC_B, "dev").await;
+
+        for _ in 0..2 {
+            let st = b.acc.sync(&b.kube).await;
+            assert!(st.error.as_deref().is_some_and(|e| e.contains("cannot be opened") && e.contains("tries it again")), "{st:?}");
+            assert_eq!(sources(&b, SourceKind::Account), ["dev"], "the rest is taken in");
+            assert_eq!(b.acc.file().revision, rev - 1);
+        }
+        // Once it opens, it is taken in, and the revision goes on.
+        let now = Item::new("newer", kc("n"), now_rfc3339());
+        let last = client.put_item(&id, &now.seal(&key, &id).unwrap(), rev).await.unwrap();
+        let st = b.acc.sync(&b.kube).await;
+        assert_eq!((st.error, st.items), (None, 2));
+        assert_eq!(b.acc.file().revision, last);
+    }
+
+    #[tokio::test]
+    async fn a_vault_restored_from_a_backup_is_read_again() {
+        let mock = Mock::start().await;
+        let (a, b) = signed_up(&mock).await;
+        let email = "ada@example.org";
+        put_in(&a, KC_A, "prod").await;
+        b.acc.sync(&b.kube).await;
+        let backup = mock.backup(email);
+        // After the backup: dev is new, and b changes prod.
+        put_in(&a, KC_B, "dev").await;
+        b.acc.sync(&b.kube).await;
+        set_color(&b, "a", "#111111").await;
+        assert_eq!(b.acc.sync(&b.kube).await.error, None);
+
+        // The server is restored (revision 1), and a writes past b's
+        // revision again: b's next sync reads only what is above it.
+        mock.restore(email, &backup);
+        for n in ["n1", "n2", "n3"] {
+            put_in(&a, &kc(n), n).await;
+        }
+        // At the next start, b reads all of it: what the server lost of b's
+        // is kept, the change to prod as a copy, dev as a pasted one.
+        let b2 = open(&b.data, b.secrets.clone(), &mock.url).await;
+        let st = b2.sync(&b.kube).await;
+        assert_eq!(st.error, None);
+        assert!(st.notice.as_deref().is_some_and(|n| n.contains("no longer in the account")), "{st:?}");
+        assert_eq!(sorted(sources(&b, SourceKind::Account)), ["n1", "n2", "n3", "prod", "prod (conflict copy)"]);
+        assert_eq!(sources(&b, SourceKind::Pasted), ["dev"]);
+        let copy = b.kube.state().sources.iter().find(|s| s.label == "prod (conflict copy)").unwrap().id.clone();
+        assert_eq!(color(&b, copy.strip_prefix("account:").unwrap(), "a").as_deref(), Some("#111111"));
+
+        // Restored again, below b's revision: that shows at once.
+        mock.restore(email, &backup);
+        let st = b2.sync(&b.kube).await;
+        assert_eq!(st.error, None);
+        assert_eq!(sources(&b, SourceKind::Account), ["prod"]);
+        assert_eq!(sorted(sources(&b, SourceKind::Pasted)), ["dev", "n1", "n2", "n3", "prod (conflict copy)"]);
+    }
+
+    #[tokio::test]
+    async fn a_day_after_the_last_full_read_the_whole_vault_is_read_again() {
+        let mock = Mock::start().await;
+        let (a, b) = signed_up(&mock).await;
+        let email = "ada@example.org";
+        put_in(&a, KC_A, "prod").await;
+        b.acc.sync(&b.kube).await;
+        let backup = mock.backup(email);
+        put_in(&a, KC_B, "dev").await;
+        b.acc.sync(&b.kube).await;
+        mock.restore(email, &backup);
+        for n in ["n1", "n2"] {
+            put_in(&a, &kc(n), n).await;
+        }
+        // Within the day, b reads only what is above its revision.
+        assert_eq!(b.acc.sync(&b.kube).await.error, None);
+        assert!(sources(&b, SourceKind::Account).contains(&"dev".to_string()));
+        // A day later (the wall clock: an Instant stands still in sleep).
+        let day_ago = std::time::SystemTime::now() - FULL_EVERY - Duration::from_secs(60);
+        *b.acc.full_read.lock().unwrap() = Some(day_ago);
+        assert_eq!(b.acc.sync(&b.kube).await.error, None);
+        assert_eq!(sorted(sources(&b, SourceKind::Account)), ["n1", "n2", "prod"]);
+        assert_eq!(sources(&b, SourceKind::Pasted), ["dev"]);
+        assert!(b.acc.full_read.lock().unwrap().is_some_and(|t| t > day_ago));
+    }
+
+    #[tokio::test]
+    async fn a_write_whose_answer_was_lost_is_no_conflict() {
+        let mock = Mock::start().await;
+        let (a, b) = signed_up(&mock).await;
+        let email = "ada@example.org";
+        mock.set_lose_write_answers(true);
+        let prod = put_in(&a, KC_A, "prod").await;
+        assert!(a.acc.status().error.is_some());
+        assert!(AccountFile::load(&a.data).items[&prod].sent.is_some(), "kept before it was sent");
+        mock.set_lose_write_answers(false);
+        assert_eq!(a.acc.sync(&a.kube).await.error, None);
+        assert_eq!(sources(&a, SourceKind::Account), ["prod"]);
+        assert_eq!(mock.live_items(email).len(), 1);
+        assert!(AccountFile::load(&a.data).items[&prod].sent.is_none());
+
+        // A change whose answer was lost, and one more after it: the last
+        // one is written, with no copy.
+        mock.set_lose_write_answers(true);
+        set_color(&a, "a", "#111111").await;
+        assert!(a.acc.sync(&a.kube).await.error.is_some());
+        mock.set_lose_write_answers(false);
+        set_color(&a, "a", "#222222").await;
+        assert_eq!(a.acc.sync(&a.kube).await.error, None);
+        assert_eq!(sources(&a, SourceKind::Account), ["prod"]);
+        assert_eq!(mock.live_items(email).len(), 1);
+        b.acc.sync(&b.kube).await;
+        assert_eq!(color(&b, &prod, "a").as_deref(), Some("#222222"));
+
+        // Removed before the next sync: it is deleted there too, and does
+        // not come back.
+        mock.set_lose_write_answers(true);
+        let dev = put_in(&a, KC_B, "dev").await;
+        mock.set_lose_write_answers(false);
+        assert_eq!(mock.live_items(email).len(), 2);
+        a.acc.remove(&a.kube, &format!("account:{dev}")).await.unwrap();
+        assert_eq!(a.acc.sync(&a.kube).await.error, None);
+        assert_eq!(mock.live_items(email), std::slice::from_ref(&prod));
+        a.acc.sync(&a.kube).await;
+        assert_eq!(sources(&a, SourceKind::Account), ["prod"]);
+        b.acc.sync(&b.kube).await;
+        assert_eq!(sources(&b, SourceKind::Account), ["prod"]);
     }
 }

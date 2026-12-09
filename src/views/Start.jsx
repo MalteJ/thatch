@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Malte Janduda
 // SPDX-License-Identifier: Apache-2.0
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Crash } from '../Crash.jsx';
 import { thatch } from '../bridge.js';
 import { Icon } from '../Icon.jsx';
@@ -132,7 +132,8 @@ export function Start() {
 
         {st && st.contexts.length > 6 && (
           <label className="search start-search"><Icon name="search" size={14} />
-            <input placeholder="Filter contexts…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></label>
+            {/* not on a phone: its keyboard would cover the list */}
+            <input placeholder="Filter contexts…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus={!touch} /></label>
         )}
 
         {!st && !err && (
@@ -253,6 +254,15 @@ function AddKubeconfig({ act, over }) {
   const [text, setText] = useState('');
   const [label, setLabel] = useState('');
   const [busy, setBusy] = useState(false);
+  const box = useRef(null);
+  // The paste box opens below the drop zone, on a phone below the fold:
+  // it comes into view, its text area ready for the paste.
+  useEffect(() => {
+    if (!paste || !box.current) return;
+    box.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const ta = box.current.querySelector('textarea');
+    if (ta) ta.focus({ preventScroll: true });
+  }, [paste]);
   const add = async () => {
     setBusy(true);
     if (await act(() => thatch.addKubeconfigText(text, label.trim() || 'pasted'))) { setText(''); setLabel(''); setPaste(false); }
@@ -272,7 +282,7 @@ function AddKubeconfig({ act, over }) {
         : <p className="muted small fine">Thatch keeps a file's path and reads it where it is. A pasted kubeconfig is kept encrypted with the
           system's keychain. No window ever sees a token or a key.</p>}
       {paste && (
-        <div className="paste">
+        <div className="paste" ref={box}>
           <input placeholder="A label, e.g. staging" value={label} onChange={(e) => setLabel(e.target.value)} />
           <textarea className="mono kubeconfig" placeholder={'apiVersion: v1\nkind: Config\nclusters: …'} value={text}
             onChange={(e) => setText(e.target.value)} spellCheck={false} />

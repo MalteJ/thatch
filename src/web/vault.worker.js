@@ -30,12 +30,33 @@ const MAX_BLOB = 1024 * 1024;
 const SYNC_MS = 2 * 60e3;
 const CHECK_MS = 5 * 60e3;
 const SIGN_IN_MS = 10 * 60e3;
+const RETRY_MS = 20e3;
+const BOUND_MS = 10e3;
+const WEB_TTL = 12 * 3600e3;
 
 const vaultChan = typeof BroadcastChannel === 'function' ? new BroadcastChannel('thatch-vault') : null;
 const oidcChan = typeof BroadcastChannel === 'function' ? new BroadcastChannel('thatch-oidc') : null;
 
-const st = { state: 'signedOut', email: null, syncing: false, lastSync: null, error: null };
-let session = null; // { id, accountId, email }
+const st = { state: 'signedOut', email: null, syncing: false, lastSync: null, error: null, reason: null };
+let session = null; // { id, accountId, email, expiresAt }
+// gen counts the sessions this worker held: forget() and ready() count it
+// up, and a sync, write or open that started before drops its answer,
+// which is another session's.
+let gen = 0;
+// checkedAt is when /v1/me last said the cookie holds this worker's
+// session. Every tab shares the one cookie, and another may have signed
+// in since (bound).
+let checkedAt = 0;
+// heard counts what the other tabs said of the session (signed in or out).
+// An answer of /v1/me asked before the last of it may name the session
+// the cookie held before: it counts as a look only while heard is what it
+// was when asked (checkedHeard, fresh).
+let heard = 0;
+let checkedHeard = -1;
+const mark = (h) => { checkedAt = Date.now(); checkedHeard = h; };
+const fresh = () => checkedHeard === heard && Date.now() - checkedAt < BOUND_MS;
+// owed is a sign-out the server has not heard of yet: { sessionId }.
+let owed = null;
 let vaultKey = null; // Uint8Array(32)
 let since = 0; // the account's revision this worker has synced to
 const items = new Map(); // id → { id, revision, item, error }
@@ -59,8 +80,19 @@ const LOCAL = 'plugin-contexts';
 const live = () => [...items.values()].length;
 const status = () => ({
   server: ORIGIN, email: st.email, state: st.state, syncing: st.syncing, lastSync: st.lastSync, error: st.error,
+  reason: st.reason, notice: NOTICES[st.reason] || null,
   items: live(), canChangeServer: false,
 });
+
+// What the page says when this browser was signed out without the person
+// asking here, by why.
+const NOTICES = {
+  ended: 'Your session ended: the password was changed or the account was reset, or the session was ended on another device. Sign in again.',
+  expired: 'Your session expired: in a browser it lasts 12 hours. Sign in again.',
+  deleted: 'The account was deleted.',
+  reset: 'The account was reset: sign in with the new password.',
+  pending: 'You are signed out in this browser, but the server could not be reached: it still holds the session and its open clusters until this browser reaches it again or the session expires.',
+};
 const emit = (event, value) => self.postMessage({ event, value });
 const emitStatus = () => emit('status', status());
 const emitContexts = () => emit('contexts', contexts());
@@ -123,8 +155,9 @@ async function saveLocal() {
   emitContexts();
 }
 
-// accept takes an item as the server has it, opened with the vault key.
-async function accept(id, revision, blobB64) {
+// accept takes an item as the server has it, opened with the vault key;
+// not when the session changed meanwhile (g).
+async function accept(id, revision, blobB64, g = gen) {
   if (!C.isItemId(id)) return;
   let item = null;
   let error = null;
@@ -133,6 +166,7 @@ async function accept(id, revision, blobB64) {
   } catch (e) {
     error = e.code === 'itemJson' ? 'It was written by a newer Thatch: update this page.' : 'It cannot be opened with this account\'s key.';
   }
+  if (g !== gen) return;
   items.set(id, { id, revision, item, error });
 }
 
@@ -155,8 +189,18 @@ function whose(name) {
   return { kind: 'pasted', local: l, ctx: c, r: resolve(parseKubeconfig(l.kubeconfig), name) };
 }
 
+const NOT_READY = { locked: 'The account is locked: type your password.', offline: 'The server cannot be reached.' };
+
 function locked() {
-  if (st.state !== 'ready' || !vaultKey) throw Object.assign(new Error(st.state === 'locked' ? 'The account is locked: type your password.' : 'You are not signed in.'), { kind: 'config' });
+  if (st.state !== 'ready' || !vaultKey) throw Object.assign(new Error(NOT_READY[st.state] || 'You are not signed in.'), { kind: 'config' });
+}
+
+// endedWhy is why a session the server no longer knows ended, as far as
+// this browser can tell: its time was up, or it was ended.
+function endedWhy(s) {
+  if (!s) return null;
+  const end = s.expiresAt ? Date.parse(s.expiresAt) : s.createdAt ? s.createdAt + WEB_TTL : NaN;
+  return Number.isFinite(end) && end <= Date.now() + 60e3 ? 'expired' : 'ended';
 }
 
 // signedIn wraps a call that needs the session: a 401 means it ended.
@@ -165,48 +209,94 @@ async function signedIn(fn) {
     return await fn();
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {
-      await forget({ broadcast: true });
-      e.message = 'Your session ended: sign in again.';
+      const why = endedWhy(session) || 'ended';
+      await forget({ broadcast: true, reason: why });
+      e.message = NOTICES[why];
     }
     throw e;
   }
 }
 
+const switched = () => Object.assign(new Error('This browser was signed in again, in another tab: try again.'), { kind: 'config' });
+
+// bound makes sure the cookie still holds this worker's session before the
+// vault is read or written, or the server gets a context's credentials:
+// the tabs share one cookie, and another tab may have signed in since.
+// Then this worker takes that session (adopt) and the call fails.
+async function bound() {
+  if (fresh()) return;
+  const g = gen;
+  const h = heard;
+  const me = await signedIn(() => api('GET', '/v1/me'));
+  if (g !== gen) throw switched();
+  // Another tab signed in or out meanwhile: asked again.
+  if (h !== heard) return bound();
+  if (!isOurs(me)) {
+    await adopt(me, h);
+    throw switched();
+  }
+  mark(h);
+}
+
 async function sync() {
   locked();
   if (syncing) return syncing;
-  syncing = (async () => {
+  const g = gen;
+  const run = (async () => {
     st.syncing = true;
     emitStatus();
     try {
-      const r = await signedIn(() => api('GET', `/v1/vault?since=${since}`));
-      for (const it of r.items || []) {
-        if (it.deleted) items.delete(it.id);
-        else if (it.blob) await accept(it.id, it.revision, it.blob);
+      await bound();
+      let full = since === 0;
+      let r = await signedIn(() => api('GET', `/v1/vault?since=${since}`));
+      // The account's revision went below this worker's: the vault was
+      // replaced (the server's database put back from a backup), and what
+      // was written since then may have revisions this worker passed. It is
+      // read again, whole.
+      if (!full && (Number(r.revision) || 0) < since) {
+        full = true;
+        r = await signedIn(() => api('GET', '/v1/vault?since=0'));
       }
-      since = Math.max(since, Number(r.revision) || 0);
+      if (g !== gen) return status();
+      const before = full ? new Set(items.keys()) : null;
+      const seen = new Set();
+      for (const it of r.items || []) {
+        seen.add(it.id);
+        if (it.deleted) items.delete(it.id);
+        else if (it.blob) await accept(it.id, it.revision, it.blob, g);
+        if (g !== gen) return status();
+      }
+      if (before) for (const id of before) if (!seen.has(id)) items.delete(id);
+      since = full ? Number(r.revision) || 0 : Math.max(since, Number(r.revision) || 0);
       st.lastSync = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
       st.error = null;
     } catch (e) {
-      st.error = e.message;
+      if (g === gen) st.error = e.message;
       throw e;
     } finally {
-      st.syncing = false;
-      syncing = null;
-      emitStatus();
-      emitContexts();
+      if (syncing === run) syncing = null;
+      if (g === gen) {
+        st.syncing = false;
+        emitStatus();
+        emitContexts();
+      }
     }
     return status();
   })();
-  return syncing;
+  syncing = run;
+  return run;
 }
 
 // write seals an item and puts it; a conflict comes back as an ApiError
 // with its current { revision, blob, deleted }.
 async function write(id, item, baseRevision) {
+  const g = gen;
+  await bound();
+  if (g !== gen) throw switched();
   const blob = await C.sealItemJson(vaultKey, id, item);
   if (blob.length > MAX_BLOB) throw new Error('This kubeconfig is larger than 1 MiB, the most an account keeps.');
   const r = await signedIn(() => api('PUT', `/v1/vault/items/${id}`, { blob: C.toB64(blob), baseRevision }));
+  if (g !== gen) throw switched();
   items.set(id, { id, revision: r.revision, item, error: null });
   changed();
 }
@@ -248,6 +338,7 @@ async function removeSource(source) {
   const id = s.replace(/^account:/, '');
   const e = items.get(id);
   if (!e) throw new Error('This kubeconfig is not in the account.');
+  await bound();
   const del = (rev) => signedIn(() => api('DELETE', `/v1/vault/items/${id}`, { baseRevision: rev }));
   try {
     await del(e.revision);
@@ -326,8 +417,13 @@ async function derived(email, password) {
 }
 
 // forget drops what this worker holds of the account, and the keys kept
-// in this browser.
-async function forget({ broadcast = false, keep = false } = {}) {
+// in this browser. reason says why, to the person (NOTICES); quiet tells
+// the page nothing, for a session that another takes over at once.
+async function forget({ broadcast = false, keep = false, reason = null, quiet = false, endedId = null } = {}) {
+  const ended = (session && session.id) || endedId;
+  gen += 1;
+  syncing = null;
+  checkedAt = 0;
   if (vaultKey) C.wipe(vaultKey);
   vaultKey = null;
   session = null;
@@ -342,48 +438,163 @@ async function forget({ broadcast = false, keep = false } = {}) {
   st.email = null;
   st.syncing = false;
   st.lastSync = null;
+  st.error = null;
+  st.reason = NOTICES[reason] ? reason : null;
   if (!keep) await keystore.clear().catch(() => {});
-  if (broadcast && vaultChan) vaultChan.postMessage({ type: 'signedOut' });
+  if (broadcast && vaultChan) vaultChan.postMessage({ type: 'signedOut', session: ended || null, reason });
+  if (quiet) return;
   emitStatus();
   emitContexts();
 }
 
-async function ready(sess, vk) {
+// ready starts a session with its vault key: the vault is read from the
+// start, whatever the worker held before.
+async function ready(sess, vk, h = heard) {
+  gen += 1;
+  syncing = null;
+  items.clear();
+  opened.clear();
+  since = 0;
   session = sess;
   if (vaultKey && vaultKey !== vk) C.wipe(vaultKey);
   vaultKey = vk;
+  mark(h);
   st.state = 'ready';
   st.email = sess.email;
   st.error = null;
+  st.reason = null;
   emitStatus();
   await loadLocal();
   await sync().catch(() => {});
 }
 
-let initP = null;
-async function init() {
-  try {
-    const me = await api('GET', '/v1/me');
-    const sess = { id: me.session.id, accountId: me.account.id, email: me.account.email };
-    const kept = await keystore.load(sess.id).catch(() => null);
-    if (kept) {
-      await ready(sess, kept.vaultKey);
-    } else {
-      session = sess;
-      st.state = 'locked';
-      st.email = sess.email;
-      st.error = null;
-      emitStatus();
+const sessionOf = (me) => ({ id: me.session.id, accountId: me.account.id, email: me.account.email, expiresAt: me.session.expiresAt || null });
+const isOurs = (me) => !!session && me.session.id === session.id && me.account.id === session.accountId;
+
+// adopt binds this worker to the session the cookie holds (/v1/me). A
+// session that is not the one it held (another tab signed in, to this
+// account or another) drops what it held first: the vault key, the items
+// and the cursor belong to that one. h is heard when /v1/me was asked.
+async function adopt(me, h) {
+  if (isOurs(me) && (st.state === 'ready' || st.state === 'locked')) {
+    session.expiresAt = me.session.expiresAt || session.expiresAt;
+    mark(h);
+    return;
+  }
+  const sess = sessionOf(me);
+  if (session || vaultKey) await forget({ keep: true, quiet: true });
+  const kept = await keystore.load(sess.id).catch(() => null);
+  if (kept) {
+    await ready(sess, kept.vaultKey, h);
+    return;
+  }
+  gen += 1;
+  session = sess;
+  mark(h);
+  st.state = 'locked';
+  st.email = sess.email;
+  st.error = null;
+  st.reason = null;
+  emitStatus();
+  emitContexts();
+}
+
+// offline: /v1/me failed, not with a 401 (no network, or the server
+// failed). The person may well be signed in still: the page says the
+// server cannot be reached and tries again, instead of asking for the
+// password.
+async function offline(e) {
+  const kept = await keystore.peek().catch(() => null);
+  st.state = 'offline';
+  st.email = (kept && kept.email) || null;
+  st.syncing = false;
+  st.error = e.message;
+  emitStatus();
+}
+
+// flushSignOut tells the server of a sign-out it has not heard of; false
+// while it cannot be reached. Only the session that was signed out is
+// ended: when the cookie holds another by now, that one stays.
+let flushing = null;
+function flushSignOut() {
+  if (flushing) return flushing;
+  flushing = (async () => {
+    const p = (await keystore.pendingSignOut().catch(() => null)) || owed;
+    if (!p) return true;
+    try {
+      const me = await api('GET', '/v1/me');
+      if (!p.sessionId || me.session.id === p.sessionId) await api('POST', '/v1/signout', {});
+      else await api('DELETE', `/v1/sessions/${encodeURIComponent(p.sessionId)}`).catch(() => {});
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status !== 401) return false;
     }
+    owed = null;
+    await keystore.signedOutThere().catch(() => {});
+    if (st.reason === 'pending') { st.reason = null; emitStatus(); }
+    return true;
+  })().finally(() => { flushing = null; });
+  return flushing;
+}
+
+// check asks the server whose session the cookie holds, and follows it:
+// at the start, when another tab signed in or out, and every few minutes.
+// strict: a server that cannot be reached signs this worker out too (a
+// tab of an older Thatch said it signed out, and not which session).
+// A check on its way that was asked before another tab last said
+// something (heard), or is not strict when one should be, is followed by
+// one of its own.
+let checking = null; // { p, heard, strict }
+function check(opts = {}) {
+  if (checking && checking.heard === heard && (checking.strict || !opts.strict)) return checking.p;
+  const before = checking && checking.p.catch(() => {});
+  const c = { heard, strict: !!opts.strict, p: null };
+  c.p = (before ? before.then(() => runCheck(opts)) : runCheck(opts)).finally(() => { if (checking === c) checking = null; });
+  checking = c;
+  return c.p;
+}
+
+async function runCheck({ strict = false } = {}) {
+  try {
+    if (!(await flushSignOut())) {
+      // Signed out here, and the server has not heard of it yet: nobody
+      // is shown as signed in.
+      if (st.state !== 'signedOut') await forget({ keep: true, reason: 'pending' });
+      else if (st.reason !== 'pending') { st.reason = 'pending'; emitStatus(); }
+      return status();
+    }
+    const h = heard;
+    await adopt(await api('GET', '/v1/me'), h);
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401) await forget();
-    else {
-      st.state = 'signedOut';
+    if (e instanceof ApiError && e.status === 401) {
+      // The session ended: the page says why, when this browser held one.
+      const had = session || await keystore.peek().catch(() => null);
+      await forget({ broadcast: true, reason: endedWhy(had), endedId: had && had.sessionId });
+    } else if (strict) {
+      await forget({ keep: true });
+    } else if (st.state === 'ready' || st.state === 'locked') {
+      // A tab that is open stays so; its next call says what failed.
       st.error = e.message;
       emitStatus();
+    } else {
+      await offline(e);
     }
   }
   return status();
+}
+
+let initP = null;
+const init = () => check();
+
+// settleOwed: after a sign-in the cookie holds the new session, so the one
+// signed out before, which the server had not heard of, cannot be used
+// from this browser any more. It is ended as far as the new session may
+// (the same account's), and is not owed any longer.
+async function settleOwed() {
+  const p = (await keystore.pendingSignOut().catch(() => null)) || owed;
+  if (!p) return;
+  owed = null;
+  await keystore.signedOutThere().catch(() => {});
+  if (p.sessionId) api('DELETE', `/v1/sessions/${encodeURIComponent(p.sessionId)}`).catch(() => {});
 }
 
 async function signUp(email, password) {
@@ -399,18 +610,21 @@ async function signUp(email, password) {
 
 async function signIn(email, password) {
   const e = normalize(email);
+  // A sign-out the server has not heard of goes first.
+  await flushSignOut();
   const k = await derived(e, password);
   try {
     const r = await api('POST', '/v1/signin', { email: e, authKey: C.toB64(k.authKey), client: 'web', device: device() });
+    await settleOwed();
     const vk = await C.openVaultKey(k.wrapKey, C.fromB64(r.sealedVaultKey));
-    const sess = { id: r.session.id, accountId: r.account.id, email: r.account.email };
+    const sess = { id: r.session.id, accountId: r.account.id, email: r.account.email, expiresAt: (r.session && r.session.expiresAt) || null };
     const kept = await keystore.keep({ sessionId: sess.id, accountId: sess.accountId, email: sess.email }, vk).then(() => true, () => false);
     await ready(sess, vk);
     if (!kept) {
       st.error = 'This browser keeps no keys (a private window?): a reload asks for the password again.';
       emitStatus();
     }
-    if (vaultChan) vaultChan.postMessage({ type: 'unlocked' });
+    if (vaultChan) vaultChan.postMessage({ type: 'unlocked', session: sess.id });
     return status();
   } finally {
     C.wipe(k.authKey, k.wrapKey);
@@ -428,11 +642,23 @@ async function unlock(password) {
   return s;
 }
 
+// signOut ends the session on the server, and here. When the server
+// cannot be reached (or fails), this browser forgets the account anyway,
+// says that the server has not heard of it, and tells it as soon as it can
+// (flushSignOut): the cookie is HttpOnly, so only the server's answer
+// deletes it, and the server ends the session's open contexts.
 async function signOut() {
+  const was = session && session.id;
   try {
     await api('POST', '/v1/signout', {});
   } catch (e) {
-    if (!(e instanceof ApiError) || (e.status !== 401 && e.status !== 0)) throw e;
+    if (!(e instanceof ApiError && e.status === 401)) {
+      for (const o of opened.values()) closeOnServer(o.id);
+      owed = { sessionId: was || null };
+      await keystore.markSignOut(was).catch(() => {});
+      await forget({ broadcast: true, reason: 'pending' });
+      return status();
+    }
   }
   await forget({ broadcast: true });
   return status();
@@ -463,7 +689,7 @@ async function confirmReset(token, newPassword) {
   } finally {
     C.wipe(m.authKey, m.wrapKey, m.vaultKey);
   }
-  await forget({ broadcast: true });
+  await forget({ broadcast: true, reason: 'reset' });
 }
 
 const confirmSignup = (token) => api('POST', '/v1/signup/confirm', { token: String(token || '') });
@@ -486,7 +712,7 @@ async function deleteAccount(password) {
   } finally {
     C.wipe(k.authKey, k.wrapKey);
   }
-  await forget({ broadcast: true });
+  await forget({ broadcast: true, reason: 'deleted' });
 }
 
 // --- OIDC: kubelogin's sign-in, in a popup (spec §9) -----------------------
@@ -515,8 +741,9 @@ async function tokenCall(body, host) {
     // it came; the server's own has a message.
     const provider = !!(d && d.error && !d.message);
     if (!provider && e instanceof ApiError && e.status === 401) {
-      await forget({ broadcast: true });
-      throw Object.assign(new Error('Your session ended: sign in again.'), { kind: 'exec' });
+      const why = endedWhy(session) || 'ended';
+      await forget({ broadcast: true, reason: why });
+      throw Object.assign(new Error(NOTICES[why]), { kind: 'exec' });
     }
     throw Object.assign(new Error(provider ? `${host} refused: ${d.error_description || d.error}` : e.message), { kind: 'exec' });
   }
@@ -559,7 +786,9 @@ async function interactive(meta, params) {
 
 // finish exchanges a sign-in's code for its tokens.
 async function finish(p, code) {
-  const body = { tokenEndpoint: p.meta.token_endpoint, clientId: p.params.clientId, code, redirectUri: p.redirectUri };
+  // The issuer lets the server check the endpoint against the provider's
+  // discovery document, also when its own memory of it is gone.
+  const body = { issuer: p.params.issuer, tokenEndpoint: p.meta.token_endpoint, clientId: p.params.clientId, code, redirectUri: p.redirectUri };
   if (p.params.clientSecret) body.clientSecret = p.params.clientSecret;
   if (p.pkce) body.codeVerifier = p.verifier;
   try {
@@ -575,7 +804,7 @@ async function finish(p, code) {
 }
 
 async function refresh(meta, params, had) {
-  const body = { tokenEndpoint: meta.token_endpoint, clientId: params.clientId, grantType: 'refresh_token', refreshToken: had.refreshToken };
+  const body = { issuer: params.issuer, tokenEndpoint: meta.token_endpoint, clientId: params.clientId, grantType: 'refresh_token', refreshToken: had.refreshToken };
   if (params.clientSecret) body.clientSecret = params.clientSecret;
   return oidc.tokensFrom(await tokenCall(body, hostOf(params.issuer)), params, { had });
 }
@@ -659,6 +888,29 @@ const closeOnServer = (id) => api('DELETE', `/v1/contexts/${encodeURIComponent(i
 
 const KIND_OF = { 400: 'config', 403: 'unreachable', 404: 'config', 409: 'unreachable', 429: 'unreachable', 502: 'unreachable', 503: 'unreachable', 504: 'unreachable' };
 
+// openFailed is a failed POST /v1/contexts as the window takes it: what
+// the server could not reach (a name that does not resolve: 502; an
+// address it may not connect to: 403) is not the kubeconfig's fault.
+const openFailed = (e) => Object.assign(new Error(e.message), { kind: KIND_OF[e.status] || 'unreachable', status: e.status });
+
+// opening sends a context's credentials to the server, as the session
+// this worker holds; a context opened as one it no longer holds is closed.
+async function opening(body) {
+  const g = gen;
+  await bound();
+  let res;
+  try {
+    res = await signedIn(() => api('POST', '/v1/contexts', body));
+  } catch (e) {
+    throw openFailed(e);
+  }
+  if (g !== gen) {
+    closeOnServer(res.id);
+    throw switched();
+  }
+  return res;
+}
+
 // open opens a context on the server and returns its id and public facts.
 // A context this session has open already (this tab's, another tab's, a
 // reloaded page's) is used again, unless fresh. why 'unauthorized' renews
@@ -677,6 +929,7 @@ async function open(name, { fresh = false, why = null, depth = 0 } = {}) {
   const usable = (o) => o && Date.parse(o.expiresAt) > Date.now() + 10e3;
   if (!fresh && usable(have) && have.token === token) return pub(have);
   if (!fresh && !have && cl.how === 'direct') {
+    await bound();
     try {
       const list = await signedIn(() => api('GET', '/v1/contexts'));
       const c = (list.contexts || []).find((x) => x.name === name && x.server === body.cluster.server && usable(x));
@@ -686,12 +939,7 @@ async function open(name, { fresh = false, why = null, depth = 0 } = {}) {
       }
     } catch { /* opened anew */ }
   }
-  let res;
-  try {
-    res = await signedIn(() => api('POST', '/v1/contexts', body));
-  } catch (e) {
-    throw Object.assign(new Error(e.message), { kind: KIND_OF[e.status] || 'unreachable', status: e.status });
-  }
+  const res = await opening(body);
   if (have && have.id !== res.id) closeOnServer(have.id);
   opened.set(name, { id: res.id, expiresAt: res.expiresAt, token });
   return pub(res);
@@ -815,12 +1063,7 @@ async function openLinked(w, { fresh, why, depth }) {
   if (!fresh && usable(have) && lasting(m) && have.minted === m) return pub(have, m);
   if (!lasting(m) || why === 'unauthorized') m = await mint(l, depth);
   const body = { ...contextRequest(m.r), name };
-  let res;
-  try {
-    res = await signedIn(() => api('POST', '/v1/contexts', body));
-  } catch (e) {
-    throw Object.assign(new Error(e.message), { kind: KIND_OF[e.status] || 'unreachable', status: e.status });
-  }
+  const res = await opening(body);
   if (have && have.id !== res.id) closeOnServer(have.id);
   opened.set(name, { id: res.id, expiresAt: res.expiresAt, token: null, minted: m });
   return pub(res, m);
@@ -859,6 +1102,8 @@ const OPS = {
   confirmReset,
   confirmSignup,
   sync: async () => { await sync(); return status(); },
+  // retry asks the server again, after it could not be reached.
+  retry: async () => { initP = check(); return initP; },
   sessions,
   endSession,
   deleteAccount,
@@ -894,9 +1139,21 @@ if (vaultChan) {
   vaultChan.onmessage = (e) => {
     const m = e.data || {};
     if (m.type === 'changed' && st.state === 'ready') sync().catch(() => {});
-    else if (m.type === 'signedOut') forget({ keep: true });
-    else if (m.type === 'unlocked' && st.state !== 'ready') initP = init();
-    else if (m.type === 'local' && st.state === 'ready') loadLocal().then(() => { closeGone(); emitContexts(); }, () => {});
+    else if (m.type === 'signedOut') {
+      heard += 1;
+      if (st.state === 'signedOut') return;
+      // A tab of an older Thatch says not which session ended.
+      if (!('session' in m)) check({ strict: true });
+      else if (m.session && session && m.session === session.id) forget({ keep: true, reason: m.reason || null });
+      else check();
+    } else if (m.type === 'unlocked') {
+      // Signed in in another tab: the cookie holds that session now, even
+      // when this tab is open with another.
+      if (!(m.session && session && m.session === session.id)) {
+        heard += 1;
+        initP = check();
+      }
+    } else if (m.type === 'local' && st.state === 'ready') loadLocal().then(() => { closeGone(); emitContexts(); }, () => {});
   };
 }
 
@@ -918,11 +1175,16 @@ if (oidcChan) {
 }
 
 // The vault follows other devices, and the session is checked: one that
-// ended (expired, ended elsewhere) signs this browser out.
+// ended (expired, ended elsewhere) signs this browser out, and one another
+// tab signed in is taken over. While the server cannot be reached, it is
+// asked again, and so is a sign-out it has not heard of.
 setInterval(() => { if (st.state === 'ready') sync().catch(() => {}); }, SYNC_MS);
-setInterval(() => {
-  if (st.state === 'signedOut') return;
-  api('GET', '/v1/me').catch((e) => { if (e instanceof ApiError && e.status === 401) forget({ broadcast: true }); });
-}, CHECK_MS);
+setInterval(() => { if (st.state !== 'signedOut' && st.state !== 'offline') check(); }, CHECK_MS);
+const again = () => {
+  if (st.state === 'offline') initP = check();
+  else if (st.state === 'signedOut' && (owed || st.reason === 'pending')) flushSignOut();
+};
+setInterval(again, RETRY_MS);
+if (typeof self.addEventListener === 'function') self.addEventListener('online', again);
 
 initP = init();

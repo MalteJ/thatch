@@ -147,6 +147,13 @@ function Cluster({ context, info, conn }) {
   // going anywhere closes it.
   const [drawer, setDrawer] = useState(false);
   useEffect(() => { setDrawer(false); }, [hash]);
+  // Escape closes it, for a tablet's keyboard.
+  useEffect(() => {
+    if (!drawer) return undefined;
+    const esc = (e) => { if (e.key === 'Escape') setDrawer(false); };
+    document.addEventListener('keydown', esc);
+    return () => document.removeEventListener('keydown', esc);
+  }, [drawer]);
   const [kinds, setKinds] = useState(null);
   const [discErr, setDiscErr] = useState('');
   const nsStore = useMemo(() => stored(context, 'namespace', null), [context]);

@@ -21,6 +21,8 @@ const GO_OF = Object.fromEntries(Object.entries(GO).map(([k, v]) => [v.join('/')
 const PER_GROUP = 7;
 const isTyping = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
 export const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl';
+// A touch screen has no keys to show: the palette leaves its shortcuts out.
+const touch = typeof matchMedia === 'function' && matchMedia('(hover: none)').matches;
 
 // usePaletteKeys opens the palette on Ctrl/Cmd-K, and goes to a kind on
 // g and a letter.
@@ -58,7 +60,7 @@ export function PaletteButton() {
         <Icon name="search" size={14} />
         <span>Search or jump to…</span>
         <span className="spacer" />
-        <span className="cmdk-hint"><kbd>{MOD}</kbd> <kbd>K</kbd></span>
+        {!touch && <span className="cmdk-hint"><kbd>{MOD}</kbd> <kbd>K</kbd></span>}
       </button>
       {open && <CommandPalette onClose={() => setOpen(false)} />}
     </>
@@ -119,7 +121,7 @@ export function CommandPalette({ onClose }) {
     ];
     // ADR 0011: the perspectives, Ctrl/Cmd-1…9.
     const perspItems = (switcher || []).filter((it) => !it.disabled).map((it) => ({
-      id: 'p:' + it.key, label: `Switch to ${it.title}`, hint: (perspective ? perspective.key : 'kubernetes') === it.key ? 'current' : it.shortcut ? `${MOD}+${it.shortcut}` : 'perspective',
+      id: 'p:' + it.key, label: `Switch to ${it.title}`, hint: (perspective ? perspective.key : 'kubernetes') === it.key ? 'current' : it.shortcut && !touch ? `${MOD}+${it.shortcut}` : 'perspective',
       icon: it.key === 'kubernetes' ? 'kubernetes' : it.icon, keys: [it.title, `perspective ${it.title}`, `switch ${it.title}`], run: () => switchTo(it.key),
     }));
     const page = pageCommands();
@@ -190,7 +192,7 @@ export function CommandPalette({ onClose }) {
                     {item.color !== undefined ? <span className={'ctx-stripe' + (item.color ? ' on' : '')} style={item.color ? { '--ctx': item.color } : undefined} />
                       : <Icon name={item.icon} size={15} />}
                     <span className={'cmdk-label' + (item.mono ? ' mono' : '')}><Marked text={item.label} hits={hits} /></span>
-                    {item.go && <span className="cmdk-hint"><kbd>G</kbd> <kbd>{item.go.toUpperCase()}</kbd></span>}
+                    {item.go && !touch && <span className="cmdk-hint"><kbd>G</kbd> <kbd>{item.go.toUpperCase()}</kbd></span>}
                     {item.hint && <span className="cmdk-hint">{item.hint}</span>}
                   </div>
                 );

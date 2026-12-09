@@ -123,6 +123,14 @@ pub fn new_item_id() -> String {
     uuid::Uuid::new_v4().hyphenated().to_string()
 }
 
+/// blob_digest is a blob's SHA-256, in base64: it knows a blob again (one
+/// whose write's answer did not come) without keeping it. Each sealing has
+/// its own nonce, so equal items do not have equal digests.
+pub fn blob_digest(blob: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    b64(&Sha256::digest(blob))
+}
+
 fn item_aad(item_id: &str) -> Result<Vec<u8>, CryptoError> {
     if !is_item_id(item_id) {
         return Err(CryptoError::ItemId(item_id.to_string()));
@@ -386,6 +394,15 @@ mod tests {
         let item = Item::new("prod", "token: secret", "2026-12-09T10:00:00Z");
         let s = format!("{item:?}");
         assert!(!s.contains("secret") && s.contains("prod"), "{s}");
+    }
+
+    #[test]
+    fn a_blobs_digest_knows_that_blob_only() {
+        let item = Item::new("prod", "k", "t");
+        let (one, two) = (item.seal(&key(5), ID).unwrap(), item.seal(&key(5), ID).unwrap());
+        assert_eq!(blob_digest(&one), blob_digest(&one.clone()));
+        assert_ne!(blob_digest(&one), blob_digest(&two), "each sealing has its own nonce");
+        assert_eq!(crate::from_b64(&blob_digest(&one)).unwrap().len(), 32);
     }
 
     #[test]

@@ -51,6 +51,17 @@ const status = (code, message, reason) => ({
   text: JSON.stringify({ kind: 'Status', apiVersion: 'v1', status: 'Failure', message, reason, code }),
 });
 
+// versionFailed says what a failed GET /version means, for connect().
+// Every Kubernetes API server answers it, so a 404 that is not the
+// server's own is an address that is no API server (a wrong address, or a
+// web page in front of it).
+export function versionFailed(r) {
+  const own = serverError(r.contentType, r.text);
+  if (own) return own.message || `HTTP ${r.status}`;
+  if (r.status === 404) return 'It answered like no Kubernetes API server: HTTP 404 for /version. Check the cluster\'s server address in the kubeconfig.';
+  try { return JSON.parse(r.text).message || `HTTP ${r.status}`; } catch { return `HTTP ${r.status}`; }
+}
+
 // serverError reads an answer of the server itself (not the API server's):
 // { error, message } and no kind. null when it is the API server's.
 export function serverError(contentType, text) {
