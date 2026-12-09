@@ -864,7 +864,8 @@ h3.gap { margin-top: var(--s5); }
 .plugin.off .plugin-main { opacity: .6; }
 .plugin-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .plugin-title { display: flex; align-items: baseline; gap: 8px; }
-.plugin-title .glyph { align-self: center; }
+.plugin-title .glyph, .plugin-title > .icon { align-self: center; flex: none; }
+.plugin-noicon { color: var(--faint); }
 .plugin-groups { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: var(--muted); }
 .plugin-groups .chip { margin-left: 0; font-family: var(--mono); }
 .plugin-problem { color: var(--danger); }
@@ -1074,7 +1075,12 @@ h3.gap { margin-top: var(--s5); }
   .content { padding: var(--s4) var(--s3) calc(var(--s10) + env(safe-area-inset-bottom)); }
   .page-title { gap: var(--s2); }
   .page-title h1 { font-size: var(--fs-lg); overflow-wrap: anywhere; }
-  .tabs { flex: none; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; margin: 0 calc(-1 * var(--s3)); padding: 0 var(--s3); }
+  .tabs { flex: none; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; margin: 0 calc(-1 * var(--s3)); padding: 0 var(--s3);
+    /* Its scrollbar is hidden: a tab cut off at the edge fades out, so it
+       reads as more to swipe to, not as a label that ends there. At the
+       end the fade is over the strip's padding and the tab's own. */
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent); }
   .tabs::-webkit-scrollbar { display: none; }
   .tab { flex: none; }
   .list-tools { gap: var(--s2); }
@@ -1129,26 +1135,40 @@ h3.gap { margin-top: var(--s5); }
   .cmdk-close { display: inline-flex; }
   .cmdk-item { min-height: 44px; }
   .market-cards { grid-template-columns: minmax(0, 1fr); }
+  /* an installed plugin: what it is across the screen, then enabled and
+     remove on a row of their own; its links start where "granted" does */
+  .plugin { flex-wrap: wrap; row-gap: 0; padding-bottom: var(--s1); }
+  .plugin-main { flex-basis: 100%; }
+  .plugin-toggle { margin-left: calc(-1 * var(--s1)); }
+  .plugin > button:last-child { margin-left: auto; }
+  .plugin-grant { gap: 0 var(--s4); }
+  .plugin-grant .ghost, .plugin-grant .ghost:hover:not(:disabled) { padding-left: 0; padding-right: 0; background: none; }
   .update-note { bottom: calc(12px + env(safe-area-inset-bottom)); flex-wrap: wrap; }
 
   /* what a finger taps */
   button:not(.swatch):not(.yl-fold):not(.yl-more):not(.chip-x):not(.seg button), .button, select { min-height: 40px; }
   .icon-btn { min-width: 40px; min-height: 40px; }
-  button.small, .button.small { padding: 4px 10px; min-width: 40px; }
+  button.small, .button.small, .small-btn { padding: 4px 10px; min-width: 40px; }
   input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px; min-height: 40px; }
   input.tiny { font-size: 16px; }
-  .nav-item { padding-top: 9px; padding-bottom: 9px; }
-  .nav-item.kind { padding-top: 8px; padding-bottom: 8px; }
+  .nav-item { min-height: 40px; padding-top: 9px; padding-bottom: 9px; }
+  .nav-item.kind { padding-top: 10px; padding-bottom: 10px; }
   .menu-item, .switch-item { min-height: 44px; }
   .seg button { min-height: 40px; min-width: 40px; }
   .swatch { width: 40px; height: 40px; }
   .swatches { flex-wrap: wrap; gap: 8px; }
-  .check { min-height: 40px; }
+  /* a checkbox is tapped through its label, which is the 40 px */
+  .check, .plugin-toggle { min-height: 40px; }
+  .plugin-toggle { padding: 0 var(--s1); }
+  .market-facts a { display: inline-flex; align-items: center; min-height: 40px; }
   .table.hover tbody td { padding-top: 10px; padding-bottom: 10px; }
 
   /* the start window */
   .start { padding: calc(var(--s5) + env(safe-area-inset-top)) var(--s3) calc(var(--s10) + env(safe-area-inset-bottom)); }
-  .start-head { flex-wrap: wrap; margin-bottom: var(--s2); }
+  /* the mark, Plugins, the account and the theme on one row down to
+     about 380 px; narrower, the theme goes to a row of its own, right */
+  .start-head { flex-wrap: wrap; gap: var(--s1); margin-bottom: var(--s2); }
+  .start-head .theme-seg { margin-left: auto; }
   .start-head .version { display: none; }
   .btn-text { display: none; }
   .start-title h1 { font-size: var(--fs-xl); }

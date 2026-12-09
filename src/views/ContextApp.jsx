@@ -8,7 +8,7 @@ import { kube } from '../kube.js';
 import { byResource } from '../kinds.js';
 import { listPath, parseHash } from '../routes.js';
 import { Icon } from '../Icon.jsx';
-import { Brand, Empty, ErrBox, ThemePicker } from '../components.jsx';
+import { Brand, Empty, ErrBox, ThemePicker, touch } from '../components.jsx';
 import { ALL, ClusterCtx, stored, useHash, useNamespaces } from './cluster.jsx';
 import { Sidebar } from './Sidebar.jsx';
 import { ListView } from './ListView.jsx';
@@ -359,7 +359,7 @@ function NsPicker() {
       </button>
       {open && (
         <div className="switch-menu">
-          <input autoFocus className="switch-filter" placeholder={nss.canList === false ? 'Type a namespace…' : label ? `Filter ${label.toLowerCase()}s…` : 'Filter namespaces…'}
+          <input autoFocus={!touch} className="switch-filter" placeholder={nss.canList === false ? 'Type a namespace…' : label ? `Filter ${label.toLowerCase()}s…` : 'Filter namespaces…'}
             value={q} onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && valid) go(names.includes(typed) || nss.canList === false ? typed : names[0] || typed); }} />
           <div className="switch-list">
@@ -472,7 +472,7 @@ function ClusterMenu() {
           {web
             ? <div className="menu-item menu-off" title="The Claude Agent runs Claude Code on your computer: it is in the desktop app."><Icon name="message" size={14} /> Claude Agent <span className="spacer" /><span className="small muted">desktop app only</span></div>
             : <>
-              <button className="menu-item" onClick={() => { setOpen(false); openClaude({ toggle: true }); }}><Icon name="message" size={14} /> Claude Agent <span className="spacer" /><span className="small muted">{MOD}+J</span></button>
+              <button className="menu-item" onClick={() => { setOpen(false); openClaude({ toggle: true }); }}><Icon name="message" size={14} /> Claude Agent <span className="spacer" />{!touch && <span className="small muted">{MOD}+J</span>}</button>
               <button className="menu-item" onClick={() => { setOpen(false); openClaude({ setup: true }); }}><Icon name="key" size={14} /> Hook up Claude…</button>
             </>}
           <div className="menu-sep" />
@@ -539,7 +539,7 @@ function OtherContexts({ context, go }) {
       <div className="menu-label">Switch to</div>
       {others.length > 8 && (
         <label className="search menu-search"><Icon name="search" size={13} />
-          <input placeholder="Filter contexts…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></label>
+          <input placeholder="Filter contexts…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus={!touch} /></label>
       )}
       <div className="menu-ctxs">
         {groups.map(({ source: s, contexts }) => (

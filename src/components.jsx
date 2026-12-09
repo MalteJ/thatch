@@ -9,6 +9,10 @@ import { DOT } from './tables.js';
 import { thatch } from './bridge.js';
 import { CHOICES, currentChoice, currentTheme, onTheme, setChoice } from './theme.js';
 
+// touch: a touch screen. It has no keys to name, and a field that takes
+// the focus by itself brings up a keyboard over half of what it filters.
+export const touch = typeof matchMedia === 'function' && matchMedia('(hover: none)').matches;
+
 // BrandMark is Thatch's mark (build/icon.svg): a thatched roof, its straw
 // in strokes from the ridge down to the eaves, over a dark hull.
 export function BrandMark({ size = 26 }) {

@@ -85,8 +85,13 @@ th.act-col, td.act-cell { width: 44px; text-align: right; }
 .rel-links { display: inline-flex; flex-wrap: wrap; gap: var(--s1) var(--s3); }
 
 /* Settings → Plugins: permissions and grants */
-.perms { list-style: none; margin: var(--s1) 0; padding: 0; display: grid; gap: var(--s1); }
-.perms li { display: flex; align-items: baseline; gap: 7px; font-size: var(--fs); }
+/* A permission may name a long path with no space in it (a shoot's
+   viewerkubeconfig under /apis/core.gardener.cloud/v1beta1/namespaces/):
+   it breaks anywhere rather than make the list wider than a phone. */
+.perms { list-style: none; margin: var(--s1) 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
+.perms li { display: flex; align-items: baseline; gap: 7px; font-size: var(--fs); min-width: 0; overflow-wrap: anywhere; }
+.perms li > .icon { flex: none; }
+.perms-what { min-width: 0; }
 .perms li.granted .icon { color: var(--ok); }
 .perms li.pending .icon { color: var(--warn); }
 .perms li.note { color: var(--muted); }

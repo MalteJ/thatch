@@ -38,6 +38,10 @@ const vaultChan = typeof BroadcastChannel === 'function' ? new BroadcastChannel(
 const oidcChan = typeof BroadcastChannel === 'function' ? new BroadcastChannel('thatch-oidc') : null;
 
 const st = { state: 'signedOut', email: null, syncing: false, lastSync: null, error: null, reason: null };
+// failed: st.error is a sync's or a check's that failed (the server could
+// not be reached, or failed). It goes as soon as the server answers again
+// (answered), and the worker asks it again until it does (again).
+let failed = false;
 let session = null; // { id, accountId, email, expiresAt }
 // gen counts the sessions this worker held: forget() and ready() count it
 // up, and a sync, write or open that started before drops its answer,
@@ -87,7 +91,7 @@ const status = () => ({
 // What the page says when this browser was signed out without the person
 // asking here, by why.
 const NOTICES = {
-  ended: 'Your session ended: the password was changed or the account was reset, or the session was ended on another device. Sign in again.',
+  ended: 'Your session ended: the password was changed, the account was reset or deleted, or the session was ended on another device. Sign in again.',
   expired: 'Your session expired: in a browser it lasts 12 hours. Sign in again.',
   deleted: 'The account was deleted.',
   reset: 'The account was reset: sign in with the new password.',
@@ -96,6 +100,14 @@ const NOTICES = {
 const emit = (event, value) => self.postMessage({ event, value });
 const emitStatus = () => emit('status', status());
 const emitContexts = () => emit('contexts', contexts());
+// answered: the server answered a request; the error a failed sync or
+// check left is gone.
+function answered() {
+  if (!failed) return;
+  failed = false;
+  st.error = null;
+  emitStatus();
+}
 
 // --- the account's items ----------------------------------------------------
 
@@ -270,8 +282,9 @@ async function sync() {
       since = full ? Number(r.revision) || 0 : Math.max(since, Number(r.revision) || 0);
       st.lastSync = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
       st.error = null;
+      failed = false;
     } catch (e) {
-      if (g === gen) st.error = e.message;
+      if (g === gen) { st.error = e.message; failed = true; }
       throw e;
     } finally {
       if (syncing === run) syncing = null;
@@ -298,6 +311,7 @@ async function write(id, item, baseRevision) {
   const r = await signedIn(() => api('PUT', `/v1/vault/items/${id}`, { blob: C.toB64(blob), baseRevision }));
   if (g !== gen) throw switched();
   items.set(id, { id, revision: r.revision, item, error: null });
+  answered();
   changed();
 }
 
@@ -364,9 +378,12 @@ async function setPrefs(name, prefs) {
   const apply = (item) => {
     const all = { ...(item.prefs || {}) };
     const p = { ...(all[name] || {}) };
-    if (prefs && 'readOnly' in prefs) p.readOnly = !!prefs.readOnly;
+    // Not read-only is no key at all, as the desktop writes it.
+    if (prefs && 'readOnly' in prefs) { if (prefs.readOnly) p.readOnly = true; else delete p.readOnly; }
     if (prefs && 'color' in prefs) { if (prefs.color) p.color = String(prefs.color); else delete p.color; }
-    all[name] = p;
+    // and a context with no preferences left has no entry, as there.
+    if (Object.keys(p).length) all[name] = p;
+    else delete all[name];
     return { ...item, prefs: all };
   };
   if (w.kind !== 'account') {
@@ -439,6 +456,7 @@ async function forget({ broadcast = false, keep = false, reason = null, quiet = 
   st.syncing = false;
   st.lastSync = null;
   st.error = null;
+  failed = false;
   st.reason = NOTICES[reason] ? reason : null;
   if (!keep) await keystore.clear().catch(() => {});
   if (broadcast && vaultChan) vaultChan.postMessage({ type: 'signedOut', session: ended || null, reason });
@@ -462,6 +480,7 @@ async function ready(sess, vk, h = heard) {
   st.state = 'ready';
   st.email = sess.email;
   st.error = null;
+  failed = false;
   st.reason = null;
   emitStatus();
   await loadLocal();
@@ -479,6 +498,7 @@ async function adopt(me, h) {
   if (isOurs(me) && (st.state === 'ready' || st.state === 'locked')) {
     session.expiresAt = me.session.expiresAt || session.expiresAt;
     mark(h);
+    answered();
     return;
   }
   const sess = sessionOf(me);
@@ -494,6 +514,7 @@ async function adopt(me, h) {
   st.state = 'locked';
   st.email = sess.email;
   st.error = null;
+  failed = false;
   st.reason = null;
   emitStatus();
   emitContexts();
@@ -574,6 +595,7 @@ async function runCheck({ strict = false } = {}) {
     } else if (st.state === 'ready' || st.state === 'locked') {
       // A tab that is open stays so; its next call says what failed.
       st.error = e.message;
+      failed = true;
       emitStatus();
     } else {
       await offline(e);
@@ -672,7 +694,8 @@ async function changePassword(oldPassword, newPassword) {
   try {
     await api('POST', '/v1/password', { oldAuthKey: C.toB64(k.authKey), ...m.record });
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401) e.message = 'The current password is not right.';
+    // A wrong password is a 403; a 401 is a session that ended.
+    if (e instanceof ApiError && e.status === 403) e.message = 'The current password is not right.';
     throw e;
   } finally {
     C.wipe(k.authKey, k.wrapKey, m.authKey, m.wrapKey, m.vaultKey);
@@ -707,7 +730,7 @@ async function deleteAccount(password) {
   try {
     await api('DELETE', '/v1/account', { authKey: C.toB64(k.authKey) });
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401) e.message = 'The password is not right.';
+    if (e instanceof ApiError && e.status === 403) e.message = 'The password is not right.';
     throw e;
   } finally {
     C.wipe(k.authKey, k.wrapKey);
@@ -1104,6 +1127,9 @@ const OPS = {
   sync: async () => { await sync(); return status(); },
   // retry asks the server again, after it could not be reached.
   retry: async () => { initP = check(); return initP; },
+  // online: the page heard the connection come back (a dedicated worker
+  // does not get the event in every browser).
+  online: async () => { again(); },
   sessions,
   endSession,
   deleteAccount,
@@ -1183,6 +1209,8 @@ setInterval(() => { if (st.state !== 'signedOut' && st.state !== 'offline') chec
 const again = () => {
   if (st.state === 'offline') initP = check();
   else if (st.state === 'signedOut' && (owed || st.reason === 'pending')) flushSignOut();
+  else if (failed && st.state === 'ready') sync().catch(() => {});
+  else if (failed && st.state === 'locked') check();
 };
 setInterval(again, RETRY_MS);
 if (typeof self.addEventListener === 'function') self.addEventListener('online', again);

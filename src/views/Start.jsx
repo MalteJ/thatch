@@ -5,7 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Crash } from '../Crash.jsx';
 import { thatch } from '../bridge.js';
 import { Icon } from '../Icon.jsx';
-import { ArmButton, Brand, ErrBox, ThemePicker } from '../components.jsx';
+import { ArmButton, Brand, ErrBox, ThemePicker, touch } from '../components.jsx';
 import { PluginsDialog } from './Plugins.jsx';
 import { SetupDialog } from './claude/SetupDialog.jsx';
 import { AccountButton, useAccount } from './Account.jsx';
@@ -23,8 +23,6 @@ const SOURCE_ICON = { pasted: 'file', wsl: 'terminal', account: 'user' };
 // and every kubeconfig is in the account.
 const web = !!thatch.web;
 const NEW_WINDOW = web ? 'a new tab' : 'a new window';
-// A phone has no Ctrl or ⌘ to open a tab of its own.
-const touch = typeof matchMedia === 'function' && matchMedia('(hover: none)').matches;
 
 // sourceNote is what a source a plugin added says of itself: its plugin,
 // and how long it is kept.
