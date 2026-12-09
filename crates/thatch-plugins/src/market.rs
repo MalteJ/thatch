@@ -6,7 +6,7 @@
 //! index's, and which installed plugins an index has a newer version of.
 //! The app fetches and downloads (src-tauri, marketplace.rs).
 //!
-//! The index is `MalteJ/thatch-plugins`'s `site/index.json`:
+//! The index is `thatch2000/thatch-plugins`'s `site/index.json`:
 //! `{ schema: 1, generated, signed, plugins: [{ id, name, publisher:
 //! { id, name, github, keys }, description, repository, license,
 //! activation: { apiGroups }, suggestion?, versions: [{ version, url,
@@ -21,7 +21,7 @@ use crate::engines::{compare_versions, satisfies};
 use crate::{Manifest, covers, is_plugin_id};
 
 /// Where Thatch reads the index.
-pub const INDEX_URL: &str = "https://maltej.github.io/thatch-plugins/index.json";
+pub const INDEX_URL: &str = "https://thatch2000.github.io/thatch-plugins/index.json";
 /// An index is small: one larger is refused.
 pub const MAX_INDEX: u64 = 5 * 1024 * 1024;
 /// A download follows at most this many redirects.
@@ -247,11 +247,11 @@ mod tests {
             "schema": 1, "generated": "2026-12-08T00:00:00Z", "signed": false,
             "plugins": [
                 { "id": "maltej.feos", "name": "FeOS", "publisher": { "id": "maltej", "name": "Malte Janduda", "keys": [] },
-                  "description": "d", "repository": "https://github.com/MalteJ/thatch-plugin-feos", "license": "Apache-2.0",
+                  "description": "d", "repository": "https://github.com/thatch2000/thatch-plugin-feos", "license": "Apache-2.0",
                   "activation": { "apiGroups": ["sandbox.feos.neonephos.org"] },
                   "versions": [
-                      { "version": "0.2.0", "url": "https://github.com/MalteJ/thatch-plugin-feos/releases/download/v0.2.0/maltej.feos-0.2.0.thatch", "sha256": SHA, "engines": { "thatch": ">=0.1.2" } },
-                      { "version": "0.3.0-rc.1", "url": "https://github.com/MalteJ/thatch-plugin-feos/releases/download/v0.3.0-rc.1/p.thatch", "sha256": SHA },
+                      { "version": "0.2.0", "url": "https://github.com/thatch2000/thatch-plugin-feos/releases/download/v0.2.0/maltej.feos-0.2.0.thatch", "sha256": SHA, "engines": { "thatch": ">=0.1.2" } },
+                      { "version": "0.3.0-rc.1", "url": "https://github.com/thatch2000/thatch-plugin-feos/releases/download/v0.3.0-rc.1/p.thatch", "sha256": SHA },
                       { "version": "0.4.0", "url": "https://github.com/x/y/releases/download/v/p.thatch", "sha256": SHA, "engines": { "thatch": ">=9.0.0" } },
                       { "version": "0.5.0" },
                       { "version": "zero", "url": "https://github.com/x/y/releases/download/v/p.thatch", "sha256": SHA },
@@ -287,7 +287,7 @@ mod tests {
     #[test]
     fn downloads_only_release_assets_of_github() {
         let ok = |s: &str| is_package_url(&Url::parse(s).unwrap());
-        assert!(ok("https://github.com/MalteJ/thatch-plugin-feos/releases/download/v0.2.0/maltej.feos-0.2.0.thatch"));
+        assert!(ok("https://github.com/thatch2000/thatch-plugin-feos/releases/download/v0.2.0/maltej.feos-0.2.0.thatch"));
         for bad in [
             "http://github.com/MalteJ/p/releases/download/v1/p.thatch",
             "https://github.com:8443/MalteJ/p/releases/download/v1/p.thatch",

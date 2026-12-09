@@ -12,14 +12,14 @@ Thatch is the pirate Edward Thatch, Blackbeard; and thatch is what a
 gardener rakes out of a lawn.
 
 **Status:** preview. Code, releases and the site live at
-[github.com/MalteJ/thatch](https://github.com/MalteJ/thatch). See the
+[github.com/thatch2000/thatch](https://github.com/thatch2000/thatch). See the
 decisions in [docs/adr](docs/adr) and what comes next in
 [BACKLOG.md](BACKLOG.md).
 
 ## Install
 
 Download the latest release from
-[Releases](https://github.com/MalteJ/thatch/releases/latest). Thatch
+[Releases](https://github.com/thatch2000/thatch/releases/latest). Thatch
 updates itself from then on: it offers a new version when it starts.
 
 - **Windows:** `Thatch_<version>_x64-setup.exe`. It installs for the
@@ -51,7 +51,7 @@ updates itself from then on: it offers a new version when it starts.
 | [0007](docs/adr/0007-a-change-is-shown-before-it-is-made.md) | A change is shown before it is made: dry run, diff, apply |
 | [0008](docs/adr/0008-a-plugin-brings-an-applications-meaning.md) | A plugin brings an application's meaning: perspectives, pages, guided actions; FeOS is the first |
 | [0009](docs/adr/0009-releases-and-updates.md) | Windows first; released on GitHub, updated by itself, a site on GitHub Pages |
-| [0010](docs/adr/0010-plugins-are-found-in-a-marketplace.md) | Plugins are found in a marketplace: a catalogue on GitHub ([thatch-plugins](https://github.com/MalteJ/thatch-plugins)) |
+| [0010](docs/adr/0010-plugins-are-found-in-a-marketplace.md) | Plugins are found in a marketplace: a catalogue on GitHub ([thatch-plugins](https://github.com/thatch2000/thatch-plugins)) |
 
 ## Where it comes from
 

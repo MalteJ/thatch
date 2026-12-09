@@ -9,7 +9,7 @@ suggests a plugin when a cluster serves an API group the plugin
 activates on (ADR 0008).
 
 The marketplace is the repository
-[github.com/MalteJ/thatch-plugins](https://github.com/MalteJ/thatch-plugins):
+[github.com/thatch2000/thatch-plugins](https://github.com/thatch2000/thatch-plugins):
 
 - **The catalogue** is one entry per plugin in it, added and changed by
   pull request and reviewed there.
@@ -39,7 +39,7 @@ person:
 
 ## Decision
 
-### The catalogue (`MalteJ/thatch-plugins`)
+### The catalogue (`thatch2000/thatch-plugins`)
 
 - **`plugins/<publisher>.<name>.json`**, one file per plugin:
   - its id, name, publisher, description, homepage and repository;
@@ -64,8 +64,11 @@ person:
 - **`index.json`** is built on every merge to `main`: all plugins with
   all their versions. It is signed with the marketplace's key
   (`index.json.minisig`) and published at
-  `https://maltej.github.io/thatch-plugins/index.json`. The key's
-  public half is built into Thatch.
+  `https://thatch2000.github.io/thatch-plugins/index.json`. The key's
+  public half is built into Thatch. Thatch 0.4.2 and earlier read it at
+  `https://maltej.github.io/thatch-plugins/index.json`, from before the
+  project moved to github.com/thatch2000, and follow no redirect: there
+  `MalteJ/maltej.github.io` mirrors it every hour.
 - **Its site** shows the same catalogue as pages, one per plugin, for
   people who look before they install.
 
@@ -108,7 +111,7 @@ person:
 ### The first entries
 
 - **`maltej.feos`**: the FeOS plugin (ADR 0008), released from
-  [MalteJ/thatch-plugin-feos](https://github.com/MalteJ/thatch-plugin-feos).
+  [thatch2000/thatch-plugin-feos](https://github.com/thatch2000/thatch-plugin-feos).
   Every plugin has a repository of its own, named `thatch-plugin-<name>`
   by convention.
 

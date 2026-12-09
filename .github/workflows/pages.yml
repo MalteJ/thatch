@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Malte Janduda
 # SPDX-License-Identifier: Apache-2.0
 #
-# The site, docs/site/, on GitHub Pages (ADR 0009): maltej.github.io/thatch.
+# The site, docs/site/, on GitHub Pages (ADR 0009): thatch2000.de.
 # The repository's Pages must have "GitHub Actions" as its source.
 
 name: Pages

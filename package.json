@@ -5,8 +5,8 @@
   "description": "A desktop app for Kubernetes: every kind, custom resources too, with its life on a timeline.",
   "license": "Apache-2.0",
   "author": "Malte Janduda",
-  "homepage": "https://maltej.github.io/thatch",
-  "repository": "github:MalteJ/thatch",
+  "homepage": "https://thatch2000.de",
+  "repository": "github:thatch2000/thatch",
   "type": "module",
   "scripts": {
     "dev": "vite",

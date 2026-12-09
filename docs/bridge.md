@@ -228,7 +228,7 @@ when one is known.
 The marketplace's index is read by the backend, never by the window
 (`src-tauri/src/marketplace.rs`, checks in
 `crates/thatch-plugins/src/market.rs`): from
-`https://maltej.github.io/thatch-plugins/index.json`, or
+`https://thatch2000.github.io/thatch-plugins/index.json`, or
 `THATCH_MARKETPLACE_URL` (https, or http on `127.0.0.1`/`localhost`). It
 is read at the start, once a day and on `refresh`, with the ETag of the
 one kept in `<app data>/marketplace/`, without cookies and with the

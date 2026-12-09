@@ -22,7 +22,7 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use crate::state::AppState;
 
 pub const CHECK_EVERY: Duration = Duration::from_secs(4 * 60 * 60);
-const RELEASES: &str = "https://github.com/MalteJ/thatch/releases";
+const RELEASES: &str = "https://github.com/thatch2000/thatch/releases";
 
 /// The state of updates, as the window sees it (docs/bridge.md).
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]

@@ -3,7 +3,7 @@
 **Status:** Proposed · **Date:** 2026-12-08
 
 Thatch is first a Windows app, and macOS follows in the same release.
-It is released on [github.com/MalteJ/thatch](https://github.com/MalteJ/thatch).
+It is released on [github.com/thatch2000/thatch](https://github.com/thatch2000/thatch).
 
 - **Windows.** An NSIS installer per user, with no administrator rights,
   made by Tauri's bundler.
@@ -103,7 +103,7 @@ None of this has been tried on a Mac yet; the first release must.
     pre-release on GitHub, and the updater does not take it.
 - **The app updates itself.**
   - The endpoint is
-    `https://github.com/MalteJ/thatch/releases/latest/download/latest.json`.
+    `https://github.com/thatch2000/thatch/releases/latest/download/latest.json`.
   - The private key is the GitHub secret `TAURI_SIGNING_PRIVATE_KEY`,
     with its password; the public key is in `tauri.conf.json`. Losing the
     private key means that installed apps can no longer be updated.
@@ -118,7 +118,9 @@ None of this has been tried on a Mac yet; the first release must.
   - Its buttons point to the latest release's installer and dmg, read
     from the GitHub API. It says what SmartScreen and Gatekeeper will
     show.
-  - Its address is `maltej.github.io/thatch`.
+  - Its address is `thatch2000.de`; it was `maltej.github.io/thatch`
+    until the project moved to github.com/thatch2000, and that address
+    sends visitors on.
 - **Signing, later**, before the app is handed to people beyond the
   first testers.
   - Windows: the SignPath Foundation, with Apache-2.0 as the licence;

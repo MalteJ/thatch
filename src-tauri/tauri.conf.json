@@ -49,7 +49,7 @@
     "copyright": "Copyright Malte Janduda",
     "license": "Apache-2.0",
     "licenseFile": "../LICENSE",
-    "homepage": "https://maltej.github.io/thatch",
+    "homepage": "https://thatch2000.de",
     "category": "DeveloperTool",
     "shortDescription": "A desktop app for Kubernetes",
     "longDescription": "A desktop app for Kubernetes: every kind, custom resources too, with its life on a timeline.",
@@ -63,7 +63,7 @@
   },
   "plugins": {
     "updater": {
-      "endpoints": ["https://github.com/MalteJ/thatch/releases/latest/download/latest.json"],
+      "endpoints": ["https://github.com/thatch2000/thatch/releases/latest/download/latest.json"],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFBRUI2OTczRDNGQTgzMkIKUldRcmcvclRjMm5yR2wwaVpIOXF0cFF4Q0NvcmhzL1lnSWxENHpQU25WcStsSm0rUXVCK2NhRzUK",
       "windows": { "installMode": "passive" }
     }
